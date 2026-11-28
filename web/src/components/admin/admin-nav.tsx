@@ -8,6 +8,7 @@ import {
   LayoutDashboard,
   type LucideIcon,
   ScrollText,
+  ShieldCheck,
   Users,
 } from 'lucide-react'
 import Link from 'next/link'
@@ -40,6 +41,7 @@ export const ADMIN_SECTIONS: { label: string; items: NavItem[] }[] = [
   {
     label: 'System',
     items: [
+      { href: ROUTES.adminSso, label: 'Sign-in providers', icon: ShieldCheck },
       { href: ROUTES.adminAudit, label: 'Audit log', icon: ScrollText },
       { href: ROUTES.adminSystem, label: 'Health & settings', icon: Activity },
     ],

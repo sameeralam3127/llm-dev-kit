@@ -41,8 +41,13 @@ const audit = vi.hoisted(() => ({
   AUDIT_ACTIONS: ['user.role_changed', 'api_key.revoked', 'document.uploaded', 'cache.cleared'],
   listAuditEvents: vi.fn(async () => ({ events: [], nextBefore: null })),
 }))
+const sso = vi.hoisted(() => ({
+  getAdminSsoProviders: vi.fn(async () => []),
+  updateSsoProvider: vi.fn(async () => ({ id: 'github', enabled: true })),
+}))
 vi.mock('@/server/audit', () => audit)
 vi.mock('@/server/services/admin-service', () => service)
+vi.mock('@/server/services/sso-service', () => sso)
 
 type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>
 
@@ -66,7 +71,11 @@ function invoke(handler: (typeof handlers)[number]) {
     form.append('file', new File(['%PDF-1.7'], 'a.pdf', { type: 'application/pdf' }))
     init.body = form
   } else if (handler.method !== 'GET') {
-    init.body = JSON.stringify({ role: 'viewer' })
+    init.body = JSON.stringify(
+      handler.name === 'PATCH /api/admin/sso'
+        ? { id: 'github', enabled: true, clientId: 'test-client', clientSecret: 'test-secret' }
+        : { role: 'viewer' },
+    )
     init.headers = { 'Content-Type': 'application/json' }
   }
   return handler.call(new Request('http://app.test/api/admin', init), {
@@ -94,7 +103,9 @@ describe('admin API routes', () => {
       'GET /api/admin/health',
       'GET /api/admin/overview',
       'GET /api/admin/plugins',
+      'GET /api/admin/sso',
       'GET /api/admin/users',
+      'PATCH /api/admin/sso',
       'PATCH /api/admin/users/[userId]',
       'POST /api/admin/cache/clear',
       'POST /api/admin/documents',
@@ -115,7 +126,7 @@ describe('admin API routes', () => {
         expect(res.status).toBe(403)
         expect(((await res.json()) as { error: { code: string } }).error.code).toBe('forbidden')
       }
-      for (const fn of [...Object.values(service), audit.listAuditEvents]) {
+      for (const fn of [...Object.values(service), audit.listAuditEvents, ...Object.values(sso)]) {
         expect(fn).not.toHaveBeenCalled()
       }
     },
@@ -125,6 +136,21 @@ describe('admin API routes', () => {
     signIn('admin-1')
     const res = await invoke(h)
     expect(res.ok, `status ${res.status}`).toBe(true)
+  })
+
+  it('rejects unknown SSO provider IDs before applying settings', async () => {
+    signIn('admin-1')
+    const patch = handlers.find((h) => h.name === 'PATCH /api/admin/sso')!
+    const res = await patch.call(
+      new Request('http://app.test/api/admin/sso', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'credentials', enabled: false }),
+      }),
+      { params: Promise.resolve({}) },
+    )
+    expect(res.status).toBe(400)
+    expect(sso.updateSsoProvider).not.toHaveBeenCalled()
   })
 
   it('rejects a malformed audit filter or cursor before querying', async () => {

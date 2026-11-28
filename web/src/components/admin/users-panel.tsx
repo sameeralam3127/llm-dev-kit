@@ -24,7 +24,9 @@ import type { AdminUser } from '@/types/admin'
 const SIGN_IN_LABEL: Record<string, string> = {
   password: 'Password',
   github: 'GitHub',
-  keycloak: 'SSO',
+  google: 'Google',
+  keycloak: 'Internal SSO',
+  oidc: 'Internal SSO',
 }
 
 export function UsersPanel({ currentUserId }: { currentUserId: string }) {

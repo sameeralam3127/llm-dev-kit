@@ -34,7 +34,9 @@ vi.mock('@/lib/env', () => ({ getEnv: () => state.env }))
 import { allowSignIn, mayCreateUser, REGISTRATION_CLOSED } from './registration'
 
 const github = { type: 'oauth', provider: 'github', providerAccountId: '42' }
+const google = { type: 'oidc', provider: 'google', providerAccountId: 'google-7' }
 const sso = { type: 'oidc', provider: 'keycloak', providerAccountId: 'kc-7' }
+const internalSso = { type: 'oidc', provider: 'oidc', providerAccountId: 'oidc-7' }
 const refused = `/login?error=${REGISTRATION_CLOSED}`
 
 beforeEach(() => {
@@ -56,7 +58,9 @@ describe('mayCreateUser', () => {
     expect(mayCreateUser('keycloak', closed)).toBe(false)
     const ssoAllowed = { ALLOW_REGISTRATION: false, AUTH_SSO_CREATE_USERS: true }
     expect(mayCreateUser('keycloak', ssoAllowed)).toBe(true)
+    expect(mayCreateUser('oidc', ssoAllowed)).toBe(true)
     expect(mayCreateUser('github', ssoAllowed)).toBe(false)
+    expect(mayCreateUser('google', ssoAllowed)).toBe(false)
   })
 })
 
@@ -65,8 +69,8 @@ describe('allowSignIn with registration closed', () => {
     state.env = { ALLOW_REGISTRATION: false, AUTH_SSO_CREATE_USERS: false }
   })
 
-  it('refuses a GitHub account that has never signed in here', async () => {
-    expect(await allowSignIn(github, 'stranger@example.test')).toBe(refused)
+  it.each([github, google])('refuses a new $provider account', async (account) => {
+    expect(await allowSignIn(account, 'stranger@example.test')).toBe(refused)
   })
 
   it('still lets an already linked GitHub account in', async () => {
@@ -74,10 +78,10 @@ describe('allowSignIn with registration closed', () => {
     expect(await allowSignIn(github, 'member@example.test')).toBe(true)
   })
 
-  it('refuses a new SSO user unless AUTH_SSO_CREATE_USERS is on', async () => {
-    expect(await allowSignIn(sso, 'new@example.test')).toBe(refused)
+  it.each([sso, internalSso])('refuses a new $provider user unless AUTH_SSO_CREATE_USERS is on', async (account) => {
+    expect(await allowSignIn(account, 'new@example.test')).toBe(refused)
     state.env = { ALLOW_REGISTRATION: false, AUTH_SSO_CREATE_USERS: true }
-    expect(await allowSignIn(sso, 'new@example.test')).toBe(true)
+    expect(await allowSignIn(account, 'new@example.test')).toBe(true)
   })
 
   it('lets Auth.js refuse an email clash itself, with its clearer message', async () => {

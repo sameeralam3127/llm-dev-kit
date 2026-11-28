@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 
 import { api, queryKeys } from '@/lib/api-client'
 import type { Role } from '@/lib/roles'
+import type { SsoProviderSettings } from '@/types/sso'
 
 export function useAdminUsers() {
   return useQuery({
@@ -43,6 +44,33 @@ export function useAdminOverview() {
     queryKey: queryKeys.adminOverview(),
     queryFn: ({ signal }) => api.admin.overview(signal),
     refetchInterval: 60_000,
+  })
+}
+
+export function useAdminSsoProviders() {
+  return useQuery({
+    queryKey: queryKeys.adminSso(),
+    queryFn: ({ signal }) => api.admin.ssoProviders(signal),
+  })
+}
+
+export function useUpdateSsoProvider() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: api.admin.updateSsoProvider,
+    // Mutation variables may include a new client secret.
+    gcTime: 0,
+    onSuccess: (provider) => {
+      queryClient.setQueryData<SsoProviderSettings[]>(queryKeys.adminSso(), (current) =>
+        current?.some((entry) => entry.id === provider.id)
+          ? current.map((entry) => (entry.id === provider.id ? provider : entry))
+          : [...(current ?? []), provider],
+      )
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminSso() })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
+      toast.success('Sign-in provider settings saved')
+    },
   })
 }
 

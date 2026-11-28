@@ -77,6 +77,22 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
+/// Admin-managed overrides for external sign-in. An absent row uses the
+/// environment configuration. A disabled row takes precedence over it.
+model SsoProvider {
+  /// "github", "google", "oidc", or "oidc-" followed by the provider's slug.
+  id                     String  @id
+  name                   String?
+  enabled                Boolean @default(false)
+  clientId               String?
+  /// AES-256-GCM encrypted with a key derived from AUTH_SECRET.
+  clientSecretCiphertext String?
+  issuer                 String?
+  internalIssuer         String?
+  /// Keeps existing Keycloak links when the original issuer is unchanged.
+  legacyKeycloak         Boolean @default(false)
+}
+
 // ---------------------------------------------------------------------------
 // Identity: the web app signs the access tokens the Python services verify
 // ---------------------------------------------------------------------------

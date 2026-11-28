@@ -17,6 +17,8 @@ const serverSchema = z.object({
   // Optional OAuth — providers are registered only when both halves are present.
   AUTH_GITHUB_ID: z.string().optional(),
   AUTH_GITHUB_SECRET: z.string().optional(),
+  AUTH_GOOGLE_ID: z.string().optional(),
+  AUTH_GOOGLE_SECRET: z.string().optional(),
 
   // Optional SSO through Keycloak (or any OIDC issuer at the same paths).
   // Registered only when id, secret and issuer are all set.
@@ -76,7 +78,7 @@ const serverSchema = z.object({
 
   /**
    * Set false to lock the instance to existing users. Covers every way in:
-   * password sign-up, and a first GitHub or SSO sign-in.
+   * password sign-up, and a first external sign-in.
    */
   ALLOW_REGISTRATION: z
     .enum(['true', 'false'])

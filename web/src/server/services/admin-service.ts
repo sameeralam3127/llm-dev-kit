@@ -1,6 +1,5 @@
 import 'server-only'
 
-import { oauthProvidersEnabled } from '@/lib/auth'
 import { db } from '@/lib/db'
 import { getEnv } from '@/lib/env'
 import { asRole, type Role } from '@/lib/roles'
@@ -9,6 +8,7 @@ import { type Actor, recordAudit } from '@/server/audit'
 import { RATE_LIMITS } from '@/server/rate-limit'
 import { plural } from '@/lib/utils'
 import { ApiError, notFound } from '@/server/http'
+import { getSsoProviders } from '@/server/identity/sso-providers'
 import { mintAccessToken } from '@/server/identity/tokens'
 import type {
   ActivityDay,
@@ -117,17 +117,21 @@ export async function getHealth(adminId: string): Promise<AdminHealth> {
   const env = getEnv()
   const { token } = await mintAccessToken(adminId)
   const asAdmin = { headers: { Authorization: `Bearer ${token}` } }
+  const ssoProviders = (await getSsoProviders()).filter((provider) => provider.issuer !== null)
 
-  const [rag, llm, docs, cache, keycloak, counts, newestKey] = await Promise.all([
+  const [rag, llm, docs, cache, ssoChecks, counts, newestKey] = await Promise.all([
     probe(`${env.RAG_SERVICE_URL}/health`),
     probe(`${env.LLM_SERVICE_URL}/health`),
     probe(`${env.RAG_SERVICE_URL}/documents/stats`, asAdmin),
     probe(`${env.RAG_SERVICE_URL}/cache/stats`, asAdmin),
-    env.AUTH_KEYCLOAK_ISSUER
-      ? probe(
-          `${(env.AUTH_KEYCLOAK_INTERNAL_ISSUER || env.AUTH_KEYCLOAK_ISSUER).replace(/\/$/, '')}/.well-known/openid-configuration`,
-        )
-      : Promise.resolve(undefined),
+    Promise.all(
+      ssoProviders.map(async ({ id, name, issuer, internalIssuer }) => {
+        const url = (internalIssuer ?? issuer).replace(/\/$/, '')
+        const response = await probe(`${url}/.well-known/openid-configuration`)
+        const label = ssoProviders.length === 1 ? 'Single sign-on' : `${name} (${id})`
+        return reachable(label, response, `${name} answering`)
+      }),
+    ),
     Promise.all([
       db.user.count(),
       db.chat.count(),
@@ -161,9 +165,9 @@ export async function getHealth(adminId: string): Promise<AdminHealth> {
       : cacheBody['status'] === 'connected'
         ? { name: 'Answer cache', status: 'ok', detail: `${plural(Number(cacheBody['keys'] ?? 0), 'cached answer')}` }
         : { name: 'Answer cache', status: 'degraded', detail: 'Redis unreachable; answers are not cached' },
-    keycloak === undefined
-      ? { name: 'Single sign-on', status: 'off', detail: 'Not configured' }
-      : reachable('Single sign-on', keycloak, 'Keycloak answering'),
+    ...(ssoChecks.length
+      ? ssoChecks
+      : [{ name: 'Single sign-on', status: 'off' as const, detail: 'Not configured' }]),
     signingKeyCheck(newestKey?.createdAt ?? null),
   ]
 
@@ -559,8 +563,6 @@ export function getConfig(): AdminConfig {
   return {
     publicUrl: env.AUTH_URL ?? null,
     registrationOpen: env.ALLOW_REGISTRATION,
-    // Passwords always work; registration only decides who can create one.
-    signIn: { password: true, ...oauthProvidersEnabled() },
     defaultModel: env.DEFAULT_MODEL,
     identity: { issuer: env.IDENTITY_ISSUER, audience: env.IDENTITY_AUDIENCE },
     services: { rag: env.RAG_SERVICE_URL, llm: env.LLM_SERVICE_URL },

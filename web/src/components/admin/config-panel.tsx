@@ -1,5 +1,6 @@
 'use client'
 
+import Link from 'next/link'
 import type * as React from 'react'
 
 import { Panel } from '@/components/admin/page-header'
@@ -7,6 +8,7 @@ import { StatusLabel } from '@/components/admin/status'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useModels } from '@/hooks/use-models'
+import { ROUTES } from '@/lib/constants'
 import { isOllamaCloud } from '@/lib/models'
 import { plural } from '@/lib/utils'
 import type { AdminConfig } from '@/types/admin'
@@ -45,18 +47,15 @@ export function ConfigPanel({ config }: { config: AdminConfig }) {
         <Row label="Public address" hint="WEB_PUBLIC_URL: what people type into their browser.">
           <span className="font-mono text-xs">{config.publicUrl ?? 'Not set (uses the request host)'}</span>
         </Row>
-        <Row label="Open registration" hint="ALLOW_REGISTRATION: while on, anyone who can reach the app can sign up, with a password, GitHub or SSO. Off: only existing accounts sign in (AUTH_SSO_CREATE_USERS can still let new SSO users in).">
+        <Row label="Open registration" hint="ALLOW_REGISTRATION controls account creation through passwords and external providers. AUTH_SSO_CREATE_USERS can allow first-time internal SSO users when registration is closed.">
           <OnOff on={config.registrationOpen} />
         </Row>
         <Row label="Sign-in methods">
-          <div className="flex flex-wrap gap-1.5">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary" className="font-normal">Password</Badge>
-            <Badge variant={config.signIn.github ? 'secondary' : 'outline'} className="font-normal">
-              GitHub {config.signIn.github ? '' : '(off)'}
-            </Badge>
-            <Badge variant={config.signIn.sso ? 'secondary' : 'outline'} className="font-normal">
-              Single sign-on {config.signIn.sso ? '' : '(off)'}
-            </Badge>
+            <Link href={ROUTES.adminSso} className="text-primary underline underline-offset-4">
+              Manage sign-in providers
+            </Link>
           </div>
         </Row>
         <Row label="Default model" hint="DEFAULT_MODEL: used when a chat has not picked one.">

@@ -18,12 +18,14 @@ import type {
   UploadResult,
 } from '@/types/admin'
 import type { ApiKeySummary, CreatedApiKey } from '@/types/api-key'
+import type { SsoProviderSettings } from '@/types/sso'
 import type {
   CreateChatInput,
   CreateFolderInput,
   UpdateChatInput,
   UpdateFolderInput,
 } from '@/lib/validations/chat'
+import type { UpdateSsoProviderInput } from '@/lib/validations/sso'
 
 export class ApiClientError extends Error {
   readonly status: number
@@ -178,6 +180,14 @@ export const api = {
       return request('/api/admin/overview', { signal })
     },
 
+    ssoProviders(signal?: AbortSignal): Promise<SsoProviderSettings[]> {
+      return request('/api/admin/sso', { signal })
+    },
+
+    updateSsoProvider(input: UpdateSsoProviderInput): Promise<SsoProviderSettings> {
+      return request('/api/admin/sso', { method: 'PATCH', body: JSON.stringify(input) })
+    },
+
     apiKeys(signal?: AbortSignal): Promise<AdminApiKey[]> {
       return request('/api/admin/api-keys', { signal })
     },
@@ -263,6 +273,7 @@ export const queryKeys = {
   adminUsers: () => ['admin', 'users'] as const,
   adminHealth: () => ['admin', 'health'] as const,
   adminOverview: () => ['admin', 'overview'] as const,
+  adminSso: () => ['admin', 'sso'] as const,
   adminApiKeys: () => ['admin', 'api-keys'] as const,
   adminDocuments: () => ['admin', 'documents'] as const,
   adminJobs: () => ['admin', 'documents', 'jobs'] as const,

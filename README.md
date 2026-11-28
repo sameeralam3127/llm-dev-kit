@@ -592,7 +592,7 @@ Makefile                 the same checks CI runs: make check, make e2e
 
 ## Project status
 
-**v1.0.0 is the current release** (2026-10-25). It is what `docker compose up`
+**v1.1.1 is the current release** (2026-11-28). It is what `docker compose up`
 runs: chat, grounded answers from your PDFs, accounts, roles, API keys, single
 sign-on and the admin console. Every release is listed in
 [the changelog](.github/CHANGELOG.md).
@@ -600,8 +600,9 @@ sign-on and the admin console. Every release is listed in
 | Release | When | What |
 | --- | --- | --- |
 | [v1.0.0](https://github.com/sameeralam3127/llm-dev-kit/releases/tag/v1.0.0) | October 2026 | First release |
-| 1.1.0 | Next | Security and reliability fixes for the v1 stack: sign-up and sign-in, uploads and models, dependencies, and chat reliability. The full list is in the [roadmap](docs/v3/ROADMAP.md) |
-| 1.2.0 | After 1.1.0 | A guided quick start, backup and restore, and fixes for large-PDF ingestion and the other reliability problems in the current stack |
+| [v1.1.0](https://github.com/sameeralam3127/llm-dev-kit/releases/tag/v1.1.0) | November 2026 | Security and reliability: a setup code for the first admin, closed registration that covers GitHub and single sign-on, sign-in rate limits, PDF parsing limits, a Content-Security-Policy, bounded model options, and simultaneous sends that no longer lose messages |
+| [v1.1.1](https://github.com/sameeralam3127/llm-dev-kit/releases/tag/v1.1.1) | November 2026 | Large PDFs embedded in batches, cached answers on `/v1`, race-condition fixes, and a web image a quarter of the size |
+| 1.2.0 | Next | A guided quick start, backup and restore, and property-based and browser end-to-end tests |
 | 2.0.0 ("v3") | February 2027 | The secure core in Compose: Postgres, workspaces, sovereign mode. A major version because storage changes incompatibly |
 
 | | Area | |
@@ -625,7 +626,8 @@ sign-on and the admin console. Every release is listed in
 - Known security problems are tracked in the open on the project's issue
   tracker.
 
-**Next:** 1.1.0 closes the open security issues for today's stack. Then v3
+**Next:** 1.2.0 makes the stack easier to start and safer to run, with a
+guided quick start and tested backups. Alongside it, v3
 Milestone 1 ("secure core") moves the web app onto Postgres and core-api and
 brings model-gateway into Compose. Steps (a) to (e) are done on the `v3` branch,
 and step (f), moving the web app across, is under way.

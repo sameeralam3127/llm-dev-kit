@@ -98,7 +98,9 @@ def test_outages_become_upstream_unavailable() -> None:
     with pytest.raises(ServiceError) as info:
         asyncio.run(store.count("documents"))
     assert info.value.code is ErrorCode.UPSTREAM_UNAVAILABLE
-    assert "Could not connect" in info.value.message
+    # The caller sees a generic message; the raw connection error is not leaked.
+    assert info.value.message == "Chroma unavailable"
+    assert "Could not connect" not in info.value.message
 
 
 def test_empty_upsert_and_empty_scope_touch_nothing() -> None:

@@ -6,12 +6,15 @@ ignored by SDKs that do not know them:
 
 * every answer carries ``citations``, numbered to match the ``[n]`` markers in
   its text, in the final chunk when streaming;
-* ``X-Conversation-Id`` groups exchanges into one conversation for provenance.
+* ``X-Conversation-Id`` groups a caller's exchanges into one conversation for
+  provenance. It is scoped to the caller (workspace and user), so two members
+  sending the same value get separate conversations.
 """
 
 from __future__ import annotations
 
 import json
+import re
 import time
 import uuid
 from collections.abc import AsyncIterator
@@ -26,6 +29,8 @@ from core_api.domain.retrieval import ChatMessage, Citation
 from core_api.ports.models import Delta
 from core_api.services.chat import Answered, ChatService, PreparedChat
 from ldk_core.errors import ServiceError, bad_request, to_service_error
+
+_CONVERSATION_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 
 router = APIRouter(prefix="/v1", tags=["openai-compatible"], dependencies=[Depends(authenticated)])
 
@@ -85,12 +90,17 @@ async def chat_completions(
     *history, last = body.messages
     if last.role != "user":
         raise bad_request("The last message must be from the user")
+    external_id = request.headers.get("x-conversation-id")
+    if external_id is not None and not _CONVERSATION_ID.fullmatch(external_id):
+        raise bad_request(
+            "X-Conversation-Id must be 1-128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-'"
+        )
     prepared = await _service(request).prepare(
         access,
         history=[ChatMessage(m.role, m.text()) for m in history],
         question=last.text(),
         model=body.model,
-        external_id=request.headers.get("x-conversation-id"),
+        external_id=external_id,
         request_id=rid,
     )
     completion_id = f"chatcmpl-{uuid.uuid4().hex}"

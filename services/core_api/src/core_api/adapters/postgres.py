@@ -518,13 +518,13 @@ class PostgresStore:
         tokens_out: int | None,
         request_id: str | None,
     ) -> None:
-        """One conversation per external chat id (or per exchange without one)."""
+        """One conversation per (workspace, user, external chat id), or per exchange without one."""
         async with self._pool.connection() as conn, conn.transaction():
             if external_id is not None:
                 cur = await conn.execute(
                     """INSERT INTO core.conversations (workspace_id, user_id, external_id)
                        VALUES (%s, %s, %s)
-                       ON CONFLICT (workspace_id, external_id)
+                       ON CONFLICT (workspace_id, user_id, external_id)
                        DO UPDATE SET external_id = EXCLUDED.external_id
                        RETURNING id""",
                     (workspace_id, user_id, external_id),

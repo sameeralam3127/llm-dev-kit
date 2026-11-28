@@ -33,7 +33,7 @@ function signInError(code: string | undefined): string | undefined {
 export default async function LoginPage({ searchParams }: PageProps) {
   const { callbackUrl, error } = await searchParams
   const target = safeCallback(callbackUrl)
-  const { github, sso } = oauthProvidersEnabled()
+  const providers = await oauthProvidersEnabled()
   const initialError = signInError(error)
   const allowRegistration = getEnv().ALLOW_REGISTRATION
 
@@ -57,7 +57,7 @@ export default async function LoginPage({ searchParams }: PageProps) {
         )
       }
     >
-      <OAuthButtons github={github} sso={sso} callbackUrl={target} />
+      <OAuthButtons providers={providers} callbackUrl={target} />
       <LoginForm callbackUrl={target} {...(initialError ? { initialError } : {})} />
     </AuthCard>
   )

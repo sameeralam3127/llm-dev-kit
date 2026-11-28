@@ -40,6 +40,7 @@ export const ROUTES = {
   adminUsers: '/admin/users',
   adminApiKeys: '/admin/api-keys',
   adminDocuments: '/admin/documents',
+  adminSso: '/admin/sso',
   adminSystem: '/admin/system',
   adminAudit: '/admin/audit',
 } as const

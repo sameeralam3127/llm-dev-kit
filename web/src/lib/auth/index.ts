@@ -1,8 +1,10 @@
 import { PrismaAdapter } from '@auth/prisma-adapter'
 import bcrypt from 'bcryptjs'
+import { createHash } from 'node:crypto'
 import NextAuth, { customFetch, type NextAuthConfig } from 'next-auth'
 import Credentials from 'next-auth/providers/credentials'
 import GitHub from 'next-auth/providers/github'
+import Google from 'next-auth/providers/google'
 import Keycloak from 'next-auth/providers/keycloak'
 
 import { authConfig } from '@/lib/auth/config'
@@ -11,6 +13,7 @@ import { db } from '@/lib/db'
 import { getEnv } from '@/lib/env'
 import { authorizePassword } from '@/server/identity/password-sign-in'
 import { allowSignIn } from '@/server/identity/registration'
+import { getSsoProviders, type SsoProviderConfig } from '@/server/identity/sso-providers'
 
 const BCRYPT_ROUNDS = 12
 
@@ -29,83 +32,83 @@ export async function verifyPassword(plain: string, hash: string): Promise<boole
   return bcrypt.compare(plain, hash)
 }
 
-function buildProviders(): NextAuthConfig['providers'] {
-  const env = getEnv()
-  const providers: NextAuthConfig['providers'] = [
-    Credentials({
-      id: 'credentials',
-      name: 'Email and password',
-      credentials: {
-        email: { label: 'Email', type: 'email' },
-        password: { label: 'Password', type: 'password' },
-      },
-      // Limited per address and per email before bcrypt runs; see
-      // server/identity/password-sign-in.ts.
-      authorize(raw, request) {
-        return authorizePassword(raw, request, {
-          findUser: (email) => db.user.findUnique({ where: { email } }),
-          compare: (plain, hash) => bcrypt.compare(plain, hash),
-          dummyHash: DUMMY_HASH,
-        })
-      },
-    }),
-  ]
-
-  if (env.AUTH_GITHUB_ID && env.AUTH_GITHUB_SECRET) {
-    providers.push(
-      // No allowDangerousEmailAccountLinking: whoever controls a GitHub
-      // account with a matching email would otherwise take over the local
-      // account. A clash now fails with OAuthAccountNotLinked.
-      GitHub({
-        clientId: env.AUTH_GITHUB_ID,
-        clientSecret: env.AUTH_GITHUB_SECRET,
-      }),
-    )
-  }
-
-  if (ssoConfigured()) {
-    const issuer = env.AUTH_KEYCLOAK_ISSUER!.replace(/\/$/, '')
-    const internal = env.AUTH_KEYCLOAK_INTERNAL_ISSUER?.replace(/\/$/, '')
-    providers.push(
-      Keycloak({
-        clientId: env.AUTH_KEYCLOAK_ID!,
-        clientSecret: env.AUTH_KEYCLOAK_SECRET!,
-        issuer,
-        // The browser and the tokens use the public issuer URL; this server
-        // fetches discovery, tokens and keys through the internal one.
-        ...(internal && internal !== issuer
-          ? { [customFetch]: rewritingFetch(issuer, internal) }
-          : {}),
-      }),
-    )
-  }
-
-  return providers
-}
-
-function ssoConfigured(): boolean {
-  const env = getEnv()
-  return Boolean(env.AUTH_KEYCLOAK_ID && env.AUTH_KEYCLOAK_SECRET && env.AUTH_KEYCLOAK_ISSUER)
-}
-
-export const { handlers, auth, signIn, signOut } = NextAuth({
-  ...authConfig,
-  adapter: PrismaAdapter(db),
-  providers: buildProviders(),
-  callbacks: {
-    ...authConfig.callbacks,
-    // Runs before the adapter creates a user: with registration closed, a
-    // first GitHub or SSO sign-in must not open an account.
-    signIn: ({ account, user }) => allowSignIn(account, user.email),
+const password = Credentials({
+  id: 'credentials',
+  name: 'Email and password',
+  credentials: {
+    email: { label: 'Email', type: 'email' },
+    password: { label: 'Password', type: 'password' },
   },
-  secret: process.env.AUTH_SECRET,
+  authorize(raw, request) {
+    return authorizePassword(raw, request, {
+      findUser: (email) => db.user.findUnique({ where: { email } }),
+      compare: (plain, hash) => bcrypt.compare(plain, hash),
+      dummyHash: DUMMY_HASH,
+    })
+  },
 })
 
-/** Which external sign-in buttons the UI should offer. */
-export function oauthProvidersEnabled(): { github: boolean; sso: boolean } {
-  const env = getEnv()
-  return {
-    github: Boolean(env.AUTH_GITHUB_ID && env.AUTH_GITHUB_SECRET),
-    sso: ssoConfigured(),
+function buildSsoProvider(config: SsoProviderConfig): NextAuthConfig['providers'][number] {
+  const { id, name, clientId, clientSecret, issuer, internalIssuer } = config
+  // Keep Auth.js's default protection against linking by email.
+  if (issuer === null) {
+    return id === 'github' ? GitHub({ clientId, clientSecret }) : Google({ clientId, clientSecret })
   }
+
+  return Keycloak({
+    id,
+    name,
+    clientId,
+    clientSecret,
+    issuer,
+    ...(internalIssuer && internalIssuer !== issuer
+      ? { [customFetch]: rewritingFetch(issuer.replace(/\/$/, ''), internalIssuer) }
+      : {}),
+    // Legacy Keycloak accounts already store the subject directly. For managed
+    // OIDC, include the issuer so changing it cannot reuse another issuer's accounts.
+    ...(id !== 'keycloak'
+      ? {
+          checks: ['pkce', 'state', 'nonce'],
+          profile(profile) {
+            if (typeof profile.sub !== 'string' || !profile.sub) {
+              throw new Error('OIDC profile is missing a subject')
+            }
+            return {
+              id: createHash('sha256')
+                .update(JSON.stringify([issuer, profile.sub]))
+                .digest('base64url'),
+              name: profile.name ?? profile.nickname ?? profile.preferred_username,
+              email: profile.email,
+              image: profile.picture,
+            }
+          },
+        }
+      : {}),
+  })
+}
+
+const serverConfig = {
+  ...authConfig,
+  adapter: PrismaAdapter(db),
+  providers: [password],
+  callbacks: {
+    ...authConfig.callbacks,
+    // Runs before the adapter creates a user and applies registration policy.
+    signIn: ({ account, user }) => allowSignIn(account, user.email),
+  },
+  secret: getEnv().AUTH_SECRET,
+} satisfies NextAuthConfig
+
+// Reading or ending a JWT session has no dependency on provider settings.
+export const { auth, signOut } = NextAuth(serverConfig)
+
+// Read the active provider configuration again at sign-in and callback time.
+export const { handlers, signIn } = NextAuth(async () => ({
+  ...serverConfig,
+  providers: [password, ...(await getSsoProviders()).map(buildSsoProvider)],
+}))
+
+/** Which external sign-in buttons the UI should offer. */
+export async function oauthProvidersEnabled(): Promise<Pick<SsoProviderConfig, 'id' | 'name'>[]> {
+  return (await getSsoProviders()).map(({ id, name }) => ({ id, name }))
 }

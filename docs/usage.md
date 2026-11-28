@@ -130,9 +130,26 @@ your models or touch the index. Two things still need care:
 
 - **Anyone who registers can add documents**, and documents are shared. Keep
   registration open only as long as it takes your team to sign up.
-- **Prefer single sign-on for a team.** With the `sso` profile, people sign in
-  with a Keycloak account you create, so there is no open registration at all.
-  The settings are in the "Single sign-on" section of `.env.example`.
+- **Single sign-on for a team.** Enable your team's identity provider in
+  **Admin → Sign-in providers**, or start the `sso` profile for a bundled
+  Keycloak server. With registration closed, `AUTH_SSO_CREATE_USERS=true`
+  lets an internal identity provider create accounts on first sign-in.
+
+### Set up an internal OpenID Connect provider
+
+1. As an admin, open **Admin → Sign-in providers** and choose the internal
+   OpenID Connect card. Use **Add OpenID Connect provider** for another issuer.
+2. Create a confidential web client at your identity provider and register
+   the callback URL shown in the card. For example, a new provider named
+   **Team SSO** with the ID suffix `team` on `https://chat.example.com` uses
+   `https://chat.example.com/api/auth/callback/oidc-team`.
+3. Enter the issuer URL, for example `https://login.example.com/realms/team`,
+   and paste the client ID and secret. If the app reaches the same identity
+   provider through a private network address, enter that server-side issuer
+   URL too.
+4. Enable the provider and save. Its named button appears on the sign-in page.
+   GitHub and Google use the same setup flow with their own callback URLs
+   and built-in issuers.
 
 ## For everyone: chatting
 

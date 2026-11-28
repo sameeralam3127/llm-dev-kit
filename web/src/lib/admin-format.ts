@@ -32,6 +32,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'document.upload_failed': 'Upload failed',
   'document.index_cleared': 'Cleared the document index',
   'cache.cleared': 'Cleared cached answers',
+  'sso.provider_updated': 'Updated SSO settings',
 }
 
 /** The filter options of the audit viewer: an action family and its label. */
@@ -41,6 +42,7 @@ export const AUDIT_FILTERS = [
   { prefix: 'api_key.', label: 'API keys' },
   { prefix: 'document.', label: 'Documents' },
   { prefix: 'cache.', label: 'Cache' },
+  { prefix: 'sso.', label: 'SSO' },
 ] as const
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -66,6 +68,8 @@ export function describeAudit(event: Pick<AuditEventDTO, 'action' | 'detail'>): 
         : 'Cached answers could not be cleared'
     case 'cache.cleared':
       return plural(num(d['cleared']), 'cached answer')
+    case 'sso.provider_updated':
+      return d['enabled'] === true ? 'Enabled' : 'Disabled'
     default:
       return Object.entries(d)
         .map(([key, value]) => `${key}: ${String(value)}`)

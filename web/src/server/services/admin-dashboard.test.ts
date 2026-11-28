@@ -11,7 +11,6 @@ const state = vi.hoisted(() => ({
 
 const SECRETS = { AUTH_SECRET: 'auth-secret-value', AUTH_GITHUB_SECRET: 'github-secret-value' }
 
-vi.mock('@/lib/auth', () => ({ oauthProvidersEnabled: () => ({ github: true, sso: false }) }))
 vi.mock('@/lib/env', () => ({
   getEnv: () => ({
     ...SECRETS,
@@ -350,7 +349,7 @@ describe('getConfig', () => {
   it('describes the instance without any secret', () => {
     const config = getConfig()
     expect(config.registrationOpen).toBe(false)
-    expect(config.signIn).toEqual({ password: true, github: true, sso: false })
+    expect(config.publicUrl).toBe('http://localhost:8080')
     const serialized = JSON.stringify(config)
     for (const secret of Object.values(SECRETS)) expect(serialized).not.toContain(secret)
   })

@@ -20,6 +20,7 @@ export const AUDIT_ACTIONS = [
   'document.upload_failed',
   'document.index_cleared',
   'cache.cleared',
+  'sso.provider_updated',
 ] as const
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]

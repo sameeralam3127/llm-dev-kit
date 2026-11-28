@@ -5,7 +5,7 @@ export interface AdminUser {
   name: string | null
   email: string
   role: Role
-  /** How they can sign in: "password", "github", "keycloak". */
+  /** Password and the account's linked external provider IDs. */
   signIn: string[]
   createdAt: string
   chatCount: number
@@ -88,7 +88,6 @@ export interface UploadResult {
 export interface AdminConfig {
   publicUrl: string | null
   registrationOpen: boolean
-  signIn: { password: boolean; github: boolean; sso: boolean }
   defaultModel: string
   identity: { issuer: string; audience: string }
   services: { rag: string; llm: string }

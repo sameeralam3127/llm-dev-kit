@@ -533,6 +533,7 @@ npm run dev                               # http://localhost:3000
 | `make e2e` | Starts the whole stack with `docker compose up --wait`, then smoke-tests it |
 | `make smoke` | Smoke-tests a stack that is already running: health of every service, sign-in redirects, 401s on every API, security headers. Read-only, so it is safe against an instance you use |
 | `make gateway-check` | Stops the web container briefly on a running stack and checks what the gateway answers: a real `502`, `503` or `504` on the web app's API routes, the starting page on page navigations. Restarts web when done, so not for an instance in use |
+| `make replica-check` | Kills one `rag-service` replica on a running stack and checks the gateway fails over: requests reach both replicas, keep succeeding within seconds with one gone, and reach it again once it restarts. Starts it again when done, so not for an instance in use |
 
 CI runs four jobs on every pull request and push, and again before images are
 published from `main`:
@@ -542,7 +543,7 @@ published from `main`:
 | `python` | ruff, mypy, pytest against a real Chroma and a real Postgres with pgvector |
 | `web` | typecheck, lint, Vitest, production build |
 | `images` | Builds every image and proves each one starts |
-| `stack` | Starts the full Compose stack and runs `scripts/smoke.sh` against it, including a real sign-up, then `scripts/gateway-failure-check.sh`, which stops web and checks the gateway reports it honestly |
+| `stack` | Starts the full Compose stack and runs `scripts/smoke.sh` against it, including a real sign-up, then `scripts/gateway-failure-check.sh`, which stops web and checks the gateway reports it honestly, and `scripts/replica-failover-check.sh`, which kills a `rag-service` replica and checks the gateway fails over to the other |
 
 ### Releases and versions
 
@@ -585,6 +586,7 @@ docs/                    setup, usage, the v2 plan and migration notes, the v3 r
 tests/                   Python unit, contract and service tests
 scripts/smoke.sh         smoke test of a running stack (make smoke, CI's stack job)
 scripts/gateway-failure-check.sh  what the gateway says with web down (make gateway-check)
+scripts/replica-failover-check.sh  failover across rag-service replicas (make replica-check)
 Makefile                 the same checks CI runs: make check, make e2e
 ```
 

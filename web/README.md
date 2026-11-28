@@ -74,6 +74,10 @@ and returns the 50 heaviest rows, so its cost does not grow with the number of
 chats. There is no "active sessions" figure: sessions are JWTs, so the server
 holds no session list to count.
 
+**Admin sign-in providers** — enable GitHub, Google and one or more internal
+OpenID Connect providers in the admin console. The app encrypts client secrets
+at rest and updates the sign-in page as soon as the settings are saved.
+
 **Audit log** — admin actions (role changes, key revocations, uploads, clears)
 are written to the `AuditEvent` table, with the role change committed in the
 same transaction as the change. SQLite triggers (installed at startup) make
@@ -202,11 +206,31 @@ no Prisma, no bcrypt — so `middleware.ts` stays deployable to the edge runtime
 Sign-in compares against a dummy hash when no user exists, so a wrong email and
 a wrong password take the same time and the endpoint does not leak which
 addresses are registered. `callbackUrl` is restricted to same-origin relative
-paths to prevent an open redirect. GitHub OAuth registers itself only when both
-`AUTH_GITHUB_ID` and `AUTH_GITHUB_SECRET` are present, and Keycloak single
-sign-on when `AUTH_KEYCLOAK_ID`, `_SECRET` and `_ISSUER` are. Accounts are never
-linked by email: an external sign-in whose email already has an account fails
-with `OAuthAccountNotLinked`, explained on the sign-in page.
+paths to prevent an open redirect.
+
+In **Admin → Sign-in providers**, choose GitHub, Google or an internal OpenID
+Connect provider. Register the displayed callback URL with the provider, enter
+its client ID and secret, and save with the provider enabled. For OpenID Connect,
+also enter the issuer URL, such as `https://login.example.com/realms/team`, and
+add a server-side issuer URL if the app reaches the same provider over a private
+network address. GitHub and Google use their built-in endpoints.
+
+The settings saved in the admin console take precedence over environment
+defaults for that provider. Issuer URLs must use HTTPS, except on localhost or a
+private-network host such as the bundled Keycloak. Changing the issuer of the
+original Keycloak provider moves it to a new connection for good: people who
+signed in through it before cannot sign in with those accounts through it again.
+
+Client secrets saved there are encrypted at rest under a key derived from
+`AUTH_SECRET` and never sent back to the browser. To rotate `AUTH_SECRET`, set
+`AUTH_SECRET_PREVIOUS` to the old value and restart: the web app re-encrypts the
+saved secrets under the new value at startup, then you can remove it. Without
+it, the admin console reports a saved secret it cannot read, and it can be
+entered again.
+
+A first external sign-in creates a regular user if the registration policy
+permits it. If an account already uses that email, the
+attempt returns `OAuthAccountNotLinked` without linking the accounts.
 
 ### Identity for the Python services
 
@@ -265,8 +289,10 @@ This app is the identity service the rest of the stack trusts
 | `DEFAULT_MODEL` | | `llama3.1` | |
 | `LLM_REQUEST_TIMEOUT_MS` | | `120000` | |
 | `ALLOW_REGISTRATION` | | `true` | `false` locks to existing users: no password sign-up, and no new accounts from a first GitHub or SSO sign-in |
-| `AUTH_SSO_CREATE_USERS` | | `false` | With registration closed, still create a user on a first SSO sign-in |
+| `AUTH_SECRET_PREVIOUS` | | — | Only while rotating `AUTH_SECRET`: the old value, so saved sign-in provider secrets are re-encrypted under the new one |
+| `AUTH_SSO_CREATE_USERS` | | `false` | With registration closed, still create a user on a first sign-in through an internal OpenID Connect provider. Only for identity providers you control |
 | `AUTH_GITHUB_ID` / `AUTH_GITHUB_SECRET` | | — | Both needed to enable OAuth |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | | — | Both needed to enable Google sign-in via environment |
 | `AUTH_KEYCLOAK_ID` / `_SECRET` / `_ISSUER` | | — | All three enable single sign-on; `_INTERNAL_ISSUER` is how the server reaches the same issuer from inside Docker |
 
 Configuration is validated with Zod at startup (`lib/env.ts`), so a missing or

@@ -10,6 +10,7 @@ import type {
 import { FOLDER_COLORS, type FolderColorId } from '@/lib/constants'
 import { serviceErrorMessage } from '@/lib/service-errors'
 import { parseStoredSources } from '@/lib/sources'
+import type { ResolvedSsoProvider } from '@/server/identity/sso-providers'
 import type {
   ChatMessage,
   ChatSummary,
@@ -17,6 +18,7 @@ import type {
   MessageRole,
   MessageVersion,
 } from '@/types/chat'
+import type { SsoProviderSettings } from '@/types/sso'
 
 const VALID_ROLES = new Set<MessageRole>(['user', 'assistant', 'system'])
 const VALID_COLORS = new Set<string>(FOLDER_COLORS.map((color) => color.id))
@@ -89,5 +91,20 @@ export function toFolderDTO(
     position: row.position,
     createdAt: row.createdAt.toISOString(),
     chatCount: row._count?.chats ?? 0,
+  }
+}
+
+export function toSsoProviderSettingsDTO(provider: ResolvedSsoProvider): SsoProviderSettings {
+  return {
+    id: provider.id,
+    name: provider.name,
+    enabled: provider.enabled,
+    clientId: provider.clientId,
+    issuer: provider.issuer,
+    internalIssuer: provider.internalIssuer,
+    hasSecret: Boolean(provider.clientSecret),
+    secretStatus: provider.secretStatus,
+    source: provider.source,
+    callbackPath: `/api/auth/callback/${provider.authId}`,
   }
 }

@@ -9,6 +9,18 @@ export async function register() {
     // creates the same state, so nothing is lost.
     console.warn('Could not initialize account roles at startup.')
   }
+  const { resealSsoSecrets } = await import('@/server/identity/sso-providers')
+  try {
+    const moved = await resealSsoSecrets()
+    if (moved > 0) {
+      console.log(
+        `Re-encrypted ${moved} SSO client secret(s) under the current AUTH_SECRET. ` +
+          'AUTH_SECRET_PREVIOUS can now be removed.',
+      )
+    }
+  } catch {
+    console.warn('Could not re-encrypt SSO client secrets at startup.')
+  }
   const { ensureAuditTriggers } = await import('@/server/audit')
   try {
     await ensureAuditTriggers()

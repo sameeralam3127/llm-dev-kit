@@ -466,7 +466,8 @@ The ones you are most likely to change:
 | `WEB_PUBLIC_URL` | `http://localhost:8080` | The address people type into their browser |
 | `GATEWAY_BIND` | `127.0.0.1` | Set `0.0.0.0` to let other machines on your network in |
 | `ALLOW_REGISTRATION` | `true` | Set `false` once the admin exists. Covers password sign-up and a first GitHub or SSO sign-in |
-| `AUTH_SSO_CREATE_USERS` | `false` | With registration closed, still create an account on a first single sign-on sign-in |
+| `AUTH_SECRET_PREVIOUS` | unset | Only while rotating `AUTH_SECRET`: the old value, so saved sign-in provider secrets are re-encrypted, not lost |
+| `AUTH_SSO_CREATE_USERS` | `false` | With registration closed, still create an account on a first single sign-on sign-in. Applies to every OpenID Connect provider, so only use it with identity providers you control |
 | `DEFAULT_CHAT_MODEL` | `llama3.1` | Any model you have pulled in Ollama |
 | `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | unset | Enable those providers' models for everyone |
 | `KEYCLOAK_ADMIN_PASSWORD`, `AUTH_KEYCLOAK_*` | unset | Single sign-on; see the SSO section of `.env.example` |

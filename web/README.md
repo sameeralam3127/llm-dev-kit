@@ -217,8 +217,8 @@ network address. GitHub and Google use their built-in endpoints.
 
 The settings saved in the admin console take precedence over environment
 defaults for that provider. Issuer URLs must use HTTPS, except on localhost or a
-private-network host such as the bundled Keycloak. Changing the issuer of the
-original Keycloak provider moves it to a new connection for good: people who
+private-network host such as a Compose service. Changing the issuer of the
+original `AUTH_KEYCLOAK_*` provider moves it to a new connection for good: people who
 signed in through it before cannot sign in with those accounts through it again.
 
 Client secrets saved there are encrypted at rest under a key derived from

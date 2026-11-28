@@ -30,11 +30,12 @@ const serverSchema = z.object({
   AUTH_GOOGLE_ID: z.string().optional(),
   AUTH_GOOGLE_SECRET: z.string().optional(),
 
-  // Optional SSO through Keycloak (or any OIDC issuer at the same paths).
+  // Legacy SSO from the environment: one OIDC issuer, shown as "Internal SSO".
+  // Admin -> Sign-in providers is the usual way to add one.
   // Registered only when id, secret and issuer are all set.
   AUTH_KEYCLOAK_ID: z.string().optional(),
   AUTH_KEYCLOAK_SECRET: z.string().optional(),
-  /** The issuer as browsers and tokens name it, e.g. http://localhost:8080/sso/realms/llm-dev-kit. */
+  /** The issuer as browsers and tokens name it, e.g. https://sso.example.com/realms/company. */
   AUTH_KEYCLOAK_ISSUER: z.union([z.string().url(), z.literal('')]).optional(),
   /**
    * How this server reaches the same issuer when the public URL does not

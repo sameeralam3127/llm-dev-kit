@@ -73,13 +73,15 @@ services:
       AUTH_SSO_CREATE_USERS: ${AUTH_SSO_CREATE_USERS:-false}
       AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID:-}
       AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
-      # SSO (sso profile). Registered only when all three are set.
+      # Legacy single sign-on from .env, for an identity provider you run
+      # yourself; Admin -> Sign-in providers is the usual way. Registered only
+      # when id, secret and issuer are all set. The internal issuer is how this
+      # container reaches the same issuer when its public URL does not resolve
+      # here.
       AUTH_KEYCLOAK_ID: ${AUTH_KEYCLOAK_ID:-}
       AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_SECRET:-}
       AUTH_KEYCLOAK_ISSUER: ${AUTH_KEYCLOAK_ISSUER:-}
-      # How this container reaches the same issuer: through the network, not
-      # the public URL, which inside a container points back at itself.
-      AUTH_KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/sso/realms/llm-dev-kit
+      AUTH_KEYCLOAK_INTERNAL_ISSUER: ${AUTH_KEYCLOAK_INTERNAL_ISSUER:-}
     volumes:
       - web_data:/data
     deploy:
@@ -272,46 +274,8 @@ services:
       - ollama
     restart: unless-stopped
 
-  # Optional: single sign-on with Keycloak. Enable with
-  # `docker compose --profile sso up` after setting KEYCLOAK_ADMIN_PASSWORD,
-  # AUTH_KEYCLOAK_ID and AUTH_KEYCLOAK_SECRET in .env (see .env.example). It
-  # imports a ready llm-dev-kit realm and is served by the gateway at /sso.
-  # Runs in Keycloak's dev mode on its own file database: fine for a team on
-  # one machine, not a substitute for a production Keycloak.
-  keycloak:
-    image: quay.io/keycloak/keycloak:26.4.0
-    command: ["start-dev", "--import-realm"]
-    environment:
-      KC_HTTP_RELATIVE_PATH: /sso
-      # The public URL; issuer and browser redirects use it. Calls from other
-      # containers arrive as keycloak:8080 and get internal URLs back.
-      KC_HOSTNAME: ${WEB_PUBLIC_URL:-http://localhost:8080}/sso
-      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
-      KC_PROXY_HEADERS: xforwarded
-      KC_HEALTH_ENABLED: "true"
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
-      # Substituted into the realm file on import.
-      AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_SECRET:-}
-      WEB_PUBLIC_URL: ${WEB_PUBLIC_URL:-http://localhost:8080}
-    volumes:
-      - keycloak_data:/opt/keycloak/data
-      - ./deploy/keycloak/llm-dev-kit-realm.json:/opt/keycloak/data/import/llm-dev-kit-realm.json:ro
-    deploy:
-      resources:
-        reservations:
-          cpus: "0.25"
-          memory: 512M
-        limits:
-          cpus: "2.0"
-          memory: 1024M
-    profiles:
-      - sso
-    restart: unless-stopped
-
 volumes:
   chroma_data:
-  keycloak_data:
   ollama_data:
   web_data:
 

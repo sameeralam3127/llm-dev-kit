@@ -24,6 +24,8 @@ export interface SsoProviderSettings {
   issuer: string | null
   internalIssuer: string | null
   hasSecret: boolean
+  /** `unreadable`: saved, but AUTH_SECRET changed and no key opens it. */
+  secretStatus: 'saved' | 'unreadable' | 'none'
   source: 'admin' | 'environment' | null
   callbackPath: string
 }

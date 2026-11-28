@@ -59,6 +59,7 @@ function ProviderForm({ provider, publicUrl, existingProviders, onSaved }: Provi
   const issuer = draft.issuer ?? provider?.issuer ?? ''
   const internalIssuer = draft.internalIssuer ?? provider?.internalIssuer ?? ''
   const hasSecret = provider?.hasSecret ?? false
+  const secretUnreadable = provider?.secretStatus === 'unreadable'
 
   const clientIdChanged = clientId.trim() !== (provider?.clientId ?? '')
   const wasLegacy = provider?.callbackPath === '/api/auth/callback/keycloak'
@@ -216,6 +217,18 @@ function ProviderForm({ provider, publicUrl, existingProviders, onSaved }: Provi
                 Private address the server uses to reach the same identity provider.
               </p>
             </div>
+            {wasLegacy && issuerChanged && (
+              <p className="text-xs text-destructive sm:col-span-2">
+                Changing the issuer moves this provider off its original Keycloak connection, and it
+                cannot be moved back. People who signed in through it before will not be able to
+                sign in with those accounts through it again.
+              </p>
+            )}
+            <p className="text-xs text-muted-foreground sm:col-span-2">
+              With <code>AUTH_SSO_CREATE_USERS=true</code>, anyone who can sign in to this
+              identity provider gets an account here, even while registration is closed. Only
+              connect an identity provider you control.
+            </p>
           </div>
         )}
 
@@ -242,8 +255,15 @@ function ProviderForm({ provider, publicUrl, existingProviders, onSaved }: Provi
               maxLength={4096}
               autoComplete="new-password"
               required={(enabled && !hasSecret) || needsNewSecret}
-              aria-describedby={hasSecret ? `${fieldId}-secret-hint` : undefined}
+              aria-describedby={hasSecret || secretUnreadable ? `${fieldId}-secret-hint` : undefined}
             />
+            {secretUnreadable && (
+              <p id={`${fieldId}-secret-hint`} className="text-xs text-destructive">
+                The saved secret can’t be read because <code>AUTH_SECRET</code> changed. Set{' '}
+                <code>AUTH_SECRET_PREVIOUS</code> to the old value and restart, or enter the secret
+                again.
+              </p>
+            )}
             {hasSecret && (
               <p id={`${fieldId}-secret-hint`} className="text-xs text-muted-foreground">
                 {needsNewSecret ? 'Enter a client secret for the updated issuer configuration.' : 'A secret is saved. Enter a new one to replace it.'}

@@ -11,6 +11,16 @@ const serverSchema = z.object({
   AUTH_SECRET: z
     .string()
     .min(32, 'AUTH_SECRET must be at least 32 characters (openssl rand -base64 32)'),
+  /**
+   * The AUTH_SECRET before a rotation. SSO client secrets saved in the admin
+   * console are encrypted under AUTH_SECRET; with this set, the ones sealed
+   * under the old value are re-encrypted under the new one at startup. Remove
+   * it once the web app has restarted with it.
+   */
+  AUTH_SECRET_PREVIOUS: z
+    .union([z.string().min(32), z.literal('')])
+    .optional()
+    .transform((value) => value || undefined),
   AUTH_URL: z.string().url().optional(),
   AUTH_TRUST_HOST: z.coerce.boolean().default(true),
 

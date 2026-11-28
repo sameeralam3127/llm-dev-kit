@@ -4,7 +4,7 @@ import type { SsoProvider } from '@prisma/client'
 
 import { db } from '@/lib/db'
 import { getEnv } from '@/lib/env'
-import { open } from '@/server/identity/secret-box'
+import { open, seal } from '@/server/identity/secret-box'
 import {
   BUILT_IN_SSO_PROVIDER_IDS,
   isCustomSsoProviderId,
@@ -30,9 +30,27 @@ export type SsoProviderConfig = {
 )
 
 export interface ResolvedSsoProvider
-  extends Pick<SsoProviderSettings, 'id' | 'name' | 'enabled' | 'source' | 'clientId' | 'issuer' | 'internalIssuer'> {
+  extends Pick<
+    SsoProviderSettings,
+    'id' | 'name' | 'enabled' | 'source' | 'clientId' | 'issuer' | 'internalIssuer' | 'secretStatus'
+  > {
   authId: AuthProviderId
   clientSecret: string | null
+}
+
+/**
+ * Decrypt a stored client secret. Secrets stay encrypted at rest under a key
+ * derived from AUTH_SECRET; after AUTH_SECRET changes, AUTH_SECRET_PREVIOUS
+ * still opens the ones sealed before, until `resealSsoSecrets` moves them over.
+ */
+function openSecret(ciphertext: string): { secret: string | null; withPrevious: boolean } {
+  const env = getEnv()
+  const current = open(ciphertext, env.AUTH_SECRET, SSO_SECRET_PURPOSE)
+  if (current !== null) return { secret: current, withPrevious: false }
+  const previous = env.AUTH_SECRET_PREVIOUS
+    ? open(ciphertext, env.AUTH_SECRET_PREVIOUS, SSO_SECRET_PURPOSE)
+    : null
+  return { secret: previous, withPrevious: previous !== null }
 }
 
 export function resolveSsoProvider(id: SsoProviderId, row?: SsoProvider | null): ResolvedSsoProvider {
@@ -49,8 +67,15 @@ export function resolveSsoProvider(id: SsoProviderId, row?: SsoProvider | null):
 
   const clientId = row ? row.clientId : defaults.clientId || null
   const clientSecret = row
-    ? row.clientSecretCiphertext && open(row.clientSecretCiphertext, env.AUTH_SECRET, SSO_SECRET_PURPOSE)
+    ? row.clientSecretCiphertext ? openSecret(row.clientSecretCiphertext).secret : null
     : defaults.clientSecret || null
+  // A saved secret that no key opens is kept, encrypted, and reported, so an
+  // admin knows to set AUTH_SECRET_PREVIOUS or re-enter it -- not shown as missing.
+  const secretStatus = clientSecret
+    ? 'saved'
+    : row?.clientSecretCiphertext
+      ? 'unreadable'
+      : 'none'
   const issuer = row ? row.issuer : defaults.issuer
   const configured = Boolean(clientId && clientSecret && (!isOidcSsoProvider(id) || issuer))
   const legacyKeycloak = id === 'oidc' && (row ? row.legacyKeycloak : configured)
@@ -69,8 +94,32 @@ export function resolveSsoProvider(id: SsoProviderId, row?: SsoProvider | null):
     clientSecret,
     issuer,
     internalIssuer,
+    secretStatus,
     source: row ? 'admin' : clientId || clientSecret || issuer ? 'environment' : null,
   }
+}
+
+/**
+ * Re-encrypt, under the current AUTH_SECRET, every saved client secret that
+ * only AUTH_SECRET_PREVIOUS opens. Runs at startup; returns how many moved.
+ * Secrets neither key opens are left untouched, never deleted.
+ */
+export async function resealSsoSecrets(): Promise<number> {
+  const env = getEnv()
+  if (!env.AUTH_SECRET_PREVIOUS) return 0
+  const rows = await db.ssoProvider.findMany({ orderBy: { id: 'asc' } })
+  let moved = 0
+  for (const row of rows) {
+    if (!row.clientSecretCiphertext) continue
+    const { secret, withPrevious } = openSecret(row.clientSecretCiphertext)
+    if (!secret || !withPrevious) continue
+    await db.ssoProvider.update({
+      where: { id: row.id },
+      data: { clientSecretCiphertext: seal(secret, env.AUTH_SECRET, SSO_SECRET_PURPOSE) },
+    })
+    moved++
+  }
+  return moved
 }
 
 export async function readSsoProviderSettings(): Promise<ResolvedSsoProvider[]> {

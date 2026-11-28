@@ -133,7 +133,10 @@ your models or touch the index. Two things still need care:
 - **Single sign-on for a team.** Enable your team's identity provider in
   **Admin → Sign-in providers**, or start the `sso` profile for a bundled
   Keycloak server. With registration closed, `AUTH_SSO_CREATE_USERS=true`
-  lets an internal identity provider create accounts on first sign-in.
+  lets an internal identity provider create accounts on first sign-in. It
+  applies to every OpenID Connect provider you add, so anyone who can sign in
+  to one of them gets an account: use it only with identity providers you
+  control.
 
 ### Set up an internal OpenID Connect provider
 

@@ -103,6 +103,7 @@ export function toSsoProviderSettingsDTO(provider: ResolvedSsoProvider): SsoProv
     issuer: provider.issuer,
     internalIssuer: provider.internalIssuer,
     hasSecret: Boolean(provider.clientSecret),
+    secretStatus: provider.secretStatus,
     source: provider.source,
     callbackPath: `/api/auth/callback/${provider.authId}`,
   }

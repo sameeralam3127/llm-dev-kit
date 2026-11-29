@@ -476,6 +476,7 @@ The ones you are most likely to change:
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | unset | Google sign-in from `.env`. GitHub and other providers are set up under **Admin → Sign-in providers** |
 | `AUTH_KEYCLOAK_*` | unset | Legacy single sign-on from `.env`; Admin → Sign-in providers is the usual way. See the SSO section of `.env.example` |
 | `ALLOW_LEGACY_ANONYMOUS` | `false` | Temporary escape hatch for clients without keys, refused unless `GATEWAY_BIND` is loopback. Removed in 2.0.0; see [MIGRATION.md](docs/v2/MIGRATION.md) |
+| `MIGRATION_DATABASE_URL`, `DATABASE_URL` | unset | v3 services only, not in Compose yet. Migrations run as the role that owns the `core` schema (`MIGRATION_DATABASE_URL`). core-api, ingest-worker and model-gateway each connect as their own role (`ldk_core_api`, `ldk_ingest_worker`, `ldk_model_gateway`) that cannot alter the audit log, and refuse to start as the owner. To upgrade, migrate, give each role a login (`ALTER ROLE ldk_core_api LOGIN PASSWORD '…'`), then point each service's `DATABASE_URL` at it |
 
 Want Ollama in Docker instead of on the host? Run
 `docker compose --profile ollama up` and set

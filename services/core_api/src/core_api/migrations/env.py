@@ -3,6 +3,11 @@
 Prisma (the web app) owns the ``app`` schema in the same database; this file
 never touches it. The version table lives in ``core`` too, so the two tools'
 bookkeeping cannot collide.
+
+Migrations run as the schema owner, from ``MIGRATION_DATABASE_URL``. There is
+deliberately no fallback to ``DATABASE_URL``: that is a service's runtime role,
+which cannot create anything in ``core``, and on a fresh database it would
+make the service the owner of the audit log it must not be able to alter.
 """
 
 import os
@@ -14,7 +19,14 @@ SCHEMA = "core"
 
 
 def _url() -> str:
-    url = context.config.get_main_option("sqlalchemy.url") or os.environ["DATABASE_URL"]
+    url = context.config.get_main_option("sqlalchemy.url") or os.environ.get(
+        "MIGRATION_DATABASE_URL"
+    )
+    if not url:
+        raise SystemExit(
+            "Set MIGRATION_DATABASE_URL to the role that owns schema core;"
+            " a service's DATABASE_URL cannot run migrations."
+        )
     # SQLAlchemy needs the driver named; plain postgresql:// would pick psycopg2.
     return url.replace("postgresql://", "postgresql+psycopg://", 1)
 

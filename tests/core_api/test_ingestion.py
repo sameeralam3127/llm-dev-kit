@@ -12,6 +12,7 @@ import psycopg
 import pytest
 from core_api_helpers import FakeEmbedder, add_member, as_user, bearer, new_key, new_workspace
 from pdfs import make_pdf, make_shared_stream_pdf
+from postgres import CORE_API, INGEST_WORKER, role_url
 from psycopg_pool import AsyncConnectionPool
 
 from core_api.adapters.postgres import PostgresStore
@@ -79,7 +80,7 @@ async def store_for(db_url):
 
 
 async def work(db_url, embedder=None, *, worker_id="w1", batch_size=32, loader=None):
-    async with store_for(db_url) as store:
+    async with store_for(role_url(db_url, INGEST_WORKER)) as store:
         return await process_next(
             queue=store,
             store=store,
@@ -235,11 +236,14 @@ def test_a_failed_reindex_leaves_the_old_chunks_untouched(client, issuer, db_url
 
 def test_skip_locked_gives_every_job_to_exactly_one_worker(db_url) -> None:
     async def scenario():
-        async with store_for(db_url) as store:
-            ws = (await store.create_workspace(slug="busy", name="Busy", owner_id="alice")).id
+        async with (
+            store_for(role_url(db_url, CORE_API)) as api,
+            store_for(role_url(db_url, INGEST_WORKER)) as store,
+        ):
+            ws = (await api.create_workspace(slug="busy", name="Busy", owner_id="alice")).id
             for i in range(20):
                 data = f"%PDF-{i}".encode()
-                await store.create_upload(
+                await api.create_upload(
                     workspace_id=ws,
                     user_id="alice",
                     filename=f"{i}.pdf",
@@ -269,7 +273,7 @@ def test_an_expired_lease_returns_the_job_and_fences_the_old_worker(client, issu
     upload(client, issuer, ws, make_pdf([LONG_TEXT]))
 
     async def scenario():
-        async with store_for(db_url) as store:
+        async with store_for(role_url(db_url, INGEST_WORKER)) as store:
             stalled = await store.claim("worker-a")
             await asyncio.to_thread(
                 sql, db_url, "UPDATE core.ingestion_jobs SET locked_at = now() - interval '1 hour'"

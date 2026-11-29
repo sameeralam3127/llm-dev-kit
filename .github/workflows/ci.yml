@@ -180,6 +180,11 @@ jobs:
       # because it briefly takes web down.
       - name: Gateway failure check
         run: scripts/gateway-failure-check.sh
+      # Requests through the gateway reach both rag-service replicas; with one
+      # killed they still succeed, fast; started again, it gets traffic again.
+      # After the gateway check, because it briefly takes a replica down.
+      - name: Replica failover check
+        run: scripts/replica-failover-check.sh
 
       - name: Service logs
         if: failure()

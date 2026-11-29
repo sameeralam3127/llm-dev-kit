@@ -1,4 +1,6 @@
-"""Every proxied location in the gateway sends the client's real address.
+"""Guards on the gateway config.
+
+Every proxied location in the gateway sends the client's real address.
 
 nginx inherits server-level ``proxy_set_header`` directives only into a
 location that sets none of its own. A location that sets even one (``Host``,
@@ -70,3 +72,21 @@ def test_every_proxied_location_sends_the_client_address(name: str, body: str) -
 def test_server_header_hides_the_nginx_version() -> None:
     conf = CONF.read_text()
     assert re.search(r"^\s*server_tokens\s+off;", conf, re.MULTILINE)
+
+
+@pytest.mark.parametrize(
+    "name",
+    [name for name, body in _proxied_locations() if "http://rag_service" in body],
+)
+def test_replicated_upstream_fails_over_quickly(name: str) -> None:
+    """A dead rag-service replica must not hang requests for the 60s default.
+
+    Its address stays in DNS for up to 10s and never refuses a connection, so
+    only a short connect timeout lets nginx move the request to another
+    replica. scripts/replica-failover-check.sh proves this against a stack.
+    """
+    body = dict(_proxied_locations())[name]
+    match = re.search(r"^\s*proxy_connect_timeout\s+(\d+)s;", body, re.MULTILINE)
+    assert match, f"location {name} needs a short proxy_connect_timeout"
+    assert int(match.group(1)) <= 5
+    assert not re.search(r"^\s*proxy_next_upstream\s+off;", body, re.MULTILINE)

@@ -18,9 +18,11 @@
 #   3. After the replica starts again, nginx sends it traffic again, without
 #      a reload.
 #
-# Which replica served a request is read from its own access log: every
-# request carries a unique query string (?probe=...), which uvicorn logs, so
-# the Docker healthcheck's own /health calls are never counted.
+# Which replica served a request is read from its own access log. Every
+# request is tagged twice, so both log formats are covered: a query string
+# (?probe=...), which plain uvicorn access lines show, and an X-Request-ID
+# (<probe>-<n>), which the structured JSON access lines carry as
+# correlation_id. The Docker healthcheck's own /health calls are never counted.
 #
 # COMPOSE sets the compose command, for a stack that is not the default one:
 #   COMPOSE="docker compose -p other -f docker-compose.yml" BASE=http://127.0.0.1:8083 ...
@@ -53,8 +55,10 @@ code() {
 }
 
 # "<status> <whole seconds>" for one request.
+# Optional second argument: an X-Request-ID to send.
 timed() {
-  curl -s -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 20 "$BASE$1" | sed 's/\..*//' || true
+  curl -s -o /dev/null -w '%{http_code} %{time_total}\n' --max-time 20 \
+    ${2:+-H "X-Request-ID: $2"} "$BASE$1" | sed 's/\..*//' || true
 }
 
 restore_victim() {
@@ -79,15 +83,17 @@ wait_for() {
 }
 
 # How many requests tagged with this probe id a container has logged.
+# A plain uvicorn line names the path with its query string; a structured
+# access line names only the correlation id, so either marks one request.
 served() {
-  docker logs "$1" 2>&1 | grep -c "probe=$2 " || true
+  docker logs "$1" 2>&1 | grep -E -c "probe=$2 |\"uvicorn\.access\".*\"correlation_id\": \"$2-[0-9]+\"" || true
 }
 
 # Sends n tagged requests; prints "<how many did not answer 200> <slowest, s>".
 send() {
   local probe=$1 n=$2 i bad=0 slowest=0 h t
   for ((i = 0; i < n; i++)); do
-    read -r h t < <(timed "/api/rag/health?probe=$probe")
+    read -r h t < <(timed "/api/rag/health?probe=$probe" "$probe-$i")
     [[ $h == 200 ]] || bad=$((bad + 1))
     ((${t:-99} > slowest)) && slowest=${t:-99}
   done

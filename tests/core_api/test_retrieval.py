@@ -15,6 +15,7 @@ from core_api_helpers import (
     new_workspace,
     unit,
 )
+from postgres import CORE_API, role_url
 from psycopg_pool import AsyncConnectionPool
 
 from core_api.adapters.postgres import PostgresStore
@@ -51,7 +52,7 @@ def seed(db_url, ws, chunks, title="memo.pdf"):
 
 def search(db_url, ws, text, vector, k=10):
     async def run():
-        async with AsyncConnectionPool(db_url, min_size=1, max_size=2) as pool:
+        async with AsyncConnectionPool(role_url(db_url, CORE_API), min_size=1, max_size=2) as pool:
             return await PostgresStore(pool).search(uuid.UUID(ws), text=text, vector=vector, k=k)
 
     return asyncio.run(run())

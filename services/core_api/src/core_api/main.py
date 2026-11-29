@@ -10,6 +10,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from core_api.adapters.gateway import GatewayEmbedder, GatewayModelClient
 from core_api.adapters.postgres import PostgresStore
+from core_api.adapters.privileges import refuse_owner_role
 from core_api.api import api_keys, documents, internal, openai, workspaces
 from core_api.config import Settings
 from core_api.ports.models import ModelClient
@@ -54,6 +55,11 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         pool = AsyncConnectionPool(settings.database_url, open=False, min_size=1, max_size=10)
         await pool.open()
+        try:
+            await refuse_owner_role(pool, service="core-api")
+        except BaseException:
+            await pool.close()
+            raise
         registry = None
         verifier = sessions
         if verifier is None:

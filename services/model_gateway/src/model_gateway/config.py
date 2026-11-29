@@ -16,7 +16,8 @@ class Settings(CoreSettings):
         env_file=".env", extra="ignore", frozen=True, env_ignore_empty=True
     )
 
-    #: Where audit events are written. Only ``INSERT`` on ``core.audit_events`` is needed.
+    #: Where audit events are written, as role ``ldk_model_gateway``: only ``INSERT``
+    #: on ``core.audit_events``. Startup refuses the schema owner (migration 0009).
     database_url: str = Field(alias="DATABASE_URL")
     #: On by default: nothing leaves the network unless an operator turns it off.
     sovereign_mode: bool = Field(default=True, alias="SOVEREIGN_MODE")

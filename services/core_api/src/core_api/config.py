@@ -13,7 +13,8 @@ class Settings(CoreSettings):
         env_file=".env", extra="ignore", frozen=True, env_ignore_empty=True
     )
 
-    #: libpq URL, e.g. postgresql://core_api:...@postgres:5432/llm_dev_kit
+    #: libpq URL as the runtime role, e.g. postgresql://ldk_core_api:...@postgres:5432/llm_dev_kit.
+    #: Never the schema owner: startup refuses it (migration 0009).
     database_url: str = Field(alias="DATABASE_URL")
     #: Server-side secret mixed into every API-key hash. Never stored in the database.
     api_key_pepper: SecretStr = Field(alias="API_KEY_PEPPER", min_length=32)

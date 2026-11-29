@@ -15,6 +15,7 @@ class Settings(CoreSettings):
         env_file=".env", extra="ignore", frozen=True, env_ignore_empty=True
     )
 
+    #: As role ``ldk_ingest_worker``; startup refuses the schema owner (migration 0009).
     database_url: str = Field(alias="DATABASE_URL")
     model_gateway_url: str = Field(default="http://model-gateway:8010", alias="MODEL_GATEWAY_URL")
     #: The worker's own credential for model-gateway (a service, not a user).

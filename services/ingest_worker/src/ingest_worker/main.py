@@ -14,6 +14,7 @@ from psycopg_pool import AsyncConnectionPool
 
 from core_api.adapters.gateway import GatewayEmbedder
 from core_api.adapters.postgres import PostgresStore
+from core_api.adapters.privileges import refuse_owner_role
 from ingest_worker.config import Settings
 from ingest_worker.pipeline import process_next
 from ldk_core.config import load_settings
@@ -43,6 +44,7 @@ async def run(settings: Settings, stop: asyncio.Event) -> None:
     )
 
     async with AsyncConnectionPool(settings.database_url, min_size=1, max_size=4) as pool:
+        await refuse_owner_role(pool, service="ingest-worker")
         store = PostgresStore(pool)
         _log.info("worker started", worker=settings.worker_id)
         try:

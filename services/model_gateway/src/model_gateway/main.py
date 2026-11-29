@@ -16,6 +16,7 @@ from fastapi import FastAPI
 from psycopg_pool import AsyncConnectionPool
 
 from core_api.adapters.postgres import PostgresStore
+from core_api.adapters.privileges import refuse_owner_role
 from core_api.ports.stores import AuditSink
 from devkit_common.http import install_service
 from ldk_core.observability import get_logger
@@ -95,6 +96,11 @@ def create_app(
         if sink is None:
             pool = AsyncConnectionPool(settings.database_url, open=False, min_size=1, max_size=4)
             await pool.open()
+            try:
+                await refuse_owner_role(pool, service="model-gateway")
+            except BaseException:
+                await pool.close()
+                raise
             sink = PostgresStore(pool)
         app.state.services = [
             callers.core_api(settings.core_api_token.get_secret_value()),

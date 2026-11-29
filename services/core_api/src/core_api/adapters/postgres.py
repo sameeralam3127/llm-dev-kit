@@ -150,10 +150,31 @@ class PostgresStore:
         digest: bytes,
         scopes: frozenset[Scope],
         expires_at: datetime | None,
-    ) -> ApiKeyRecord:
-        """Store a key's digest; the plaintext never reaches this layer."""
-        async with self._pool.connection() as conn:
+        max_active: int | None = None,
+    ) -> ApiKeyRecord | None:
+        """Store a key's digest; the plaintext never reaches this layer.
+
+        With ``max_active``, returns ``None`` instead of inserting when the
+        workspace already holds that many unrevoked keys. The count and the
+        insert share one transaction behind a lock on the workspace row, so
+        concurrent requests, from any number of replicas, are admitted one at
+        a time and the limit holds.
+        """
+        async with self._pool.connection() as conn, conn.transaction():
             cur = conn.cursor(row_factory=dict_row)
+            if max_active is not None:
+                await cur.execute(
+                    "SELECT 1 FROM core.workspaces WHERE id = %s FOR UPDATE", (workspace_id,)
+                )
+                await cur.execute(
+                    "SELECT count(*) AS n FROM core.api_keys"
+                    " WHERE workspace_id = %s AND revoked_at IS NULL",
+                    (workspace_id,),
+                )
+                counted = await cur.fetchone()
+                assert counted is not None
+                if counted["n"] >= max_active:
+                    return None
             await cur.execute(
                 f"""INSERT INTO core.api_keys
                         (workspace_id, user_id, name, prefix, hash, scopes, expires_at)

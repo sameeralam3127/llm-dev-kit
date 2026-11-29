@@ -86,8 +86,12 @@ class ApiKeyStore(Protocol):
         digest: bytes,
         scopes: frozenset[Scope],
         expires_at: datetime | None,
-    ) -> ApiKeyRecord:
-        """Store a new key."""
+        max_active: int | None = None,
+    ) -> ApiKeyRecord | None:
+        """Store a new key; ``None`` if the workspace already has ``max_active`` unrevoked keys.
+
+        The check and the insert must be atomic across every replica.
+        """
 
     async def key_by_prefix(self, prefix: str) -> ApiKeyRecord | None:
         """Find a key by its lookup prefix."""

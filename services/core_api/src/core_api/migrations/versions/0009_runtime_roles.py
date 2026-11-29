@@ -14,12 +14,10 @@ From here on there are two kinds of role:
   statements its service runs, plus ``USAGE`` (not ``CREATE``) on the schema,
   so none can create, alter or drop anything:
 
-  ================== ===================================================
-  ldk_core_api       workspaces, memberships, keys, uploads, provenance;
-                     ``INSERT`` only on ``core.audit_events``
-  ldk_ingest_worker  claims jobs, reads blobs, replaces chunks
-  ldk_model_gateway  ``INSERT`` only on ``core.audit_events``
-  ================== ===================================================
+  - ``ldk_core_api``: workspaces, memberships, keys, uploads, provenance;
+    ``INSERT`` only on ``core.audit_events``
+  - ``ldk_ingest_worker``: claims jobs, reads blobs, replaces chunks
+  - ``ldk_model_gateway``: ``INSERT`` only on ``core.audit_events``
 
 No role gets ``UPDATE``, ``DELETE``, ``TRUNCATE`` or ``TRIGGER`` on the audit
 log. Each service refuses to start if its role is a superuser or owns

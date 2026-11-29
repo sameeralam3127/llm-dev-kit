@@ -1,5 +1,6 @@
 """Alembic configuration for the `core` schema, and URLs for its runtime roles."""
 
+import secrets
 from urllib.parse import quote, urlsplit, urlunsplit
 
 import psycopg
@@ -12,8 +13,8 @@ IMAGE = "pgvector/pgvector:0.8.1-pg16"
 CORE_API = "ldk_core_api"
 INGEST_WORKER = "ldk_ingest_worker"
 MODEL_GATEWAY = "ldk_model_gateway"
-#: Throwaway, for the test container only.
-_PASSWORD = "runtime-role-test-only"
+#: Generated per test run, for the throwaway test container only.
+_PASSWORD = secrets.token_urlsafe(24)
 
 
 def alembic_config(url: str) -> Config:

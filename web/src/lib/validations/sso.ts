@@ -5,7 +5,7 @@ import { isCustomSsoProviderId, isOidcSsoProvider, isSsoProviderId, type SsoProv
 /**
  * Whether `hostname` cannot be on the public internet: loopback, a private
  * (RFC 1918) or link-local address, a single-label name such as a Compose
- * service (`keycloak`), or a reserved private suffix.
+ * service (`idp`), or a reserved private suffix.
  */
 export function isNonPublicHost(hostname: string): boolean {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, '')
@@ -44,7 +44,7 @@ const issuerSchema = z
   }, 'Enter an HTTP or HTTPS issuer URL without credentials, a query, or a fragment')
   // Sign-in tokens, and the client secret on the token request, travel to the
   // issuer. Plain HTTP is only acceptable where that traffic never crosses the
-  // public internet: the bundled Keycloak, a Compose service, a private network.
+  // public internet: a Compose service, a private network.
   .refine((value) => {
     try {
       const url = new URL(value)

@@ -131,8 +131,7 @@ your models or touch the index. Two things still need care:
 - **Anyone who registers can add documents**, and documents are shared. Keep
   registration open only as long as it takes your team to sign up.
 - **Single sign-on for a team.** Enable your team's identity provider in
-  **Admin → Sign-in providers**, or start the `sso` profile for a bundled
-  Keycloak server. With registration closed, `AUTH_SSO_CREATE_USERS=true`
+  **Admin → Sign-in providers**. With registration closed, `AUTH_SSO_CREATE_USERS=true`
   lets an internal identity provider create accounts on first sign-in. It
   applies to every OpenID Connect provider you add, so anyone who can sign in
   to one of them gets an account: use it only with identity providers you

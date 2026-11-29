@@ -43,7 +43,6 @@ flowchart LR
 | `/` and web-owned `/api/*` routes | `web` |
 | `/v1/*` and `/api/rag/*` | `rag-service` |
 | `/api/llm/*` | `llm-service` |
-| `/sso/*` with the SSO profile | Keycloak |
 
 Nginx disables proxy buffering for streaming responses. It shows a startup page
 only for page navigations, handled by the catch-all `location /`, when the `web`

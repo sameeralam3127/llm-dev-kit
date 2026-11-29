@@ -285,9 +285,8 @@ Each layer of the system, where it lives, and how far along it is.
 - **Single sign-on:** GitHub, Google and any number of OpenID Connect
   providers, set up under **Admin → Sign-in providers** without a restart, or
   from `.env`. Client secrets are encrypted at rest and never sent back to the
-  browser, and issuers must use HTTPS outside a private network.
-  `docker compose --profile sso up` adds a bundled Keycloak with a ready-made
-  realm, served at `/sso`.
+  browser, and issuers must use HTTPS outside a private network. Bring your
+  own identity provider, such as Keycloak, Okta or Entra ID.
 - **No account takeover by email.** An external sign-in whose email already has
   an account is refused, not silently linked.
 - **Short-lived credentials.** The services verify 5-minute signed tokens
@@ -415,7 +414,6 @@ flowchart LR
 | `llm-service` | One interface to every model: Ollama locally, cloud providers through LiteLLM. |
 | `mcp` | An MCP server over stdio for agents (profile `mcp`). |
 | `redis`, `chroma` | Cache and vector store, reachable only inside the Compose network. |
-| `keycloak` | Optional single sign-on (profile `sso`). |
 
 The Python services never trust the gateway: each verifies the caller's token
 itself. [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) has the request flows and the Docker
@@ -476,7 +474,7 @@ The ones you are most likely to change:
 | `DEFAULT_CHAT_MODEL` | `llama3.1` | Any model you have pulled in Ollama |
 | `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | unset | Enable those providers' models for everyone |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | unset | Google sign-in from `.env`. GitHub and other providers are set up under **Admin → Sign-in providers** |
-| `KEYCLOAK_ADMIN_PASSWORD`, `AUTH_KEYCLOAK_*` | unset | Single sign-on; see the SSO section of `.env.example` |
+| `AUTH_KEYCLOAK_*` | unset | Legacy single sign-on from `.env`; Admin → Sign-in providers is the usual way. See the SSO section of `.env.example` |
 | `ALLOW_LEGACY_ANONYMOUS` | `false` | Temporary escape hatch for clients without keys, refused unless `GATEWAY_BIND` is loopback. Removed in 2.0.0; see [MIGRATION.md](docs/v2/MIGRATION.md) |
 
 Want Ollama in Docker instead of on the host? Run
@@ -595,7 +593,6 @@ services/
   ingest_worker/           v3: the background ingestion worker
   model_gateway/           v3: the only path to a model; sovereign mode and audit
 nginx/nginx.conf         the gateway
-deploy/keycloak/         the realm the sso profile imports
 docs/                    setup, usage, the v2 plan and migration notes, the v3 roadmap
 tests/                   Python unit, contract and service tests
 scripts/smoke.sh         smoke test of a running stack (make smoke, CI's stack job)

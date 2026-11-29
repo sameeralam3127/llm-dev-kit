@@ -3,7 +3,8 @@
 The limit used to be a count read before a separate insert, so requests
 arriving together could all see room and all insert. These tests drive the
 real service and store against Postgres, with one pool connection per
-request, the way several core-api replicas would.
+request, the way several core-api replicas would, and as core-api's own
+least-privilege role, so a lock that needs more than its grants fails here.
 """
 
 import asyncio
@@ -87,10 +88,10 @@ def _conflicts(results: list[object]) -> int:
     return sum(isinstance(r, ServiceError) and r.code == ErrorCode.CONFLICT for r in results)
 
 
-def test_concurrent_creates_never_exceed_the_limit(db_url):
+def test_concurrent_creates_never_exceed_the_limit(db_url, core_api_url):
     ws = _workspace(db_url, MAX_KEYS_PER_WORKSPACE - 1)
 
-    results = asyncio.run(_create_concurrently(db_url, ws, CONCURRENT))
+    results = asyncio.run(_create_concurrently(core_api_url, ws, CONCURRENT))
 
     created = [r for r in results if isinstance(r, tuple)]
     assert len(created) == 1, results
@@ -98,17 +99,17 @@ def test_concurrent_creates_never_exceed_the_limit(db_url):
     assert _active(db_url, ws) == MAX_KEYS_PER_WORKSPACE
 
 
-def test_concurrent_creates_fill_exactly_the_room_left(db_url):
+def test_concurrent_creates_fill_exactly_the_room_left(db_url, core_api_url):
     ws = _workspace(db_url, MAX_KEYS_PER_WORKSPACE - 3)
 
-    results = asyncio.run(_create_concurrently(db_url, ws, CONCURRENT))
+    results = asyncio.run(_create_concurrently(core_api_url, ws, CONCURRENT))
 
     assert sum(isinstance(r, tuple) for r in results) == 3, results
     assert _conflicts(results) == CONCURRENT - 3, results
     assert _active(db_url, ws) == MAX_KEYS_PER_WORKSPACE
 
 
-def test_revoked_keys_do_not_count(db_url):
+def test_revoked_keys_do_not_count(db_url, core_api_url):
     ws = _workspace(db_url, MAX_KEYS_PER_WORKSPACE)
     with psycopg.connect(db_url, autocommit=True) as conn:
         conn.execute(
@@ -117,7 +118,7 @@ def test_revoked_keys_do_not_count(db_url):
             (ws,),
         )
 
-    results = asyncio.run(_create_concurrently(db_url, ws, 2))
+    results = asyncio.run(_create_concurrently(core_api_url, ws, 2))
 
     assert sum(isinstance(r, tuple) for r in results) == 1, results
     assert _active(db_url, ws) == MAX_KEYS_PER_WORKSPACE

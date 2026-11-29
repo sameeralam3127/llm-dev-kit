@@ -1,5 +1,10 @@
 <div align="center">
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="web/public/brand/logo-mark-white.svg">
+  <img src="web/public/brand/logo-mark.svg" alt="" width="72" height="72">
+</picture>
+
 # LLM Dev Kit
 
 **A private, local-first AI workspace, built security-first, to learn the whole AI stack piece by piece.**

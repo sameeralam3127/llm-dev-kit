@@ -667,6 +667,7 @@ More in [docs/setup.md](docs/setup.md#troubleshooting).
 | [CONTRIBUTING.md](.github/CONTRIBUTING.md) | Set up, run the checks and open a pull request |
 | [docs/v2/MIGRATION.md](docs/v2/MIGRATION.md) | Upgrade clients to API keys |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Understand request flows and the Docker build |
+| [docs/concepts/rag.md](docs/concepts/rag.md) | Follow a PDF and a question through the RAG pipeline |
 | [docs/v2/PLAN.md](docs/v2/PLAN.md) | See how the v1 features were planned and built |
 | [docs/v3/ROADMAP.md](docs/v3/ROADMAP.md) | See where the project is going next |
 | [web/README.md](web/README.md) | Work on the web app |

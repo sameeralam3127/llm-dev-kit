@@ -80,3 +80,6 @@ next-env.d.ts
 .claude/
 # Local debugging override for host access to Redis/Chroma (docs/setup.md)
 compose.debug-ports.yml
+
+# Backups hold personal data (make backup)
+backups/

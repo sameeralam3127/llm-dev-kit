@@ -592,7 +592,7 @@ from [Conventional Commits](https://www.conventionalcommits.org/) by
 To check an image before you run it:
 
 ```bash
-IMAGE=ghcr.io/sameeralam3127/llm-dev-kit-rag-service:2.0.0
+IMAGE=ghcr.io/sameeralam3127/llm-dev-kit-rag-service:latest
 
 # Signed by this repository's publish workflow, and logged in Sigstore's transparency log
 cosign verify "$IMAGE" \

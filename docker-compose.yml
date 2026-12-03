@@ -234,7 +234,10 @@ services:
   chroma:
     image: chromadb/chroma:1.5.9
     volumes:
-      - chroma_data:/chroma/chroma
+      # Chroma 1.x persists to /data (persist_path in the image's
+      # /config.yaml), not 0.x's /chroma/chroma. Mounted anywhere else, the
+      # index lives in the container and is lost when it is recreated.
+      - chroma_data:/data
     environment:
       IS_PERSISTENT: "TRUE"
       ANONYMIZED_TELEMETRY: "FALSE"

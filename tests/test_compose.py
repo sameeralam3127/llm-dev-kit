@@ -110,3 +110,11 @@ def test_services_reading_legacy_anonymous_know_the_gateway_bind(service: str) -
     assert "ALLOW_LEGACY_ANONYMOUS" in environment
     gateway_port = services[GATEWAY]["ports"][0]
     assert _default(environment["GATEWAY_BIND"]) == _host_ip(gateway_port) == "127.0.0.1"
+
+
+def test_chroma_persists_to_its_volume() -> None:
+    """Chroma 1.x writes its index to /data; a volume mounted elsewhere leaves
+    the index in the container, lost on recreation and missing from backups."""
+    chroma = _services(ROOT / "docker-compose.yml")["chroma"]
+    assert chroma["image"].startswith("chromadb/chroma:1.")
+    assert "chroma_data:/data" in chroma["volumes"]

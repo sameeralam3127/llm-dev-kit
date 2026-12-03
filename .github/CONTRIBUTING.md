@@ -169,7 +169,10 @@ The fixed-window chunker is the smallest complete example:
 
    (from [`tests/plugins/test_document_plugins.py`](../tests/plugins/test_document_plugins.py)).
 6. **Install it for development** by adding `-e ./services/plugins/<your_plugin>`
-   to [`requirements-dev.txt`](../requirements-dev.txt), then `make install`.
+   to [`requirements-local.txt`](../requirements-local.txt), and its package name
+   to `FIRST_PARTY` in [`scripts/lock-python.sh`](../scripts/lock-python.sh). Run
+   `make lock` to lock its dependencies, commit the changed `.lock` files, then
+   `make install`.
 7. **Use it in a service.** Services choose plugins by name in code (for
    example `CHUNKER_PLUGIN = "fixed"` in rag-service's `main.py`), and each
    service's image installs the plugins it uses (see the root `Dockerfile`).

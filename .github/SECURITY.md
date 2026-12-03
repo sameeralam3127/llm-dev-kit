@@ -44,5 +44,5 @@ release gets them; there are no backports to older versions.
 In scope: this repository's code, its Docker Compose stack and its published
 images. Out of scope: problems in Ollama, the cloud model providers or other
 third-party software, unless the way this project uses them makes the problem
-worse. Running the stack with settings the documentation warns against (for
-example `ALLOW_LEGACY_ANONYMOUS=true`) is also out of scope.
+worse. Running the stack with settings the documentation warns against is also
+out of scope.

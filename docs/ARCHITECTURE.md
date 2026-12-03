@@ -70,7 +70,7 @@ reading the source.
 | The web app's failed API calls looked like `200` pages at the gateway, hiding outages and backpressure from clients, monitors and retries | **Fixed**: the web app's `/api/*` routes have their own gateway location and return the real `502`, `503` or `504`; only page navigations get the starting page. A live-stack check in CI proves it | [#92](https://github.com/sameeralam3127/llm-dev-kit/issues/92) |
 | Invalid API keys share, and can exhaust, the token-exchange limit | In code | [#93](https://github.com/sameeralam3127/llm-dev-kit/issues/93) |
 | A failed `/v1` stream reports its error as ordinary text followed by a normal stop marker | In code | [#81](https://github.com/sameeralam3127/llm-dev-kit/issues/81) |
-| `ALLOW_LEGACY_ANONYMOUS` makes unauthenticated callers administrators when set | In code | [#88](https://github.com/sameeralam3127/llm-dev-kit/issues/88) |
+| `ALLOW_LEGACY_ANONYMOUS` makes unauthenticated callers administrators when set | **Fixed in 2.0.0**: the setting is gone; a call without a valid credential gets `401` everywhere but `/health` | [#88](https://github.com/sameeralam3127/llm-dev-kit/issues/88) |
 | Plugins run inside their host service, with its permissions. Their manifests are disclosure, not a sandbox | Documented; no issue tracks isolation. The marketplace in [#18](https://github.com/sameeralam3127/llm-dev-kit/issues/18) is deferred until it exists | None |
 | Model access is not forced through one gateway in v1, so sovereign mode cannot be enforced there | In code | [#13](https://github.com/sameeralam3127/llm-dev-kit/issues/13) |
 

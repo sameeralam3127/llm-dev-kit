@@ -8,7 +8,7 @@ import jwt
 import pytest
 from identity import AUDIENCE, ISSUER, JWKS_URL, TOKEN_URL, Issuer, public_jwk, sign
 
-from ldk_core.auth import ANONYMOUS, Authenticator, require_scope
+from ldk_core.auth import Authenticator, require_scope
 from ldk_core.errors import ErrorCode, ServiceError
 from ldk_core.plugins import AUTH, PluginKind, PluginRegistry
 from ldk_plugin_auth import LocalAuthProvider, OidcAuthProvider, local_plugin, oidc_plugin
@@ -250,16 +250,6 @@ def test_the_first_accepting_provider_decides(issuer: Issuer) -> None:
     authenticator = Authenticator([oidc(keycloak()), issuer.provider()])
     assert run(authenticator.authenticate(f"Bearer {kc_token(['user'])}")).subject == "kc-user"
     assert run(authenticator.authenticate(f"Bearer {issuer.token()}")).subject == "user-1"
-
-
-def test_legacy_anonymous_lets_old_callers_through(issuer: Issuer) -> None:
-    authenticator = issuer.authenticator(allow_anonymous=True)
-    assert run(authenticator.authenticate(None)) is ANONYMOUS
-    # A pre-v2 cloud key is not an identity: still anonymous.
-    assert run(authenticator.authenticate("Bearer sk-openai-real-key")) is ANONYMOUS
-    # But a credential that claims to be an identity must be valid.
-    expired = issuer.token(expires_in=-120)
-    assert rejected(authenticator.authenticate(f"Bearer {expired}")).code is ErrorCode.UNAUTHORIZED
 
 
 def test_require_scope(issuer: Issuer) -> None:

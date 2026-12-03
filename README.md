@@ -480,7 +480,6 @@ The ones you are most likely to change:
 | `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | unset | Enable those providers' models for everyone |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | unset | Google sign-in from `.env`. GitHub and other providers are set up under **Admin → Sign-in providers** |
 | `AUTH_KEYCLOAK_*` | unset | Legacy single sign-on from `.env`; Admin → Sign-in providers is the usual way. See the SSO section of `.env.example` |
-| `ALLOW_LEGACY_ANONYMOUS` | `false` | Temporary escape hatch for clients without keys, refused unless `GATEWAY_BIND` is loopback. Removed in 2.0.0; see [MIGRATION.md](docs/v2/MIGRATION.md) |
 | `MIGRATION_DATABASE_URL`, `DATABASE_URL` | unset | v3 services only, not in Compose yet. Migrations run as the role that owns the `core` schema (`MIGRATION_DATABASE_URL`). core-api, ingest-worker and model-gateway each connect as their own role (`ldk_core_api`, `ldk_ingest_worker`, `ldk_model_gateway`) that cannot alter the audit log, and refuse to start as the owner. To upgrade, migrate, give each role a login (`ALTER ROLE ldk_core_api LOGIN PASSWORD '…'`), then point each service's `DATABASE_URL` at it |
 
 Want Ollama in Docker instead of on the host? Run
@@ -664,7 +663,6 @@ Milestones and decisions are in [docs/v3/ROADMAP.md](docs/v3/ROADMAP.md).
 | Your new account is not the admin | Run the interactive setup command for that email, then sign up again with the account password and the issued code |
 | "Too many sign-in attempts" | Wait a few minutes: 10 attempts a minute per address, 5 failed attempts per email every 15 minutes |
 | A PDF upload is refused with a limit | It has more than 2,000 pages, 4 million characters, takes over 60 seconds to read, or makes more than 10,000 chunks; split it into parts |
-| llm-service or rag-service will not start, naming `ALLOW_LEGACY_ANONYMOUS` | That setting makes anonymous callers admins, so it is refused unless `GATEWAY_BIND` is `127.0.0.1`. Give clients API keys and turn it off |
 | Nothing at `localhost:8080` | `docker compose ps`; if services show `Exited`, run `docker compose up -d` |
 
 More in [docs/setup.md](docs/setup.md#troubleshooting).

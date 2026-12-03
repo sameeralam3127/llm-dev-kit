@@ -82,7 +82,7 @@ counts=$($COMPOSE exec -T web node --no-warnings -e '
   const ok = copy.prepare("PRAGMA integrity_check").get();
   if (Object.values(ok)[0] !== "ok") { console.error("integrity check failed"); process.exit(1); }
   const n = (t) => copy.prepare(`SELECT count(*) AS n FROM "${t}"`).get().n;
-  console.log(`users=${n("User")} chats=${n("Chat")}`);
+  process.stdout.write(`users=${n("User")} chats=${n("Chat")}\n`);
 ' "$snapshot")
 $COMPOSE exec -T web cat "$snapshot" >"$stage/web.db"
 $COMPOSE exec -T web rm -f "$snapshot"

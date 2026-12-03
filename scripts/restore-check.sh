@@ -72,7 +72,7 @@ counts() {
     const { DatabaseSync } = require("node:sqlite");
     const db = new DatabaseSync("/data/web.db", { readOnly: true });
     const n = (t) => db.prepare("SELECT count(*) AS n FROM \"" + t + "\"").get().n;
-    console.log("users=" + n("User") + " chats=" + n("Chat"));
+    process.stdout.write("users=" + n("User") + " chats=" + n("Chat") + "\n");
   ')
   chunks=$($compose exec -T rag-service python -c '
 import os, chromadb

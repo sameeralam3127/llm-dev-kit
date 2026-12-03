@@ -9,41 +9,26 @@ is cached once it completes. A cached answer streams as one content chunk.
 
 Every model exposed here answers with retrieval-augmented context. The Bearer
 token says who is calling: a personal API key (``sk-ldk-...``) or an access
-token from the web app. Calls without one get 401.
-
-Under ``ALLOW_LEGACY_ANONYMOUS`` the pre-v2 meaning survives for one release:
-a Bearer that is not an identity is a cloud provider key, forwarded to
-llm-service for cloud models, and placeholder keys (``sk-local*``) are ignored.
+token from the web app. Calls without one get 401. Cloud models use the keys
+llm-service is configured with; a caller's Bearer is never forwarded.
 """
 
 import json
 import time
 from uuid import uuid4
 
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 
 from devkit_common.auth import require
 from ldk_core.auth import CHAT
 from ldk_core.errors import ErrorCode, ServiceError, bad_request
 from ldk_core.observability import get_logger
-from ldk_core.ports import Principal
 from rag_service.chat import RagPipeline
 
 _log = get_logger(__name__)
 
 router = APIRouter(prefix="/v1", tags=["openai-compat"], dependencies=[Depends(require(CHAT))])
-
-PLACEHOLDER_KEY_PREFIX = "sk-local"
-
-
-def _bearer_api_key(authorization: str | None) -> str | None:
-    if not authorization or not authorization.lower().startswith("bearer "):
-        return None
-    token = authorization[7:].strip()
-    if not token or token.startswith(PLACEHOLDER_KEY_PREFIX):
-        return None
-    return token
 
 
 def _content_to_text(content) -> str:
@@ -104,19 +89,12 @@ async def list_models(request: Request) -> dict:
 
 
 @router.post("/chat/completions")
-async def chat_completions(
-    request: Request,
-    authorization: str | None = Header(default=None),
-):
+async def chat_completions(request: Request):
     body = await request.json()
     settings = request.app.state.settings
     model = body.get("model") or settings.default_chat_model
     messages = body.get("messages") or []
     stream = bool(body.get("stream"))
-    principal: Principal = request.state.principal
-    # Only an anonymous legacy caller's Bearer can be a provider key; anyone
-    # else's Bearer is their identity.
-    api_key = _bearer_api_key(authorization) if principal.kind == "anonymous" else None
 
     query, history = _extract_query(messages)
     if not query.strip():
@@ -129,7 +107,7 @@ async def chat_completions(
     )
 
     if not stream:
-        answer = await pipeline.answer(query, model, api_key=api_key, history=history)
+        answer = await pipeline.answer(query, model, history=history)
         return _completion_body(answer.model or model, answer.text)
 
     # Retrieval happens here, before any response: an outage is an HTTP error.
@@ -163,7 +141,7 @@ async def chat_completions(
     # Wait for the first piece before answering: a failure that early (an
     # unknown model, llm-service down) becomes an ordinary error response,
     # not a 200 stream an SDK would read as a finished answer.
-    pieces = pipeline.stream(prepared, model, api_key=api_key)
+    pieces = pipeline.stream(prepared, model)
     try:
         first: str | None = await anext(pieces)
     except StopAsyncIteration:

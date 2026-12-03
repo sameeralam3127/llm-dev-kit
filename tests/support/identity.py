@@ -118,8 +118,8 @@ class Issuer:
             transport=self.transport(),
         )
 
-    def authenticator(self, *, allow_anonymous: bool = False) -> Authenticator:
-        return Authenticator([self.provider()], allow_anonymous=allow_anonymous)
+    def authenticator(self) -> Authenticator:
+        return Authenticator([self.provider()])
 
     def bearer(self, role: str = "user", **kwargs: Any) -> dict[str, str]:
         return {"Authorization": f"Bearer {self.token(role, **kwargs)}"}

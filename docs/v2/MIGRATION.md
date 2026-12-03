@@ -71,21 +71,18 @@ the earliest account is promoted when the web app starts. Everyone else is a
 Revoking a key takes effect within a minute: each service caches a verified
 key for at most 60 seconds.
 
-### The escape hatch: `ALLOW_LEGACY_ANONYMOUS`
+### The escape hatch: `ALLOW_LEGACY_ANONYMOUS` (removed in 2.0.0)
 
-If you cannot update every client at once, set
-`ALLOW_LEGACY_ANONYMOUS=true` in `.env` and run `docker compose up -d`. Until
-**2.0.0** the old behaviour comes back:
+The 1.x releases kept `ALLOW_LEGACY_ANONYMOUS=true` for clients that could not
+move to API keys at once: a call without a credential got full admin access,
+and a Bearer that was not a key or token was forwarded as a cloud provider key
+on `/v1`.
 
-- a call without a credential gets full access, as before;
-- a Bearer that is not a personal key or an access token is treated as a
-  cloud provider key on `/v1`, as before;
-- a credential that *is* a key or token must still be valid.
-
-Every anonymous request is logged as a warning. Because an anonymous caller is
-an administrator, the services refuse to start with the setting on unless
-`GATEWAY_BIND` is loopback (`127.0.0.1`, the default): it never faces a
-network. The setting is **removed in 2.0.0**; plan to be off it by then.
+**2.0.0 removes it.** The setting is ignored, every call without a valid
+credential gets `401` (only `/health` is public), and a caller's Bearer is never
+forwarded as a cloud key: cloud models use the keys llm-service is configured
+with. Before upgrading, give every client a personal API key and delete the
+line from `.env`.
 
 ### Accounts are no longer linked by email
 

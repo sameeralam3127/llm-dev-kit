@@ -1,0 +1,19 @@
+# The first-party packages, editable, for development and CI. Their
+# third-party dependencies come from requirements-dev.lock, so install these
+# after it, without dependencies and without build isolation:
+#
+#   pip install --require-hashes -r requirements-dev.lock
+#   pip install --no-deps --no-build-isolation -r requirements-local.txt
+#
+# `make install` does both.
+-e ./services/core
+-e ./services/plugins/ollama
+-e ./services/plugins/litellm
+-e ./services/plugins/chroma
+-e ./services/plugins/loader_pdf
+-e ./services/plugins/chunker_fixed
+-e ./services/plugins/tools
+-e ./services/plugins/auth
+-e ./services/core_api
+-e ./services/ingest_worker
+-e ./services/model_gateway

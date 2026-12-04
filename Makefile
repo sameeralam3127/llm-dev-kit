@@ -46,6 +46,10 @@ build-web: ## Production build of the web app, as CI does it
 
 check: lint typecheck test ## Everything CI checks before a merge, except the image builds
 
+.PHONY: quickstart
+quickstart: ## From a fresh clone to a cited answer: checks, .env, start, sample upload, timed answer
+	scripts/quickstart.sh
+
 up: ## Build and start the stack, waiting until every service is healthy
 	docker compose up -d --build --wait
 

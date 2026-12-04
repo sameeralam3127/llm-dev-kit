@@ -16,7 +16,9 @@ vi.mock('@/server/http', () => {
 import { listTeamDocuments, removeTeamDocument, uploadTeamDocument } from './documents'
 
 const BASE = 'http://core-api.test:8030'
-const CALLER = { baseUrl: BASE, token: 'user-access-token', workspaceId: 'ws-team' }
+// A placeholder, not a credential: the fake core-api only echoes it back.
+const USER_BEARER = 'stub-user-bearer'
+const CALLER = { baseUrl: BASE, token: USER_BEARER, workspaceId: 'ws-team' }
 
 // core-api's DocumentOut, wrapped as {"data": ...} like every core-api response.
 const row = (over: Record<string, unknown> = {}) => ({
@@ -51,7 +53,7 @@ describe('listTeamDocuments', () => {
     expect(core.calls).toHaveLength(1)
     expect(core.calls[0]!.url).toBe(`${BASE}/api/v1/documents`)
     const headers = new Headers(core.calls[0]!.init.headers)
-    expect(headers.get('authorization')).toBe('Bearer user-access-token')
+    expect(headers.get('authorization')).toBe(`Bearer ${USER_BEARER}`)
     expect(headers.get('x-workspace-id')).toBe('ws-team')
     expect(documents).toEqual([
       {
@@ -103,7 +105,7 @@ describe('uploadTeamDocument', () => {
     expect(core.calls[0]!.url).toBe(`${BASE}/api/v1/documents`)
     expect(core.calls[0]!.init.method).toBe('POST')
     const headers = new Headers(core.calls[0]!.init.headers)
-    expect(headers.get('authorization')).toBe('Bearer user-access-token')
+    expect(headers.get('authorization')).toBe(`Bearer ${USER_BEARER}`)
     expect(headers.get('x-workspace-id')).toBe('ws-team')
     // fetch must set the multipart boundary itself.
     expect(headers.get('content-type')).toBeNull()
@@ -149,7 +151,7 @@ describe('removeTeamDocument', () => {
     expect(core.calls[0]!.url).toBe(`${BASE}/api/v1/documents/${id}`)
     expect(core.calls[0]!.init.method).toBe('DELETE')
     const headers = new Headers(core.calls[0]!.init.headers)
-    expect(headers.get('authorization')).toBe('Bearer user-access-token')
+    expect(headers.get('authorization')).toBe(`Bearer ${USER_BEARER}`)
     expect(headers.get('x-workspace-id')).toBe('ws-team')
   })
 

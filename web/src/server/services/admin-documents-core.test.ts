@@ -3,6 +3,9 @@
 // documents go to core-api's shared team workspace, never to the rag-service.
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
+// Placeholders, not credentials: every service here is mocked.
+const stub = vi.hoisted(() => ({ bearer: 'stub-admin-bearer', serviceCredential: 'stub-web-service-credential' }))
+
 const state = vi.hoisted(() => ({
   audit: [] as Array<{ data: Record<string, unknown> }>,
   jobs: 0,
@@ -20,7 +23,7 @@ const llm = vi.hoisted(() => {
   const listModels = vi.fn()
   return {
     listModels,
-    backendOptions: vi.fn(async () => ({ authorization: 'admin-access-token', workspaceId: 'ws-team' })),
+    backendOptions: vi.fn(async () => ({ authorization: stub.bearer, workspaceId: 'ws-team' })),
     getChatProvider: () => ({ listModels }),
   }
 })
@@ -29,7 +32,7 @@ const coreHealth = vi.hoisted(() => ({ up: true }))
 vi.mock('@/lib/env', () => ({
   getEnv: () => ({
     CORE_API_URL: 'http://core-api.test:8030',
-    WEB_SERVICE_TOKEN: 'web-service-token-0123456789-0123456789',
+    WEB_SERVICE_TOKEN: stub.serviceCredential,
     RAG_SERVICE_URL: 'http://rag.test',
     LLM_SERVICE_URL: 'http://llm.test',
   }),
@@ -39,7 +42,7 @@ vi.mock('@/server/core-api/documents', () => core)
 vi.mock('@/server/core-api/plugins', () => plugins)
 vi.mock('@/server/identity/sso-providers', () => ({ getSsoProviders: async () => [] }))
 vi.mock('@/server/identity/tokens', () => ({
-  mintAccessToken: vi.fn(async () => ({ token: 'admin-access-token', expiresIn: 300 })),
+  mintAccessToken: vi.fn(async () => ({ token: stub.bearer, expiresIn: 300 })),
 }))
 vi.mock('@/server/http', () => {
   class ApiError extends Error {
@@ -81,7 +84,7 @@ import {
 } from '@/server/services/admin-service'
 
 const ADMIN = { id: 'admin-1', email: 'admin@example.test' }
-const CALLER = { baseUrl: 'http://core-api.test:8030', token: 'admin-access-token', workspaceId: 'ws-team' }
+const CALLER = { baseUrl: 'http://core-api.test:8030', token: stub.bearer, workspaceId: 'ws-team' }
 const actions = () => state.audit.map((entry) => entry.data['action'])
 const doc = (over: Record<string, unknown> = {}) => ({
   id: 'd1',
@@ -197,7 +200,7 @@ describe('documents with core-api', () => {
     core.uploadTeamDocument.mockResolvedValue({ document: doc({ status: 'pending' }), duplicate: false })
     await uploadDocument(ADMIN, pdf())
     const stored = JSON.stringify(state.audit)
-    expect(stored).not.toContain('admin-access-token')
+    expect(stored).not.toContain(stub.bearer)
     expect(stored).not.toContain('SECRET-FILE-CONTENT')
   })
 

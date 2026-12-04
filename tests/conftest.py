@@ -9,13 +9,29 @@ services under test connect as their runtime roles (``core_api_url`` and the
 like), as they must in production: they refuse to start as the owner.
 """
 
+import os
 import uuid
 from collections.abc import Iterator
 
 import psycopg
 import pytest
 from alembic import command
+from hypothesis import HealthCheck, settings
 from postgres import CORE_API, IMAGE, INGEST_WORKER, MODEL_GATEWAY, alembic_config, role_url
+
+# Property tests (tests/test_properties.py): the same inputs on every run, so CI
+# cannot pass or fail by luck. HYPOTHESIS_PROFILE=explore searches further with
+# fresh randomness; paste any failure it finds into an example test.
+settings.register_profile(
+    "ci",
+    derandomize=True,
+    database=None,
+    max_examples=200,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow],
+)
+settings.register_profile("explore", max_examples=2000, deadline=None)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
 
 
 @pytest.fixture(scope="session")

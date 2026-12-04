@@ -53,6 +53,7 @@ dump.rdb
 
 # Testing
 .pytest_cache/
+.hypothesis/
 .coverage
 htmlcov/
 

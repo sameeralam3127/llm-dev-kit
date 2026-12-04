@@ -510,7 +510,7 @@ what they do, but that is disclosure, not a sandbox.
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt       # ldk_core and every plugin, editable
+make install                              # hash-locked deps, then ldk_core and every plugin, editable
 ruff check services tests && ruff format --check services tests
 mypy
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest
@@ -541,14 +541,17 @@ npm run dev                               # http://localhost:3000
 | `make backup` | Backs up a running stack into one dated archive in `backups/`: the web database, copied consistently while it runs, and the document index, with Chroma stopped for a few seconds. Never includes `.env`. See [docs/backup.md](docs/backup.md) |
 | `make restore ARCHIVE=…` | Restores an archive into a fresh stack, and refuses to overwrite one that already has data |
 | `make restore-check` | Backs up the running stack, restores the archive into a throwaway second stack, and checks that an account signs in and the user, chat and chunk counts match |
+| `make lock` / `make lock-check` | Regenerates the Python hash locks after you change a `requirements*.txt` file, or checks they still match. Needs [uv](https://docs.astral.sh/uv/) |
+| `make audit-deps` | Checks every Python lock for known vulnerabilities with pip-audit |
 | `make replica-check` | Kills one `rag-service` replica on a running stack and checks the gateway fails over: requests reach both replicas, keep succeeding within seconds with one gone, and reach it again once it restarts. Starts it again when done, so not for an instance in use |
 
-CI runs four jobs on every pull request and push, and again before images are
+CI runs these jobs on every pull request and push, and again before images are
 published from `main`:
 
 | Job | Checks |
 | --- | --- |
-| `python` | ruff, mypy, pytest against a real Chroma and a real Postgres with pgvector |
+| `python` | Installs from the hash lock, fails if a lock no longer matches its requirements files, then ruff, mypy, pytest against a real Chroma and a real Postgres with pgvector |
+| `dependency-audit` | pip-audit over every Python lock |
 | `web` | typecheck, lint, Vitest, production build |
 | `images` | Builds every image and proves each one starts |
 | `stack` | Starts the full Compose stack and runs `scripts/smoke.sh` against it, including a real sign-up, then `scripts/gateway-failure-check.sh`, which stops web and checks the gateway reports it honestly, `scripts/replica-failover-check.sh`, which kills a `rag-service` replica and checks the gateway fails over to the other, and `scripts/restore-check.sh`, which restores a backup into a second stack and compares the two |
@@ -571,6 +574,37 @@ from [Conventional Commits](https://www.conventionalcommits.org/) by
   `Release-As: X.Y.Z` footer exists only to correct a mistake.
 - **"v3" is the name of the current plan, not a version.** It changes storage
   incompatibly, so it ships as 2.0.0.
+
+### Dependencies and supply chain
+
+- **Python dependencies are hash-locked.** The `requirements*.txt` files say what
+  a service needs; `requirements-dev.lock` and each service's
+  `requirements.lock` pin every package, with hashes, and the images and CI
+  install only from them. After changing a requirements file, run `make lock`
+  and commit the locks with it; CI fails when they disagree. To move a pin,
+  run `scripts/lock-python.sh --upgrade-package <name>`.
+- **Every published image is signed and documented.** Each image in
+  `ghcr.io/sameeralam3127/llm-dev-kit-<service>` carries an SPDX SBOM, SLSA
+  build provenance and a keyless [cosign](https://docs.sigstore.dev/) signature
+  from this repository's release workflow. Each GitHub release also lists the
+  image digests, the SBOMs and a `SHA256SUMS` file.
+
+To check an image before you run it:
+
+```bash
+IMAGE=ghcr.io/sameeralam3127/llm-dev-kit-rag-service:latest
+
+# Signed by this repository's publish workflow, and logged in Sigstore's transparency log
+cosign verify "$IMAGE" \
+  --certificate-identity-regexp '^https://github.com/sameeralam3127/llm-dev-kit/\.github/workflows/publish\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+# Built by this repository's workflow, from a commit in it
+gh attestation verify "oci://$IMAGE" --repo sameeralam3127/llm-dev-kit
+
+# The packages inside it
+docker buildx imagetools inspect "$IMAGE" --format '{{ json .SBOM.SPDX }}'
+```
 
 <details>
 <summary><b>Project layout</b></summary>
@@ -596,6 +630,7 @@ scripts/smoke.sh         smoke test of a running stack (make smoke, CI's stack j
 scripts/gateway-failure-check.sh  what the gateway says with web down (make gateway-check)
 scripts/replica-failover-check.sh  failover across rag-service replicas (make replica-check)
 scripts/backup.sh, restore.sh, restore-check.sh  backups and a tested restore (make backup, restore, restore-check)
+scripts/lock-python.sh   the Python hash locks: write, --check, --audit (make lock)
 Makefile                 the same checks CI runs: make check, make e2e
 ```
 

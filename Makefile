@@ -1,17 +1,28 @@
 # Local commands, matching what CI runs. `make help` lists them.
-# Run from an activated virtualenv (pip install -r requirements-dev.txt).
+# Run from an activated Python 3.12 virtualenv; `make install` fills it.
 
 PYTHON ?= python
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint typecheck test test-python test-web build-web check up down smoke gateway-check replica-check backup restore restore-check e2e
+.PHONY: help install lock lock-check audit-deps lint typecheck test test-python test-web build-web check up down smoke gateway-check replica-check backup restore restore-check e2e
 
 help: ## List the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
-install: ## Install the Python dev tools and the web app's dependencies
-	$(PYTHON) -m pip install -r requirements-dev.txt
+install: ## Install the Python dev tools (from the hash lock) and the web app's dependencies
+	$(PYTHON) -m pip install --require-hashes -r requirements-dev.lock
+	$(PYTHON) -m pip install --no-deps --no-build-isolation -r requirements-local.txt
+	$(PYTHON) -m pip check
 	cd web && npm ci
+
+lock: ## Regenerate the Python hash locks after changing a requirements file (needs uv)
+	scripts/lock-python.sh
+
+lock-check: ## Fail if a Python lock no longer matches its requirements files
+	scripts/lock-python.sh --check
+
+audit-deps: ## Check the Python locks for known vulnerabilities (pip-audit)
+	scripts/lock-python.sh --audit
 
 lint: ## ruff and ESLint
 	ruff check services tests

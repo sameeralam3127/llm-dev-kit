@@ -30,19 +30,27 @@ RUN useradd --create-home appuser
 WORKDIR /app
 
 
-# ldk_core and each service's first-party plugins are installed as real
+# Each stage installs its third-party dependencies from the service's
+# hash-locked requirements.lock (scripts/lock-python.sh writes it): every
+# distribution pinned, and refused unless its hash matches. ldk_core and the
+# service's first-party plugins are then installed from source as real
 # distributions (not just copied), because plugins are found through their
-# entry-point metadata.
+# entry-point metadata; --no-deps and --no-build-isolation keep that step from
+# fetching anything the lock did not pin. pip check proves the result is
+# consistent.
 FROM base AS llm-service
 ENV LITELLM_LOCAL_MODEL_COST_MAP=True
-COPY services/llm_service/requirements.txt /tmp/requirements.txt
+COPY services/llm_service/requirements.lock /tmp/requirements.lock
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --require-hashes -r /tmp/requirements.lock
 COPY services/core /src/core
 COPY services/plugins/ollama /src/plugins/ollama
 COPY services/plugins/litellm /src/plugins/litellm
 COPY services/plugins/auth /src/plugins/auth
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -r /tmp/requirements.txt /src/core /src/plugins/ollama /src/plugins/litellm \
-        /src/plugins/auth
+    pip install --no-deps --no-build-isolation /src/core /src/plugins/ollama \
+        /src/plugins/litellm /src/plugins/auth \
+    && pip check
 COPY services/devkit_common/src/devkit_common ./devkit_common
 COPY services/llm_service/src/llm_service ./llm_service
 USER appuser
@@ -51,15 +59,18 @@ CMD ["uvicorn", "llm_service.main:app", "--host", "0.0.0.0", "--port", "8010"]
 
 
 FROM base AS rag-service
-COPY services/rag_service/requirements.txt /tmp/requirements.txt
+COPY services/rag_service/requirements.lock /tmp/requirements.lock
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --require-hashes -r /tmp/requirements.lock
 COPY services/core /src/core
 COPY services/plugins/chroma /src/plugins/chroma
 COPY services/plugins/loader_pdf /src/plugins/loader_pdf
 COPY services/plugins/chunker_fixed /src/plugins/chunker_fixed
 COPY services/plugins/auth /src/plugins/auth
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -r /tmp/requirements.txt /src/core \
-        /src/plugins/chroma /src/plugins/loader_pdf /src/plugins/chunker_fixed /src/plugins/auth
+    pip install --no-deps --no-build-isolation /src/core /src/plugins/chroma \
+        /src/plugins/loader_pdf /src/plugins/chunker_fixed /src/plugins/auth \
+    && pip check
 COPY services/devkit_common/src/devkit_common ./devkit_common
 COPY services/rag_service/src/rag_service ./rag_service
 USER appuser
@@ -68,11 +79,14 @@ CMD ["uvicorn", "rag_service.main:app", "--host", "0.0.0.0", "--port", "8020"]
 
 
 FROM base AS mcp-service
-COPY services/mcp_service/requirements.txt /tmp/requirements.txt
+COPY services/mcp_service/requirements.lock /tmp/requirements.lock
+RUN --mount=type=cache,target=/root/.cache/pip \
+    pip install --require-hashes -r /tmp/requirements.lock
 COPY services/core /src/core
 COPY services/plugins/tools /src/plugins/tools
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -r /tmp/requirements.txt /src/core /src/plugins/tools
+    pip install --no-deps --no-build-isolation /src/core /src/plugins/tools \
+    && pip check
 COPY services/devkit_common/src/devkit_common ./devkit_common
 COPY services/mcp_service/src/mcp_service ./mcp_service
 USER appuser

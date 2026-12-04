@@ -166,9 +166,9 @@ them. If `localhost:8080` stops responding, that's the first thing to check
 ## Local development (outside Docker)
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-pip install -e services/devkit_common -e services/llm_service -e services/rag_service
+python3.12 -m venv .venv && source .venv/bin/activate
+make install          # the hash-locked dev dependencies, then the first-party packages
+pip install --no-deps --no-build-isolation -e services/devkit_common -e services/llm_service -e services/rag_service
 uvicorn llm_service.main:app --reload --port 8010
 uvicorn rag_service.main:app --reload --port 8020
 ```
@@ -178,7 +178,7 @@ Use `.env.example` as a starting point and set `LLM_SERVICE_URL=http://localhost
 ## Running tests
 
 ```bash
-pip install -r requirements-dev.txt
+make install
 ruff check services tests && ruff format --check services tests
 mypy
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest

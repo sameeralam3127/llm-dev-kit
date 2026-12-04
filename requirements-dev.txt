@@ -1,16 +1,9 @@
 # Everything needed to test, lint and typecheck the Python services locally
 # and in CI: each service's runtime deps plus the dev tools.
--e ./services/core
--e ./services/plugins/ollama
--e ./services/plugins/litellm
--e ./services/plugins/chroma
--e ./services/plugins/loader_pdf
--e ./services/plugins/chunker_fixed
--e ./services/plugins/tools
--e ./services/plugins/auth
--e ./services/core_api
--e ./services/ingest_worker
--e ./services/model_gateway
+#
+# This is the input. Install from the hash-locked requirements-dev.lock with
+# `make install`, and run scripts/lock-python.sh after changing this file.
+-r requirements-local.txt
 -r services/llm_service/requirements.txt
 -r services/rag_service/requirements.txt
 -r services/mcp_service/requirements.txt

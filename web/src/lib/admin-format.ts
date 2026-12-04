@@ -30,6 +30,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'api_key.revoked': 'Revoked an API key',
   'document.uploaded': 'Uploaded a document',
   'document.upload_failed': 'Upload failed',
+  'document.deleted': 'Removed a document',
   'document.index_cleared': 'Cleared the document index',
   'cache.cleared': 'Cleared cached answers',
   'sso.provider_updated': 'Updated SSO settings',
@@ -65,6 +66,8 @@ export function describeAudit(event: Pick<AuditEventDTO, 'action' | 'detail'>): 
       return `${plural(num(d['chunks']), 'chunk')}, ${formatBytes(num(d['bytes']))}`
     case 'document.upload_failed':
       return serviceErrorMessage(d['errorCode'])
+    case 'document.deleted':
+      return 'With every passage indexed from it'
     case 'document.index_cleared':
       return typeof d['cacheCleared'] === 'number'
         ? `${plural(d['cacheCleared'], 'cached answer')} dropped too`

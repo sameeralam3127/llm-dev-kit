@@ -150,6 +150,22 @@ export function useUploadDocument() {
   })
 }
 
+/** core-api (the lite profile): remove one document and every passage indexed from it. */
+export function useRemoveDocument() {
+  const refresh = useRefreshDocuments()
+
+  return useMutation({
+    mutationFn: ({ id }: { id: string; title: string }) => api.admin.removeDocument(id),
+    onSuccess: (_result, { title }) => {
+      refresh()
+      toast.success(`Removed ${title}`, { description: 'Answers no longer draw on it.' })
+    },
+    onError: (error: Error, { title }) => {
+      toast.error(`Could not remove ${title}`, { description: error.message })
+    },
+  })
+}
+
 export function useClearDocuments() {
   const refresh = useRefreshDocuments()
 

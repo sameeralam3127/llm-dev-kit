@@ -122,7 +122,8 @@ export interface AdminConfig {
   registrationOpen: boolean
   defaultModel: string
   identity: { issuer: string; audience: string }
-  services: { rag: string; llm: string }
+  /** The services this web app calls: the rag-service and model service, or core-api (lite profile). */
+  services: { name: string; url: string }[]
   /** What the app enforces today, read-only (see server/rate-limit.ts). */
   rateLimits: { name: string; limit: number; windowSeconds: number; per: string }[]
   /** Link to an external dashboard such as Grafana, when GRAFANA_URL is set. */
@@ -158,7 +159,7 @@ export interface IngestionJobDTO {
 
 export interface AdminPlugin {
   /** Which service's registry listed it. */
-  service: 'llm-service' | 'rag-service'
+  service: 'llm-service' | 'rag-service' | 'core-api'
   kind: string
   name: string
   version: string

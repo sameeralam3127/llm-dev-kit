@@ -13,7 +13,7 @@ vi.mock('@/server/http', () => {
   return { ApiError }
 })
 
-import { listTeamDocuments, uploadTeamDocument } from './documents'
+import { listTeamDocuments, removeTeamDocument, uploadTeamDocument } from './documents'
 
 const BASE = 'http://core-api.test:8030'
 const CALLER = { baseUrl: BASE, token: 'user-access-token', workspaceId: 'ws-team' }
@@ -136,5 +136,35 @@ describe('uploadTeamDocument', () => {
       expect(failure).toMatchObject({ code: expected })
       expect(String(failure.message)).not.toContain('Synthetic')
     }
+  })
+})
+
+describe('removeTeamDocument', () => {
+  it('deletes by id as the user, in the team workspace, and returns the title', async () => {
+    const id = '0b9d7c1e-0000-4000-8000-000000000001'
+    const core = fakeCore(() => Response.json({ data: { id, title: 'handbook.pdf' } }))
+
+    expect(await removeTeamDocument(id, { ...CALLER, fetch: core.fetch })).toEqual({ title: 'handbook.pdf' })
+
+    expect(core.calls[0]!.url).toBe(`${BASE}/api/v1/documents/${id}`)
+    expect(core.calls[0]!.init.method).toBe('DELETE')
+    const headers = new Headers(core.calls[0]!.init.headers)
+    expect(headers.get('authorization')).toBe('Bearer user-access-token')
+    expect(headers.get('x-workspace-id')).toBe('ws-team')
+  })
+
+  it('escapes the id, so it cannot reach another path', async () => {
+    const core = fakeCore(() => Response.json({ data: { id: 'x', title: null } }))
+    await removeTeamDocument('../workspaces', { ...CALLER, fetch: core.fetch })
+    expect(core.calls[0]!.url).toBe(`${BASE}/api/v1/documents/..%2Fworkspaces`)
+  })
+
+  it('reports a document that is not there (or not in this workspace) as not found', async () => {
+    const core = fakeCore(() =>
+      Response.json({ error: { code: 'not_found', message: 'Document not found' } }, { status: 404 }),
+    )
+    await expect(removeTeamDocument('d1', { ...CALLER, fetch: core.fetch })).rejects.toMatchObject({
+      code: 'not_found',
+    })
   })
 })

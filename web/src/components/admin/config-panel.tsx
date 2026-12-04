@@ -67,8 +67,11 @@ export function ConfigPanel({ config }: { config: AdminConfig }) {
           </span>
         </Row>
         <Row label="Services">
-          <span className="block font-mono text-xs">RAG {config.services.rag}</span>
-          <span className="block font-mono text-xs">Models {config.services.llm}</span>
+          {config.services.map((service) => (
+            <span key={service.name} className="block font-mono text-xs">
+              {service.name} {service.url}
+            </span>
+          ))}
         </Row>
         <Row
           label="Rate limits"

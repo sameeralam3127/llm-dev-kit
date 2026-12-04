@@ -9,14 +9,22 @@ const state = vi.hoisted(() => ({
   rag: [] as string[],
 }))
 
+const plugins = vi.hoisted(() => ({ listCorePlugins: vi.fn() }))
 const core = vi.hoisted(() => ({
   listTeamDocuments: vi.fn(),
   uploadTeamDocument: vi.fn(),
+  removeTeamDocument: vi.fn(),
 }))
 
-const llm = vi.hoisted(() => ({
-  backendOptions: vi.fn(async () => ({ authorization: 'admin-access-token', workspaceId: 'ws-team' })),
-}))
+const llm = vi.hoisted(() => {
+  const listModels = vi.fn()
+  return {
+    listModels,
+    backendOptions: vi.fn(async () => ({ authorization: 'admin-access-token', workspaceId: 'ws-team' })),
+    getChatProvider: () => ({ listModels }),
+  }
+})
+const coreHealth = vi.hoisted(() => ({ up: true }))
 
 vi.mock('@/lib/env', () => ({
   getEnv: () => ({
@@ -28,6 +36,8 @@ vi.mock('@/lib/env', () => ({
 }))
 vi.mock('@/lib/llm', () => llm)
 vi.mock('@/server/core-api/documents', () => core)
+vi.mock('@/server/core-api/plugins', () => plugins)
+vi.mock('@/server/identity/sso-providers', () => ({ getSsoProviders: async () => [] }))
 vi.mock('@/server/identity/tokens', () => ({
   mintAccessToken: vi.fn(async () => ({ token: 'admin-access-token', expiresIn: 300 })),
 }))
@@ -52,13 +62,21 @@ vi.mock('@/lib/db', () => ({
       },
       update: async () => undefined,
     },
+    user: { count: async () => 3 },
+    chat: { count: async () => 5 },
+    apiKey: { count: async () => 1 },
+    signingKey: { findFirst: async () => ({ createdAt: new Date() }) },
   },
 }))
 
 import {
   clearAnswerCache,
   clearDocumentIndex,
+  getConfig,
   getDocumentStats,
+  getHealth,
+  getPluginInventory,
+  removeDocument,
   uploadDocument,
 } from '@/server/services/admin-service'
 
@@ -83,9 +101,17 @@ beforeEach(() => {
   state.rag = []
   core.listTeamDocuments.mockReset()
   core.uploadTeamDocument.mockReset()
+  core.removeTeamDocument.mockReset()
   llm.backendOptions.mockClear()
-  // Any call to the rag-service in this profile is a bug.
+  llm.listModels.mockReset()
+  coreHealth.up = true
+  // core-api answers its health check; any call to the rag-service or the
+  // model service in this profile is a bug.
   vi.stubGlobal('fetch', async (url: string) => {
+    if (url === 'http://core-api.test:8030/health') {
+      if (!coreHealth.up) throw new TypeError('fetch failed')
+      return Response.json({ status: 'ok', service: 'core-api' })
+    }
     state.rag.push(url)
     return new Response('not found', { status: 404 })
   })
@@ -180,5 +206,108 @@ describe('documents with core-api', () => {
     await expect(clearAnswerCache(ADMIN)).rejects.toMatchObject({ code: 'conflict' })
     expect(state.rag).toEqual([])
     expect(state.audit).toEqual([])
+  })
+})
+
+describe('removing a document with core-api', () => {
+  it("removes it in the team workspace as the admin, and audits it by title", async () => {
+    core.removeTeamDocument.mockResolvedValue({ title: 'handbook.pdf' })
+
+    expect(await removeDocument(ADMIN, 'd1')).toEqual({ title: 'handbook.pdf' })
+
+    expect(core.removeTeamDocument).toHaveBeenCalledWith('d1', CALLER)
+    expect(actions()).toEqual(['document.deleted'])
+    expect(state.audit[0]!.data).toMatchObject({ target: 'handbook.pdf' })
+    expect(JSON.parse(state.audit[0]!.data['detail'] as string)).toEqual({ documentId: 'd1' })
+  })
+
+  it('records nothing when core-api refuses', async () => {
+    core.removeTeamDocument.mockRejectedValue(Object.assign(new Error('nope'), { code: 'not_found' }))
+    await expect(removeDocument(ADMIN, 'd1')).rejects.toMatchObject({ code: 'not_found' })
+    expect(state.audit).toEqual([])
+  })
+})
+
+describe('health with core-api', () => {
+  const byName = (checks: Array<{ name: string }>) => Object.fromEntries(checks.map((c) => [c.name, c]))
+
+  it('checks core-api, its models and the team documents, never the rag-service', async () => {
+    llm.listModels.mockResolvedValue([{ id: 'llama3.1' }, { id: 'nomic-embed-text' }])
+    core.listTeamDocuments.mockResolvedValue([
+      doc(),
+      doc({ id: 'd2', status: 'failed', chunks: 0, error: 'Document processing failed' }),
+    ])
+
+    const health = await getHealth(ADMIN.id)
+    const checks = byName(health.checks)
+
+    expect(Object.keys(checks)).toEqual([
+      'Web app',
+      'core-api',
+      'Models',
+      'Document index',
+      'Answer cache',
+      'Single sign-on',
+      'Signing key',
+    ])
+    expect(checks['core-api']).toMatchObject({ status: 'ok' })
+    expect(checks['Models']).toMatchObject({ status: 'ok', detail: '2 models through model-gateway' })
+    expect(checks['Document index']).toMatchObject({
+      status: 'degraded',
+      detail: '12 chunks from 1 document; 1 failed',
+    })
+    expect(checks['Answer cache']).toMatchObject({ status: 'off' })
+    expect(health.counts.indexedChunks).toBe(12)
+    expect(state.rag).toEqual([])
+  })
+
+  it('says which part is down', async () => {
+    coreHealth.up = false
+    llm.listModels.mockRejectedValue(new Error('down'))
+    core.listTeamDocuments.mockRejectedValue(new Error('down'))
+
+    const checks = byName((await getHealth(ADMIN.id)).checks)
+
+    expect(checks['core-api']).toMatchObject({ status: 'down', detail: 'Unreachable' })
+    expect(checks['Models']).toMatchObject({ status: 'down' })
+    expect(checks['Document index']).toMatchObject({ status: 'down' })
+  })
+
+  it('shows the team workspace being refused, not a crash, when the web app cannot act there', async () => {
+    llm.backendOptions.mockRejectedValueOnce(Object.assign(new Error('refused'), { code: 'upstream_error' }))
+    const checks = byName((await getHealth(ADMIN.id)).checks)
+    expect(checks['core-api']).toMatchObject({ status: 'ok' })
+    expect(checks['Models']).toMatchObject({ status: 'down' })
+    expect(checks['Document index']).toMatchObject({
+      status: 'down',
+      detail: 'core-api refused the web app; check WEB_SERVICE_TOKEN',
+    })
+  })
+
+  it('lists core-api as the service the settings page points at', () => {
+    expect(getConfig().services).toEqual([{ name: 'core-api', url: 'http://core-api.test:8030' }])
+  })
+})
+
+describe('plugins with core-api', () => {
+  it("lists core-api's plugins, and never asks llm-service or rag-service", async () => {
+    plugins.listCorePlugins.mockResolvedValue([
+      { kind: 'auth', name: 'local', version: '1.0.0', enabled: true, description: 'Web app tokens', permissions: ['network'] },
+    ])
+
+    const inventory = await getPluginInventory(ADMIN)
+
+    expect(plugins.listCorePlugins).toHaveBeenCalledWith(CALLER)
+    expect(inventory).toEqual({
+      plugins: [expect.objectContaining({ service: 'core-api', kind: 'auth', name: 'local', enabled: true })],
+      unreachable: [],
+    })
+    expect(state.rag).toEqual([])
+  })
+
+  it('names core-api as unreachable when it is', async () => {
+    plugins.listCorePlugins.mockRejectedValue(new Error('down'))
+    expect(await getPluginInventory(ADMIN)).toEqual({ plugins: [], unreachable: ['core-api'] })
+    expect(state.rag).toEqual([])
   })
 })

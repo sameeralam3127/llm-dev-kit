@@ -1,8 +1,9 @@
 import 'server-only'
 
-import { isServiceErrorCode, type ServiceErrorCode, serviceErrorMessage } from '@/lib/service-errors'
-import { ApiError } from '@/server/http'
+import { call, type CoreCaller, upstreamError } from '@/server/core-api/client'
 import type { TeamDocumentDTO, TeamDocumentStatus } from '@/types/admin'
+
+export type { CoreCaller } from '@/server/core-api/client'
 
 /**
  * core-api's `/api/v1/documents`, in the shared team workspace (the lite
@@ -10,15 +11,6 @@ import type { TeamDocumentDTO, TeamDocumentStatus } from '@/types/admin'
  * ingest-worker parses, chunks and embeds it afterwards, so a document moves
  * pending → indexing → ready (or failed) on its own and the page polls.
  */
-
-export interface CoreCaller {
-  baseUrl: string
-  /** The signed-in user's own access token: core-api checks their role. */
-  token: string
-  workspaceId: string
-  fetch?: typeof globalThis.fetch
-  timeoutMs?: number
-}
 
 const LIST_TIMEOUT_MS = 10_000
 /** core-api only stores the upload; the slow part happens in the worker. */
@@ -64,41 +56,11 @@ function toDTO(d: CoreDocumentOut): TeamDocumentDTO {
   }
 }
 
-/** App-owned text only: core-api's own messages stay in core-api. */
-const failure = (code: ServiceErrorCode) => new ApiError(code, serviceErrorMessage(code))
-
-async function call(path: string, init: RequestInit, caller: CoreCaller, timeoutMs: number) {
-  const { baseUrl, token, workspaceId, fetch = globalThis.fetch } = caller
-  let response: Response
-  try {
-    response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
-      ...init,
-      headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Id': workspaceId },
-      cache: 'no-store',
-      signal: AbortSignal.timeout(caller.timeoutMs ?? timeoutMs),
-    })
-  } catch (error) {
-    if (error instanceof DOMException && error.name === 'TimeoutError') {
-      throw failure('timeout')
-    }
-    throw failure('upstream_unavailable')
-  }
-  if (!response.ok) {
-    // Keep a known code; never forward core-api's text.
-    const body = (await response.json().catch(() => null)) as { error?: { code?: unknown } } | null
-    const upstream = body?.error?.code
-    const code: ServiceErrorCode =
-      isServiceErrorCode(upstream) && upstream !== 'internal' ? upstream : 'upstream_error'
-    throw failure(code)
-  }
-  return (await response.json().catch(() => null)) as Record<string, unknown> | null
-}
-
 /** The team workspace's documents, newest first. */
 export async function listTeamDocuments(caller: CoreCaller): Promise<TeamDocumentDTO[]> {
   const body = await call('/api/v1/documents', { method: 'GET' }, caller, LIST_TIMEOUT_MS)
   const data = body?.['data']
-  if (!Array.isArray(data) || !data.every(isDocument)) throw failure('upstream_error')
+  if (!Array.isArray(data) || !data.every(isDocument)) throw upstreamError()
   return data.map(toDTO)
 }
 
@@ -111,6 +73,21 @@ export async function uploadTeamDocument(
   form.append('file', file, file.name)
   const body = await call('/api/v1/documents', { method: 'POST', body: form }, caller, UPLOAD_TIMEOUT_MS)
   const data = body?.['data']
-  if (!isDocument(data)) throw failure('upstream_error')
+  if (!isDocument(data)) throw upstreamError()
   return { document: toDTO(data), duplicate: body?.['duplicate'] === true }
+}
+
+/** Remove one document with everything indexed from it. core-api allows it to owners only. */
+export async function removeTeamDocument(
+  id: string,
+  caller: CoreCaller,
+): Promise<{ title: string | null }> {
+  const body = await call(
+    `/api/v1/documents/${encodeURIComponent(id)}`,
+    { method: 'DELETE' },
+    caller,
+    LIST_TIMEOUT_MS,
+  )
+  const data = body?.['data'] as { title?: unknown } | undefined
+  return { title: typeof data?.title === 'string' ? data.title : null }
 }

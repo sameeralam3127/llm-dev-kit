@@ -18,6 +18,7 @@ export const AUDIT_ACTIONS = [
   'api_key.revoked',
   'document.uploaded',
   'document.upload_failed',
+  'document.deleted',
   'document.index_cleared',
   'cache.cleared',
   'sso.provider_updated',

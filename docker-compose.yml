@@ -118,6 +118,9 @@ services:
       OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
       DEFAULT_CHAT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
       DEFAULT_EMBEDDING_MODEL: ${DEFAULT_EMBEDDING_MODEL:-nomic-embed-text}
+      # On by default: no model call leaves the machine (see .env.example).
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      ALLOW_REQUEST_API_KEYS: ${ALLOW_REQUEST_API_KEYS:-false}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}

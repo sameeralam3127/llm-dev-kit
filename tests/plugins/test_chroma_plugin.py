@@ -10,6 +10,7 @@ import os
 import threading
 import time
 import uuid
+from typing import Any
 
 import pytest
 
@@ -147,3 +148,19 @@ def test_concurrent_first_use_creates_one_client(monkeypatch: pytest.MonkeyPatch
 
     assert len(created) == 1
     assert all(client is created[0] for client in seen)
+
+
+def test_client_sends_no_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """chromadb's client reports usage by default; the store turns that off."""
+    import chromadb
+
+    seen: dict[str, Any] = {}
+
+    def client(**kwargs: Any) -> object:
+        seen.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(chromadb, "HttpClient", client)
+    ChromaVectorStore("chroma.test")._get_client()
+
+    assert seen["settings"].anonymized_telemetry is False

@@ -153,7 +153,7 @@ export async function getHealth(adminId: string): Promise<AdminHealth> {
         : {
             name: 'Model service',
             status: llm.ok ? 'degraded' : 'down',
-            detail: 'Ollama unreachable or the embedding model is missing',
+            detail: 'Ollama unreachable, a model is missing, or a default model runs off this machine',
           },
     !docsBody
       ? { name: 'Document index', status: 'down', detail: unreadable(docs) }

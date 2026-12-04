@@ -17,6 +17,17 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
+# Telemetry kill list: no library reports usage from this machine.
+# ANONYMIZED_TELEMETRY is chromadb's client (the store also turns it off in
+# code), HF_HUB_* is huggingface_hub's, OTEL_SDK_DISABLED stops the
+# OpenTelemetry SDK exporting anything, and LITELLM_TELEMETRY_DISABLED covers
+# LiteLLM's. DO_NOT_TRACK is the cross-tool convention for the rest.
+ENV DO_NOT_TRACK=1 \
+    ANONYMIZED_TELEMETRY=False \
+    HF_HUB_DISABLE_TELEMETRY=1 \
+    OTEL_SDK_DISABLED=true \
+    LITELLM_TELEMETRY_DISABLED=True
+
 # Pull in Debian security patches published after the base image was cut.
 # Cache mounts persist apt's index/archive across builds without baking them
 # into the image (the mounts themselves never become layers), so there's

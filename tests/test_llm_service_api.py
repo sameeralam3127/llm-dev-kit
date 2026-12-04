@@ -4,6 +4,7 @@ Only the network is faked: Ollama by an in-process HTTP double, the cloud by
 replacing litellm.acompletion.
 """
 
+import contextlib
 import json
 
 import httpx
@@ -44,7 +45,14 @@ def issuer() -> Issuer:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, ollama: FakeOllama, cloud: FakeLiteLLM, issuer: Issuer):
+def make_client(
+    monkeypatch: pytest.MonkeyPatch, ollama: FakeOllama, cloud: FakeLiteLLM, issuer: Issuer
+):
+    """Start the app with these settings. The fake registry always has the
+    cloud plugins loaded, so the tests also show that sovereign mode refuses
+    them when something did load them."""
+    stack = contextlib.ExitStack()
+
     def build_registry(settings: Settings):
         registry = PluginRegistry()
         transport = ollama.transport()
@@ -72,9 +80,20 @@ def client(monkeypatch: pytest.MonkeyPatch, ollama: FakeOllama, cloud: FakeLiteL
     monkeypatch.setattr(
         main, "build_authenticator", lambda registry, settings: issuer.authenticator()
     )
-    # rag-service forwards the caller's token; a viewer's is enough for everything here.
-    with TestClient(main.app, headers=issuer.bearer("viewer")) as client:
-        yield client
+
+    def start(**env: object) -> TestClient:
+        monkeypatch.setattr(main, "settings", Settings(**env))
+        # rag-service forwards the caller's token; a viewer's is enough for everything here.
+        return stack.enter_context(TestClient(main.app, headers=issuer.bearer("viewer")))
+
+    with stack:
+        yield start
+
+
+@pytest.fixture
+def client(make_client):
+    """Sovereign mode off and callers' keys allowed: every route open, as before."""
+    return make_client(SOVEREIGN_MODE=False, ALLOW_REQUEST_API_KEYS=True)
 
 
 def _ndjson(res: httpx.Response) -> list[dict]:
@@ -153,6 +172,7 @@ def test_health_and_providers(client) -> None:
     assert health == {
         "status": "ok",
         "offline_ready": True,
+        "sovereign_mode": False,
         "cloud_providers": {"anthropic": False, "gemini": False, "openai": True},
     }
     providers = client.get("/providers").json()
@@ -173,6 +193,7 @@ def test_responses_carry_a_request_id(client) -> None:
 def test_real_build_registry_configures_every_first_party_plugin(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.setenv("SOVEREIGN_MODE", "false")
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
     monkeypatch.delenv("GEMINI_API_KEY", raising=False)
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
@@ -281,3 +302,134 @@ def test_embed_refuses_a_batch_above_the_maximum(client) -> None:
     assert res.status_code == 400
     assert res.json()["error"]["code"] == "invalid_request"
     assert client.post("/embed", json={"texts": ["x"] * main.MAX_EMBED_TEXTS}).status_code == 200
+
+
+# ---------------------------------------------------------------- sovereign mode
+# On by default: no model call leaves the machine. Ollama's cloud models are
+# listed next to the local ones, but Ollama runs them on ollama.com.
+
+CLOUD_OLLAMA = "gpt-oss:120b-cloud"
+
+
+@pytest.fixture
+def sovereign(make_client, ollama: FakeOllama):
+    ollama.models = ("llama3.1", CLOUD_OLLAMA)
+    return make_client()  # the defaults
+
+
+def _generated(ollama: FakeOllama) -> list[dict]:
+    return [body for path, body in ollama.requests if path in ("/api/generate", "/api/chat")]
+
+
+def test_sovereign_mode_is_on_by_default() -> None:
+    assert Settings().sovereign_mode is True
+    assert Settings().allow_request_api_keys is False
+
+
+def test_sovereign_models_are_local_only(sovereign) -> None:
+    # Ollama's cloud model and every cloud provider are hidden, even loaded ones.
+    assert sovereign.get("/models").json()["models"] == ["llama3.1"]
+
+
+@pytest.mark.parametrize("model", [CLOUD_OLLAMA, "openai/gpt-4o", "anthropic/claude-sonnet-5"])
+@pytest.mark.parametrize("route", ["/generate", "/generate/stream"])
+def test_sovereign_refuses_models_that_leave_the_machine(
+    sovereign, ollama: FakeOllama, cloud: FakeLiteLLM, route: str, model: str
+) -> None:
+    res = sovereign.post(route, json={"prompt": "secret", "model": model})
+    assert res.status_code == 403
+    assert res.json()["error"]["code"] == "forbidden"
+    assert "SOVEREIGN_MODE=false" in res.json()["error"]["message"]
+    # Refused before anything was sent anywhere.
+    assert not _generated(ollama)
+    assert not cloud.calls
+
+
+def test_sovereign_still_answers_with_local_models(sovereign) -> None:
+    res = sovereign.post("/generate", json={"prompt": "hi", "model": "llama3.1"})
+    assert res.json()["response"] == "answer to: hi"
+
+
+def test_sovereign_health(sovereign) -> None:
+    health = sovereign.get("/health").json()
+    assert health["sovereign_mode"] is True
+    assert health["offline_ready"] is True
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        {"DEFAULT_CHAT_MODEL": CLOUD_OLLAMA},
+        {"DEFAULT_CHAT_MODEL": "openai/gpt-4o"},
+        {"DEFAULT_EMBEDDING_MODEL": "embeddinggemma:cloud"},
+    ],
+)
+def test_sovereign_refuses_to_start_with_a_default_model_that_leaves(env: dict) -> None:
+    with pytest.raises(ValueError, match="sovereign mode cannot use it"):
+        main.build_registry(Settings(**env))
+
+
+def test_sovereign_never_loads_a_cloud_plugin() -> None:
+    names = {ep.name for ep in main.plugin_entry_points(Settings())}
+    assert {"llm.ollama", "embedder.ollama", "auth.local"} <= names
+    assert not {"llm.openai", "llm.gemini", "llm.anthropic"} & names
+
+    registry, configured = main.build_registry(Settings(OPENAI_API_KEY="sk-test"))
+    assert registry.names(LLM) == ["ollama"]
+    assert configured == {}
+
+
+def test_without_sovereign_mode_every_plugin_loads() -> None:
+    names = {ep.name for ep in main.plugin_entry_points(Settings(SOVEREIGN_MODE=False))}
+    assert {"llm.ollama", "llm.openai", "llm.gemini", "llm.anthropic"} <= names
+
+
+# ---------------------------------------------------------- per-request API keys
+# With sovereign mode off, only keys an admin configured reach a cloud provider
+# unless ALLOW_REQUEST_API_KEYS lets callers bring their own.
+
+
+@pytest.fixture
+def cloud_on(make_client, ollama: FakeOllama):
+    ollama.models = ("llama3.1", CLOUD_OLLAMA)
+    return make_client(SOVEREIGN_MODE=False)
+
+
+def test_models_list_only_providers_with_a_server_key(cloud_on) -> None:
+    models = cloud_on.get("/models").json()["models"]
+    assert models[:2] == ["llama3.1", CLOUD_OLLAMA]
+    assert {m.split("/")[0] for m in models[2:]} == {"openai"}  # the only one with a key
+
+
+def test_a_callers_key_is_refused_unless_allowed(cloud_on, cloud: FakeLiteLLM) -> None:
+    res = cloud_on.post(
+        "/generate", json={"prompt": "hi", "model": "openai/gpt-4o", "api_key": "sk-caller"}
+    )
+    assert res.status_code == 403
+    assert "ALLOW_REQUEST_API_KEYS=true" in res.json()["error"]["message"]
+    assert not cloud.calls
+
+    res = cloud_on.post("/generate", json={"prompt": "hi", "model": "openai/gpt-4o"})
+    assert res.status_code == 200
+    assert cloud.calls[-1]["api_key"] == "sk-server"
+
+
+def test_a_callers_key_is_used_when_allowed(client, cloud: FakeLiteLLM) -> None:
+    res = client.post(
+        "/generate", json={"prompt": "hi", "model": "openai/gpt-4o", "api_key": "sk-caller"}
+    )
+    assert res.status_code == 200
+    assert cloud.calls[-1]["api_key"] == "sk-caller"
+
+
+def test_ollama_cloud_models_work_without_sovereign_mode(cloud_on, ollama: FakeOllama) -> None:
+    res = cloud_on.post("/generate", json={"prompt": "hi", "model": CLOUD_OLLAMA})
+    assert res.status_code == 200
+    assert _generated(ollama)[-1]["model"] == CLOUD_OLLAMA
+
+
+def test_offline_ready_is_false_when_the_default_model_leaves(make_client, ollama) -> None:
+    ollama.models = ("llama3.1", CLOUD_OLLAMA)
+    health = make_client(SOVEREIGN_MODE=False, DEFAULT_CHAT_MODEL=CLOUD_OLLAMA).get("/health")
+    assert health.json()["status"] == "ok"
+    assert health.json()["offline_ready"] is False

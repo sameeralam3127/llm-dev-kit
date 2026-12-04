@@ -10,4 +10,7 @@ httpx
 # advisories. ingest-worker and model-gateway install core-api, so they inherit
 # these (#85).
 certifi>=2026.10.18
-opentelemetry-api>=1.45.2
+# <1.46: fastapi 0.165's built-in telemetry calls opentelemetry's
+# _logs.get_logger with positional arguments that 1.46.0 rejects, so every
+# request, /health included, fails with a TypeError.
+opentelemetry-api>=1.45.2,<1.46

@@ -1,9 +1,33 @@
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import SettingsConfigDict
 
 from ldk_core.config import CoreSettings, load_settings
+
+
+class OidcIssuer(BaseModel):
+    """One entry of AUTH_OIDC_ISSUERS: an issuer whose access tokens are accepted.
+
+    Example::
+
+        AUTH_OIDC_ISSUERS='[
+          {"issuer": "https://login.microsoftonline.com/<tenant-id>/v2.0",
+           "audience": "api://llm-dev-kit", "roles_claim": "roles"},
+          {"issuer": "https://company.okta.com/oauth2/default",
+           "roles_claim": "groups"}
+        ]'
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    issuer: str = Field(min_length=1)
+    audience: str | None = Field(default=None, min_length=1)
+    discovery_url: str | None = Field(default=None, min_length=1)
+    roles_claim: str | None = Field(default=None, min_length=1)
+    #: Role for a verified token that names none; null means no access.
+    default_role: Literal["viewer", "user", "admin"] | None = "viewer"
 
 
 class Settings(CoreSettings):
@@ -62,9 +86,13 @@ class Settings(CoreSettings):
     )
     auth_issuer: str = Field(default="llm-dev-kit-web", alias="AUTH_ISSUER")
     auth_audience: str = Field(default="llm-dev-kit", alias="AUTH_AUDIENCE")
-    # Optional: also accept tokens from an OIDC issuer directly (e.g. Keycloak).
+    # Optional: also accept access tokens straight from OIDC issuers. One with
+    # AUTH_OIDC_ISSUER (and AUTH_OIDC_DISCOVERY_URL), more with
+    # AUTH_OIDC_ISSUERS, a JSON list; both can be set. The audience and roles
+    # claim below apply to every issuer that does not set its own.
     auth_oidc_issuer: str | None = Field(default=None, alias="AUTH_OIDC_ISSUER")
     auth_oidc_discovery_url: str | None = Field(default=None, alias="AUTH_OIDC_DISCOVERY_URL")
+    auth_oidc_issuers: list[OidcIssuer] = Field(default_factory=list, alias="AUTH_OIDC_ISSUERS")
     auth_oidc_audience: str = Field(default="llm-dev-kit", alias="AUTH_OIDC_AUDIENCE")
     auth_oidc_roles_claim: str = Field(default="realm_access.roles", alias="AUTH_OIDC_ROLES_CLAIM")
     # mcp-service's own credential, a personal API key (sk-ldk-...).

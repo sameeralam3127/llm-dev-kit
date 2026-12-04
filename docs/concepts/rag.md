@@ -29,8 +29,8 @@ request reaches them.
 1. **Check the cache and embed the question.** The
    [RAG pipeline](../../services/rag_service/src/rag_service/chat.py) looks for
    a saved answer for the question, model and current collection revision.
-   On a cache miss, it embeds the latest question. The conversation history
-   can be included in the prompt, while the lookup uses the latest question.
+   When the chat has history, the history is part of the cache key and the
+   prompt. On a cache miss, it embeds only the latest question for retrieval.
 2. **Retrieve matching passages.** The
    [retriever](../../services/rag_service/src/rag_service/retrieval.py) searches
    the document collection with the question embedding and takes the text of

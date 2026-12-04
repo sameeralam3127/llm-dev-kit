@@ -1,6 +1,7 @@
 """The auth plugins against real RS256 tokens, and the Authenticator over them."""
 
 import asyncio
+import json
 import time
 
 import httpx
@@ -11,6 +12,7 @@ from identity import AUDIENCE, ISSUER, JWKS_URL, TOKEN_URL, Issuer, public_jwk, 
 from ldk_core.auth import Authenticator, require_scope
 from ldk_core.errors import ErrorCode, ServiceError
 from ldk_core.plugins import AUTH, PluginKind, PluginRegistry
+from ldk_core.plugins.manifest import ManifestError
 from ldk_plugin_auth import LocalAuthProvider, OidcAuthProvider, local_plugin, oidc_plugin
 
 
@@ -231,6 +233,115 @@ def test_oidc_accepts_only_its_issuer(issuer: Issuer) -> None:
     assert not provider.accepts("sk-ldk-x")
 
 
+# A second issuer, shaped like Microsoft Entra ID: its own discovery document,
+# keys, audience, and roles in a top-level "roles" claim.
+ENTRA_ISSUER = "https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/v2.0"
+ENTRA_DISCOVERY = f"{ENTRA_ISSUER}/.well-known/openid-configuration"
+ENTRA_JWKS = "https://login.microsoftonline.com/common/discovery/v2.0/keys"
+
+
+def two_issuers() -> httpx.MockTransport:
+    kc = keycloak()
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == ENTRA_DISCOVERY:
+            return httpx.Response(200, json={"issuer": ENTRA_ISSUER, "jwks_uri": ENTRA_JWKS})
+        if str(request.url) == ENTRA_JWKS:
+            return httpx.Response(200, json={"keys": [public_jwk("entra-1")]})
+        return kc.handler(request)
+
+    return httpx.MockTransport(handle)
+
+
+def entra_token(roles: list[str], audience: str = "api://llm-dev-kit", **claims) -> str:
+    now = int(time.time())
+    body = {
+        "iss": ENTRA_ISSUER,
+        "aud": audience,
+        "sub": "entra-user",
+        "iat": now,
+        "exp": now + 300,
+        "roles": roles,
+        **claims,
+    }
+    return sign(body, "entra-1")
+
+
+def multi(transport: httpx.MockTransport, **kwargs) -> OidcAuthProvider:
+    return OidcAuthProvider(
+        issuer=KC_ISSUER,
+        discovery_url=KC_DISCOVERY,
+        audience="llm-dev-kit",
+        issuers=[{"issuer": ENTRA_ISSUER, "audience": "api://llm-dev-kit", "roles_claim": "roles"}],
+        transport=transport,
+        **kwargs,
+    )
+
+
+def test_oidc_verifies_each_configured_issuer_with_its_own_settings() -> None:
+    provider = multi(two_issuers())
+    assert provider.issuers == (KC_ISSUER, ENTRA_ISSUER)
+    kc = run(provider.authenticate(kc_token(["admin"])))
+    entra = run(provider.authenticate(entra_token(["user"])))
+    assert (kc.subject, kc.roles) == ("kc-user", {"admin"})
+    assert (entra.subject, entra.roles) == ("entra-user", {"user"})
+    run(provider.aclose())
+
+
+def test_oidc_holds_each_issuer_to_its_own_audience() -> None:
+    provider = multi(two_issuers())
+    # Entra's token carrying Keycloak's audience is not Entra's audience.
+    error = rejected(provider.authenticate(entra_token(["user"], audience="llm-dev-kit")))
+    assert error.code is ErrorCode.UNAUTHORIZED
+
+
+def test_oidc_refuses_a_token_signed_by_another_issuers_key() -> None:
+    # Claims to be Entra, but signed with Keycloak's key id: Entra's key set
+    # does not hold it, so it is not Entra's token.
+    now = int(time.time())
+    forged = sign(
+        {"iss": ENTRA_ISSUER, "aud": "api://llm-dev-kit", "sub": "x", "iat": now, "exp": now + 300},
+        "kc-1",
+    )
+    assert rejected(multi(two_issuers()).authenticate(forged)).code is ErrorCode.UNAUTHORIZED
+
+
+def test_oidc_does_not_claim_an_unconfigured_issuer(issuer: Issuer) -> None:
+    provider = multi(two_issuers())
+    assert provider.accepts(kc_token([]))
+    assert provider.accepts(entra_token([]))
+    stranger = sign({"iss": "https://evil.test", "sub": "x", "exp": int(time.time()) + 60}, "kc-1")
+    assert not provider.accepts(stranger)
+    assert not provider.accepts(issuer.token())
+    assert rejected(provider.authenticate(stranger)).code is ErrorCode.UNAUTHORIZED
+
+
+def test_oidc_takes_issuers_from_the_list_alone() -> None:
+    provider = OidcAuthProvider(
+        audience="api://llm-dev-kit",
+        roles_claim="roles",
+        issuers=[{"issuer": ENTRA_ISSUER, "default_role": None}],
+        transport=two_issuers(),
+    )
+    assert provider.issuers == (ENTRA_ISSUER,)
+    assert run(provider.authenticate(entra_token([]))).scopes == frozenset()
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {},
+        {"issuer": KC_ISSUER, "issuers": [{"issuer": KC_ISSUER}]},
+        {"issuers": [{"audience": "x"}]},
+        {"issuers": [{"issuer": ENTRA_ISSUER, "unknown": 1}]},
+    ],
+    ids=["no issuer", "duplicate", "entry without issuer", "unknown setting"],
+)
+def test_oidc_refuses_a_broken_issuer_list(kwargs) -> None:
+    with pytest.raises(ValueError):
+        OidcAuthProvider(audience="llm-dev-kit", **kwargs)
+
+
 # ------------------------------------------------------------- Authenticator
 
 
@@ -276,6 +387,81 @@ def test_both_plugins_build_from_validated_config() -> None:
     assert registry.get(AUTH, "local").name == "local"
     assert registry.get(AUTH, "oidc").name == "oidc"
     run(registry.aclose())
+
+
+def test_the_oidc_plugin_takes_a_list_of_issuers() -> None:
+    registry = PluginRegistry()
+    registry.register(oidc_plugin)
+    registry.configure(
+        PluginKind.AUTH,
+        "oidc",
+        {
+            "audience": "a",
+            "issuers": [{"issuer": "https://one.test"}, {"issuer": "https://two.test"}],
+        },
+    )
+    provider = registry.get(AUTH, "oidc")
+    assert isinstance(provider, OidcAuthProvider)
+    assert provider.issuers == ("https://one.test", "https://two.test")
+    run(registry.aclose())
+
+
+@pytest.mark.parametrize(
+    "config",
+    [
+        {"audience": "a"},
+        {"audience": "a", "issuers": []},
+        {"audience": "a", "issuers": [{"issuer": "https://one.test", "secret": "x"}]},
+    ],
+    ids=["no issuer", "empty list", "unknown setting"],
+)
+def test_the_oidc_plugin_schema_refuses_a_config_without_a_usable_issuer(config) -> None:
+    registry = PluginRegistry()
+    registry.register(oidc_plugin)
+    with pytest.raises(ManifestError):
+        registry.configure(PluginKind.AUTH, "oidc", config)
+
+
+def test_the_services_read_auth_oidc_issuers_from_the_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from devkit_common.auth import build_authenticator
+    from devkit_common.config import Settings
+
+    monkeypatch.setenv("AUTH_OIDC_ISSUER", KC_ISSUER)
+    monkeypatch.setenv(
+        "AUTH_OIDC_ISSUERS",
+        json.dumps(
+            [
+                {"issuer": ENTRA_ISSUER, "audience": "api://llm-dev-kit", "roles_claim": "roles"},
+                {"issuer": "https://company.okta.com/oauth2/default", "default_role": None},
+            ]
+        ),
+    )
+    settings = Settings(_env_file=None)  # type: ignore[call-arg]
+    registry = PluginRegistry()
+    registry.register(local_plugin)
+    registry.register(oidc_plugin)
+
+    providers = build_authenticator(registry, settings).providers
+    oidc_provider = providers[1]
+    assert isinstance(oidc_provider, OidcAuthProvider)
+    assert oidc_provider.issuers == (
+        KC_ISSUER,
+        ENTRA_ISSUER,
+        "https://company.okta.com/oauth2/default",
+    )
+    run(registry.aclose())
+
+
+def test_the_services_refuse_a_malformed_auth_oidc_issuers(monkeypatch: pytest.MonkeyPatch) -> None:
+    from pydantic import ValidationError
+
+    from devkit_common.config import Settings
+
+    monkeypatch.setenv("AUTH_OIDC_ISSUERS", json.dumps([{"issuer": ENTRA_ISSUER, "secret": "x"}]))
+    with pytest.raises(ValidationError):
+        Settings(_env_file=None)  # type: ignore[call-arg]
 
 
 # ------------------------------------------------ concurrent first use (single flight)

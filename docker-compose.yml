@@ -125,9 +125,13 @@ services:
       ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}
       # Callers are verified against the web app's keys (AUTH_JWKS_URL defaults
       # to http://web:3000/.well-known/jwks.json); see docs/v2/MIGRATION.md.
-      # Optional: also accept access tokens straight from an OIDC issuer.
+      # Optional: also accept access tokens straight from OIDC issuers, one
+      # (AUTH_OIDC_ISSUER) or a JSON list (AUTH_OIDC_ISSUERS); see .env.example.
       AUTH_OIDC_ISSUER: ${AUTH_OIDC_ISSUER:-}
       AUTH_OIDC_DISCOVERY_URL: ${AUTH_OIDC_DISCOVERY_URL:-}
+      AUTH_OIDC_ISSUERS: ${AUTH_OIDC_ISSUERS:-}
+      AUTH_OIDC_AUDIENCE: ${AUTH_OIDC_AUDIENCE:-llm-dev-kit}
+      AUTH_OIDC_ROLES_CLAIM: ${AUTH_OIDC_ROLES_CLAIM:-realm_access.roles}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ulimits: *high-connection-ulimits
@@ -168,6 +172,9 @@ services:
       CACHE_TTL: ${CACHE_TTL:-3600}
       AUTH_OIDC_ISSUER: ${AUTH_OIDC_ISSUER:-}
       AUTH_OIDC_DISCOVERY_URL: ${AUTH_OIDC_DISCOVERY_URL:-}
+      AUTH_OIDC_ISSUERS: ${AUTH_OIDC_ISSUERS:-}
+      AUTH_OIDC_AUDIENCE: ${AUTH_OIDC_AUDIENCE:-llm-dev-kit}
+      AUTH_OIDC_ROLES_CLAIM: ${AUTH_OIDC_ROLES_CLAIM:-realm_access.roles}
     ulimits: *high-connection-ulimits
     depends_on:
       llm-service:

@@ -29,7 +29,8 @@ def _local(config: Mapping[str, Any]) -> LocalAuthProvider:
 
 def _oidc(config: Mapping[str, Any]) -> OidcAuthProvider:
     return OidcAuthProvider(
-        issuer=config["issuer"],
+        issuer=config.get("issuer"),
+        issuers=config.get("issuers", ()),
         audience=config["audience"],
         discovery_url=config.get("discovery_url"),
         jwks_url=config.get("jwks_url"),

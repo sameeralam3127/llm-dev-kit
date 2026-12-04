@@ -10,6 +10,7 @@ A route without it is public, which only ``/health`` should be.
 """
 
 from collections.abc import Awaitable, Callable
+from typing import Any
 
 from fastapi import Request
 
@@ -20,7 +21,7 @@ from ldk_core.ports import AuthProvider, Principal
 
 
 def build_authenticator(registry: PluginRegistry, settings: Settings) -> Authenticator:
-    """Configure ``auth.local`` (and ``auth.oidc`` when an issuer is set)."""
+    """Configure ``auth.local``, and ``auth.oidc`` when any OIDC issuer is set."""
     registry.configure(
         PluginKind.AUTH,
         "local",
@@ -33,14 +34,21 @@ def build_authenticator(registry: PluginRegistry, settings: Settings) -> Authent
     )
     providers: list[AuthProvider] = [registry.get(AUTH, "local")]
 
-    if settings.auth_oidc_issuer:
-        config: dict[str, str] = {
-            "issuer": settings.auth_oidc_issuer,
+    if settings.auth_oidc_issuer or settings.auth_oidc_issuers:
+        config: dict[str, Any] = {
             "audience": settings.auth_oidc_audience,
             "roles_claim": settings.auth_oidc_roles_claim,
         }
-        if settings.auth_oidc_discovery_url:
-            config["discovery_url"] = settings.auth_oidc_discovery_url
+        if settings.auth_oidc_issuer:
+            config["issuer"] = settings.auth_oidc_issuer
+            if settings.auth_oidc_discovery_url:
+                config["discovery_url"] = settings.auth_oidc_discovery_url
+        if settings.auth_oidc_issuers:
+            config["issuers"] = [
+                entry.model_dump(exclude_none=True, exclude={"default_role"})
+                | {"default_role": entry.default_role}
+                for entry in settings.auth_oidc_issuers
+            ]
         registry.configure(PluginKind.AUTH, "oidc", config)
         providers.append(registry.get(AUTH, "oidc"))
 

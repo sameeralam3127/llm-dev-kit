@@ -153,6 +153,36 @@ your models or touch the index. Two things still need care:
    GitHub and Google use the same setup flow with their own callback URLs
    and built-in issuers.
 
+You can add as many providers as you need; each gets its own button.
+
+### Microsoft Entra ID, Okta, GitLab or Auth0
+
+In **Add OpenID Connect provider**, pick the service under **Provider type**.
+It asks for one value, shows the issuer it makes, and fills in a display name
+and provider ID you can change:
+
+| Provider type | You enter | Issuer |
+| --- | --- | --- |
+| Microsoft Entra ID | Directory (tenant) ID, a GUID from the app registration's Overview | `https://login.microsoftonline.com/<tenant-id>/v2.0` |
+| Okta | Okta domain, such as `company.okta.com` | `https://company.okta.com` |
+| GitLab | `https://gitlab.com` (the default) or your GitLab's address | `https://gitlab.com` |
+| Auth0 | Domain, such as `company.us.auth0.com` | `https://company.us.auth0.com/` |
+
+For example, to add Microsoft Entra ID:
+
+1. In the Entra admin center, register an application (web platform) and add
+   the redirect URI shown in the dialog, such as
+   `https://chat.example.com/api/auth/callback/oidc-entra`. Create a client
+   secret.
+2. In **Add OpenID Connect provider**, choose **Microsoft Entra ID**, paste the
+   directory (tenant) ID, then the application (client) ID and the secret.
+3. Enable the provider and click **Add provider**.
+
+Entra ID needs the tenant ID itself: a domain name or `common` does not work,
+because the issuer the tenant reports would not match. For an Okta custom
+authorization server, choose **Custom** and enter its issuer, such as
+`https://company.okta.com/oauth2/default`.
+
 ## For everyone: chatting
 
 1. Open the address the host gives you, for example

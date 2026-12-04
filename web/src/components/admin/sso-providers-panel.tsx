@@ -16,16 +16,22 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { useAdminSsoProviders, useUpdateSsoProvider } from '@/hooks/use-admin'
 import { useCopy } from '@/hooks/use-copy'
+import { getSsoPreset, SSO_PRESETS, type SsoPreset } from '@/lib/sso-presets'
 import { updateSsoProviderSchema } from '@/lib/validations/sso'
 import { isCustomSsoProviderId, isOidcSsoProvider, type SsoProviderSettings } from '@/types/sso'
 
 const SLUG_PATTERN = '[a-z0-9]+(-[a-z0-9]+)*'
 
 interface ProviderDraft {
+  /** New providers only: a preset id, or `custom` for a typed issuer. */
+  preset?: string
+  /** The one value the preset turns into an issuer. */
+  presetValue?: string
   enabled?: boolean
   clientId?: string
   issuer?: string
@@ -56,7 +62,10 @@ function ProviderForm({ provider, publicUrl, existingProviders, onSaved }: Provi
   const name = draft.name ?? provider?.name ?? ''
   const enabled = draft.enabled ?? provider?.enabled ?? false
   const clientId = draft.clientId ?? provider?.clientId ?? ''
-  const issuer = draft.issuer ?? provider?.issuer ?? ''
+  const preset = isNew ? getSsoPreset(draft.preset ?? '') : undefined
+  const presetValue = draft.presetValue ?? preset?.field.defaultValue ?? ''
+  const presetIssuer = preset?.issuer(presetValue)
+  const issuer = preset ? presetIssuer ?? '' : draft.issuer ?? provider?.issuer ?? ''
   const internalIssuer = draft.internalIssuer ?? provider?.internalIssuer ?? ''
   const hasSecret = provider?.hasSecret ?? false
   const secretUnreadable = provider?.secretStatus === 'unreadable'
@@ -81,10 +90,31 @@ function ProviderForm({ provider, publicUrl, existingProviders, onSaved }: Provi
   const needsNewSecret = hasSecret && (issuerChanged || internalIssuerChanged)
   const canSave = isNew ? Boolean(name.trim()) && Boolean(callbackPath) : dirty
 
+  function choosePreset(value: string) {
+    const next = getSsoPreset(value)
+    setDraft((current) => {
+      const previous = getSsoPreset(current.preset ?? '')
+      // Replace the suggested name and ID, never ones the admin typed.
+      const keep = (typed: string | undefined, suggested: (p: SsoPreset) => string) =>
+        typed && typed !== (previous ? suggested(previous) : undefined) ? typed : undefined
+      return {
+        ...current,
+        preset: value,
+        presetValue: undefined,
+        name: keep(current.name, (p) => p.name) ?? next?.name ?? current.name,
+        slug: keep(current.slug, (p) => p.slug) ?? next?.slug ?? current.slug,
+      }
+    })
+  }
+
   function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (!canSave || update.isPending) return
     setSaveError(undefined)
+    if (preset && !presetIssuer) {
+      setSaveError(preset.invalid)
+      return
+    }
     const input = updateSsoProviderSchema.safeParse({
       id,
       enabled,
@@ -115,6 +145,23 @@ function ProviderForm({ provider, publicUrl, existingProviders, onSaved }: Provi
   return (
     <form aria-label={provider ? `${provider.name} settings` : 'New OpenID Connect provider'} autoComplete="off" onSubmit={save}>
       <fieldset disabled={update.isPending} className={isNew ? 'space-y-4' : 'space-y-4 p-4'}>
+        {isNew && (
+          <div className="space-y-2">
+            <Label htmlFor={`${fieldId}-preset`}>Provider type</Label>
+            <Select value={preset?.id ?? 'custom'} onValueChange={choosePreset}>
+              <SelectTrigger id={`${fieldId}-preset`} className="sm:w-72">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="custom">Custom OpenID Connect</SelectItem>
+                {SSO_PRESETS.map((entry) => (
+                  <SelectItem key={entry.id} value={entry.id}>{entry.label}</SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </div>
+        )}
+
         {isOidc && (
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-2">
@@ -185,38 +232,72 @@ function ProviderForm({ provider, publicUrl, existingProviders, onSaved }: Provi
 
         {isOidc && (
           <div className="grid gap-4 sm:grid-cols-2">
-            <div className="space-y-2">
-              <Label htmlFor={`${fieldId}-issuer`}>Issuer URL</Label>
-              <Input
-                id={`${fieldId}-issuer`}
-                type="url"
-                value={issuer}
-                onChange={(event) => setDraft((current) => ({ ...current, issuer: event.target.value }))}
-                placeholder="https://sso.example.com/realms/company"
-                autoCapitalize="none"
-                spellCheck={false}
-                required={enabled}
-                aria-describedby={`${fieldId}-issuer-hint`}
-              />
-              <p id={`${fieldId}-issuer-hint`} className="text-xs text-muted-foreground">
-                Use the issuer listed in your provider’s OpenID Connect discovery document.
-              </p>
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor={`${fieldId}-internal-issuer`}>Internal issuer URL (optional)</Label>
-              <Input
-                id={`${fieldId}-internal-issuer`}
-                type="url"
-                value={internalIssuer}
-                onChange={(event) => setDraft((current) => ({ ...current, internalIssuer: event.target.value }))}
-                autoCapitalize="none"
-                spellCheck={false}
-                aria-describedby={`${fieldId}-internal-issuer-hint`}
-              />
-              <p id={`${fieldId}-internal-issuer-hint`} className="text-xs text-muted-foreground">
-                Private address the server uses to reach the same identity provider.
-              </p>
-            </div>
+            {preset ? (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor={`${fieldId}-preset-value`}>{preset.field.label}</Label>
+                  <Input
+                    id={`${fieldId}-preset-value`}
+                    value={presetValue}
+                    onChange={(event) => setDraft((current) => ({ ...current, presetValue: event.target.value }))}
+                    placeholder={preset.field.placeholder}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    required
+                    aria-invalid={(presetValue.trim() !== '' && !presetIssuer) || undefined}
+                    aria-describedby={`${fieldId}-preset-value-hint`}
+                  />
+                  <p id={`${fieldId}-preset-value-hint`} className="text-xs text-muted-foreground">
+                    {preset.field.hint}
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor={`${fieldId}-issuer`}>Issuer URL</Label>
+                  <Input
+                    id={`${fieldId}-issuer`}
+                    readOnly
+                    value={issuer}
+                    placeholder={`Filled in from the ${preset.field.label.toLowerCase()}`}
+                    className="font-mono text-xs"
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="space-y-2">
+                  <Label htmlFor={`${fieldId}-issuer`}>Issuer URL</Label>
+                  <Input
+                    id={`${fieldId}-issuer`}
+                    type="url"
+                    value={issuer}
+                    onChange={(event) => setDraft((current) => ({ ...current, issuer: event.target.value }))}
+                    placeholder="https://sso.example.com/realms/company"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    required={enabled}
+                    aria-describedby={`${fieldId}-issuer-hint`}
+                  />
+                  <p id={`${fieldId}-issuer-hint`} className="text-xs text-muted-foreground">
+                    Use the issuer listed in your provider’s OpenID Connect discovery document.
+                  </p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor={`${fieldId}-internal-issuer`}>Internal issuer URL (optional)</Label>
+                  <Input
+                    id={`${fieldId}-internal-issuer`}
+                    type="url"
+                    value={internalIssuer}
+                    onChange={(event) => setDraft((current) => ({ ...current, internalIssuer: event.target.value }))}
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    aria-describedby={`${fieldId}-internal-issuer-hint`}
+                  />
+                  <p id={`${fieldId}-internal-issuer-hint`} className="text-xs text-muted-foreground">
+                    Private address the server uses to reach the same identity provider.
+                  </p>
+                </div>
+              </>
+            )}
             {wasLegacy && issuerChanged && (
               <p className="text-xs text-destructive sm:col-span-2">
                 Changing the issuer moves this provider off its original Keycloak connection, and it
@@ -338,7 +419,8 @@ export function SsoProvidersPanel({ publicUrl }: { publicUrl?: string }) {
           <DialogHeader>
             <DialogTitle>Add OpenID Connect provider</DialogTitle>
             <DialogDescription>
-              Choose a display name and a permanent ID for the sign-in option.
+              Pick Microsoft Entra ID, Okta, GitLab or Auth0 to fill in the issuer, or enter any
+              OpenID Connect issuer. Then choose a display name and a permanent ID.
             </DialogDescription>
           </DialogHeader>
           {adding && (

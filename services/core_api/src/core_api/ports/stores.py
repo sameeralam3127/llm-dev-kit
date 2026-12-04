@@ -152,3 +152,10 @@ class DocumentStore(Protocol):
 
     async def documents_of(self, workspace_id: UUID) -> list[DocumentRecord]:
         """A workspace's documents, newest first, with chunk counts."""
+
+    async def delete_document(self, workspace_id: UUID, document_id: UUID) -> str | None:
+        """Remove a document with its chunks, upload and job, in one statement.
+
+        Returns its title (``""`` when it had none), or ``None`` when this
+        workspace has no such document: another workspace's id is not found.
+        """

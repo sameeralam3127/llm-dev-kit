@@ -47,7 +47,8 @@ EXPECTED_GRANTS = {
         "chunks": {"SELECT"},
         "conversations": {"SELECT", "INSERT", "UPDATE"},
         "document_blobs": {"INSERT"},
-        "documents": {"SELECT", "INSERT"},
+        # DELETE removes a whole document; its chunks, blob and job cascade (0010).
+        "documents": {"SELECT", "INSERT", "DELETE"},
         "ingestion_jobs": {"SELECT", "INSERT"},
         "memberships": {"SELECT", "INSERT", "UPDATE", "DELETE"},
         "messages": {"SELECT", "INSERT"},

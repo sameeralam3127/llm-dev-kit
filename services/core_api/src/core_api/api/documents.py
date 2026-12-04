@@ -1,4 +1,4 @@
-"""/api/v1/documents: upload a PDF, list a workspace's documents."""
+"""/api/v1/documents: upload a PDF, list a workspace's documents, remove one."""
 
 from __future__ import annotations
 
@@ -82,6 +82,15 @@ async def upload(
     if not created:
         response.status_code = 200
     return {"data": DocumentOut.of(document), "duplicate": not created}
+
+
+@router.delete("/{document_id}")
+async def remove(
+    document_id: UUID, access: CurrentWorkspaceDep, request: Request, rid: RequestIdDep
+) -> dict[str, dict[str, object]]:
+    """Remove a document with its chunks, upload and job. 404 outside this workspace."""
+    title = await _service(request).remove(access, document_id, request_id=rid)
+    return {"data": {"id": document_id, "title": title or None}}
 
 
 @router.get("")

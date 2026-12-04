@@ -1,13 +1,14 @@
-"""Upload and list documents. Ingestion itself happens in the ingest-worker."""
+"""Upload, list and remove documents. Ingestion itself happens in the ingest-worker."""
 
 from __future__ import annotations
 
 import hashlib
+from uuid import UUID
 
 from core_api.domain.access import Access
 from core_api.ports.stores import AuditEvent, AuditSink, DocumentRecord, DocumentStore
 from ldk_core.auth import forbidden
-from ldk_core.errors import bad_request
+from ldk_core.errors import bad_request, not_found
 
 #: The gateway already refuses bodies over 64 MB; this keeps core-api honest
 #: when it is reached some other way.
@@ -60,6 +61,29 @@ class DocumentService:
             )
         )
         return document, created
+
+    async def remove(self, access: Access, document_id: UUID, *, request_id: str | None) -> str:
+        """Remove a document and everything indexed from it. Owners only.
+
+        Uploading is an editor's job, but removing affects every answer the
+        workspace gets, so it takes ``manage``.
+        """
+        if not access.allows("manage"):
+            raise forbidden("manage")
+        title = await self._documents.delete_document(access.workspace_id, document_id)
+        if title is None:
+            raise not_found("Document")
+        await self._audit.record(
+            AuditEvent(
+                actor=access.user_id,
+                workspace_id=access.workspace_id,
+                action="document.delete",
+                resource=f"document:{document_id}",
+                request_id=request_id,
+                detail={"title": title, "via": access.via},
+            )
+        )
+        return title
 
     async def list(self, access: Access) -> list[DocumentRecord]:
         """The workspace's documents."""

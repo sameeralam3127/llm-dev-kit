@@ -18,6 +18,9 @@
 mypy
 types-jsonschema
 pytest
+# Property-based tests (tests/test_properties.py): the standard way to check an
+# invariant over generated inputs instead of a few hand-picked examples.
+hypothesis
 # A real Postgres + pgvector for core-api's integration tests.
 testcontainers[postgres]
 pyyaml

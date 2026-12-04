@@ -10,3 +10,8 @@ prisma/dev.db*
 README.md
 .DS_Store
 npm-debug.log*
+# Browser journey (run from the host, not part of the image)
+e2e
+playwright.config.ts
+test-results
+playwright-report

@@ -4,7 +4,7 @@
 PYTHON ?= python
 
 .DEFAULT_GOAL := help
-.PHONY: help install lock lock-check audit-deps lint typecheck test test-python test-web build-web check up down smoke gateway-check replica-check backup restore restore-check e2e
+.PHONY: help install lock lock-check audit-deps lint typecheck test test-python test-web build-web check up down smoke gateway-check replica-check backup restore restore-check quickstart e2e
 
 help: ## List the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -46,7 +46,6 @@ build-web: ## Production build of the web app, as CI does it
 
 check: lint typecheck test ## Everything CI checks before a merge, except the image builds
 
-.PHONY: quickstart
 quickstart: ## From a fresh clone to a cited answer: checks, .env, start, sample upload, timed answer
 	scripts/quickstart.sh
 

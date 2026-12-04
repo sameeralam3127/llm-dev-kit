@@ -291,7 +291,8 @@ Each layer of the system, where it lives, and how far along it is.
   providers, set up under **Admin → Sign-in providers** without a restart, or
   from `.env`. Client secrets are encrypted at rest and never sent back to the
   browser, and issuers must use HTTPS outside a private network. Bring your
-  own identity provider, such as Keycloak, Okta or Entra ID.
+  own identity provider, such as Keycloak; Microsoft Entra ID, Okta, GitLab
+  and Auth0 have presets that need only a tenant ID, domain or URL.
 - **No account takeover by email.** An external sign-in whose email already has
   an account is refused, not silently linked.
 - **Short-lived credentials.** The services verify 5-minute signed tokens
@@ -480,6 +481,7 @@ The ones you are most likely to change:
 | `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | unset | Enable those providers' models for everyone |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | unset | Google sign-in from `.env`. GitHub and other providers are set up under **Admin → Sign-in providers** |
 | `AUTH_KEYCLOAK_*` | unset | Legacy single sign-on from `.env`; Admin → Sign-in providers is the usual way. See the SSO section of `.env.example` |
+| `AUTH_OIDC_ISSUER`, `AUTH_OIDC_ISSUERS` | unset | Also accept identity providers' own access tokens on the APIs: one issuer, or a JSON list of several, each with its own audience and roles claim. See `.env.example` |
 | `MIGRATION_DATABASE_URL`, `DATABASE_URL` | unset | v3 services only, not in Compose yet. Migrations run as the role that owns the `core` schema (`MIGRATION_DATABASE_URL`). core-api, ingest-worker and model-gateway each connect as their own role (`ldk_core_api`, `ldk_ingest_worker`, `ldk_model_gateway`) that cannot alter the audit log, and refuse to start as the owner. To upgrade, migrate, give each role a login (`ALTER ROLE ldk_core_api LOGIN PASSWORD '…'`), then point each service's `DATABASE_URL` at it |
 
 Want Ollama in Docker instead of on the host? Run

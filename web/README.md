@@ -213,7 +213,16 @@ Connect provider. Register the displayed callback URL with the provider, enter
 its client ID and secret, and save with the provider enabled. For OpenID Connect,
 also enter the issuer URL, such as `https://login.example.com/realms/team`, and
 add a server-side issuer URL if the app reaches the same provider over a private
-network address. GitHub and Google use their built-in endpoints.
+network address. GitHub and Google use their built-in endpoints. Any number of
+OpenID Connect providers can be enabled at once.
+
+The **Provider type** in the Add dialog has presets that derive the issuer from
+one value: Microsoft Entra ID (directory tenant ID, giving
+`https://login.microsoftonline.com/<tenant-id>/v2.0`), Okta (domain, giving
+`https://<domain>`), GitLab (`https://gitlab.com` or a self-managed address)
+and Auth0 (domain, giving `https://<domain>/`). They live in
+`src/lib/sso-presets.ts`. A preset saves an ordinary `oidc-<slug>` provider,
+and the derived issuer passes the same validation as a typed one.
 
 The settings saved in the admin console take precedence over environment
 defaults for that provider. Issuer URLs must use HTTPS, except on localhost or a

@@ -55,9 +55,12 @@ make smoke            # read-only checks of the running stack
 make down             # stop it (data volumes are kept)
 ```
 
-The stack is at <http://localhost:8080>. On first start the web container
-prints a setup code (`docker compose logs web`); sign up with it to become the
-admin.
+The stack is at <http://localhost:8080>. To become the admin, issue a setup
+code for your email from an interactive terminal, then sign up with both:
+
+```bash
+docker compose exec web node prisma/issue-admin-setup.mjs you@example.com
+```
 
 For hot reload of the Python services while you work:
 
@@ -100,6 +103,33 @@ HYPOTHESIS_PROFILE=explore pytest tests/test_properties.py
 ```
 
 For fast-check, change the seed or raise `numRuns` in the test file locally.
+
+### Browser journey
+
+[`web/e2e/journey.spec.ts`](../web/e2e/journey.spec.ts) drives Chromium
+through a fresh stack: it registers the first admin with a setup code, signs
+in, opens the admin console, uploads a PDF, asks a question and checks that the
+answer cites the PDF. CI runs it in the `stack` job.
+
+The stack runs with
+[`tests/e2e/compose.e2e.yml`](../tests/e2e/compose.e2e.yml), which puts a
+fake model server (test-only, never deployed) where Ollama would be. Answers
+then need no model weights, and every service runs its real code. The journey
+registers an account, so never point it at a stack you use. The throwaway
+stack below also takes port 8080 and the `llm-dev-kit-network` network, so stop
+your own stack first (`make down`):
+
+```bash
+docker compose -p ldk-journey -f docker-compose.yml -f tests/e2e/compose.e2e.yml up -d --build --wait
+(cd web && npx playwright install chromium)
+COMPOSE_PROJECT_NAME=ldk-journey COMPOSE_FILE=docker-compose.yml:tests/e2e/compose.e2e.yml \
+  E2E_BASE_URL=http://127.0.0.1:8080 tests/e2e/run-journey.sh
+docker compose -p ldk-journey -f docker-compose.yml -f tests/e2e/compose.e2e.yml down -v
+```
+
+On failure, Playwright keeps a trace and screenshots in `web/test-results/`;
+open a trace with `npx playwright show-trace <file>`. CI uploads them as the
+`playwright-journey` artifact.
 
 Test-only dependencies, and why each is there:
 

@@ -84,6 +84,31 @@ For the web app on its own, `cd web && npm run dev` serves it at
 Run `make check` before you open a pull request. CI runs the same checks, plus
 image builds and a full-stack smoke test.
 
+### Property-based tests
+
+Some pure functions have a test that states an invariant for every input and
+lets a library search for a counterexample: the chunker, RRF fusion, ingestion
+backoff and model-gateway egress in
+[`tests/test_properties.py`](../tests/test_properties.py) (hypothesis), and
+`safeCallback` in
+[`safe-callback.property.test.ts`](../web/src/lib/safe-callback.property.test.ts)
+(fast-check). They run with the other tests. Both use a fixed seed, so CI and
+your laptop try the same inputs. To search further:
+
+```bash
+HYPOTHESIS_PROFILE=explore pytest tests/test_properties.py
+```
+
+For fast-check, change the seed or raise `numRuns` in the test file locally.
+
+Test-only dependencies, and why each is there:
+
+| Package | Why |
+| --- | --- |
+| `hypothesis` (Python) | Property-based tests: checks an invariant over generated inputs instead of a few examples. |
+| `fast-check` (web) | The same for TypeScript, run by Vitest. |
+| `@playwright/test` (web) | Drives a real browser through the stack for the end-to-end journey. |
+
 ## Commit messages and pull request titles
 
 This project uses [Conventional Commits](https://www.conventionalcommits.org/),

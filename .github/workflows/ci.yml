@@ -185,6 +185,11 @@ jobs:
       # After the gateway check, because it briefly takes a replica down.
       - name: Replica failover check
         run: scripts/replica-failover-check.sh
+      # Backs up the stack, restores the archive into a second, throwaway
+      # stack, and checks a seeded account signs in there and the user, chat
+      # and chunk counts match. Last, because it stops Chroma for a few seconds.
+      - name: Restore check
+        run: RESTORE_CHECK_SEED=1 scripts/restore-check.sh
 
       - name: Service logs
         if: failure()

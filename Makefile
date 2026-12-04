@@ -4,10 +4,10 @@
 PYTHON ?= python
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint typecheck test test-python test-web build-web check up down smoke gateway-check replica-check e2e
+.PHONY: help install lint typecheck test test-python test-web build-web check up down smoke gateway-check replica-check backup restore restore-check e2e
 
 help: ## List the targets
-	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
+	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
 
 install: ## Install the Python dev tools and the web app's dependencies
 	$(PYTHON) -m pip install -r requirements-dev.txt
@@ -49,5 +49,15 @@ gateway-check: ## Stop the web container briefly and check the gateway's answers
 
 replica-check: ## Kill one rag-service replica and check the gateway fails over (not read-only: it restarts)
 	scripts/replica-failover-check.sh
+
+backup: ## Back up the running stack into backups/ (Chroma pauses for seconds; see docs/backup.md)
+	scripts/backup.sh
+
+restore: ## Restore ARCHIVE=backups/<file>.tar.gz into a fresh stack
+	@test -n "$(ARCHIVE)" || { echo "usage: make restore ARCHIVE=backups/<file>.tar.gz"; exit 1; }
+	scripts/restore.sh "$(ARCHIVE)"
+
+restore-check: ## Back up, restore into a throwaway stack and compare (see docs/backup.md)
+	scripts/restore-check.sh
 
 e2e: up smoke ## Start the stack, then smoke-test it

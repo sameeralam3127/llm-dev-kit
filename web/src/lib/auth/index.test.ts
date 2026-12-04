@@ -63,6 +63,64 @@ async function providerIds(): Promise<string[]> {
   return Object.keys(await res.json())
 }
 
+interface OidcProvider {
+  id: string
+  issuer: string
+  clientId: string
+}
+
+/**
+ * Runs a whole sign-in through a custom OIDC provider, with `fetch` answering
+ * as its issuer, and returns the callback response.
+ */
+async function oidcSignIn(provider: OidcProvider, claims: { sub: string; email: string }) {
+  const { privateKey } = await generateKeyPair('RS256')
+  // Auth0 writes its issuer with a trailing slash; endpoints hang off the base.
+  const base = provider.issuer.replace(/\/$/, '')
+  let nonce: string | null = null
+  vi.stubGlobal('fetch', async (input: URL | Request | string) => {
+    const url = input instanceof Request ? input.url : String(input)
+    if (url === `${base}/.well-known/openid-configuration`) {
+      return Response.json({
+        issuer: provider.issuer,
+        authorization_endpoint: `${base}/authorize`,
+        token_endpoint: `${base}/token`,
+        userinfo_endpoint: `${base}/userinfo`,
+        code_challenge_methods_supported: ['S256'],
+      })
+    }
+    expect(url).toBe(`${base}/token`)
+    const idToken = await new SignJWT({ name: 'SSO User', email: claims.email, email_verified: true, ...(nonce ? { nonce } : {}) })
+      .setProtectedHeader({ alg: 'RS256' })
+      .setIssuer(provider.issuer)
+      .setSubject(claims.sub)
+      .setAudience(provider.clientId)
+      .setIssuedAt()
+      .setExpirationTime('5 minutes')
+      .sign(privateKey)
+    return Response.json({ access_token: 'access', token_type: 'Bearer', id_token: idToken })
+  })
+
+  const csrf = await handlers.GET(new NextRequest(`${APP}/api/auth/csrf`))
+  const { csrfToken } = (await csrf.json()) as { csrfToken: string }
+  const start = await handlers.POST(new NextRequest(`${APP}/api/auth/signin/${provider.id}`, {
+    method: 'POST',
+    headers: { Cookie: jar(csrf) },
+    body: new URLSearchParams({ csrfToken, callbackUrl: APP }),
+  }))
+  const authorize = new URL(start.headers.get('location')!)
+  expect(authorize.origin + authorize.pathname).toBe(`${base}/authorize`)
+  expect(authorize.searchParams.get('redirect_uri')).toBe(`${APP}/api/auth/callback/${provider.id}`)
+  nonce = authorize.searchParams.get('nonce')
+
+  const callback = new URL(`${APP}/api/auth/callback/${provider.id}`)
+  callback.searchParams.set('code', 'test-code')
+  callback.searchParams.set('state', authorize.searchParams.get('state') ?? '')
+  return handlers.GET(new NextRequest(callback, {
+    headers: { Cookie: [jar(csrf), jar(start)].filter(Boolean).join('; ') },
+  }))
+}
+
 beforeEach(() => {
   state.providers = []
   state.findUser.mockReset().mockResolvedValue(null)
@@ -228,5 +286,47 @@ describe('configurable OAuth sign-in', () => {
     expect(first).not.toBe(subject)
     expect(second).not.toBe(first)
     expect(state.linkAccount).toHaveBeenCalledTimes(2)
+  })
+
+  // As saved by the Microsoft Entra ID and Auth0 presets.
+  const entra = {
+    id: 'oidc-entra',
+    issuer: 'https://login.microsoftonline.com/00000000-0000-0000-0000-000000000001/v2.0',
+    clientId: 'entra-client',
+  }
+  const auth0 = { id: 'oidc-auth0', issuer: 'https://company.us.auth0.com/', clientId: 'auth0-client' }
+  const configured = (provider: OidcProvider, name: string) => ({
+    ...provider,
+    name,
+    clientSecret: `${provider.id}-secret`,
+    internalIssuer: null,
+  })
+
+  it('offers two OpenID Connect providers at once and signs in through each', async () => {
+    state.providers = [configured(entra, 'Microsoft'), configured(auth0, 'Auth0')]
+    expect(await providerIds()).toEqual(['credentials', 'oidc-entra', 'oidc-auth0'])
+
+    const accounts: string[] = []
+    for (const provider of [entra, auth0]) {
+      const result = await oidcSignIn(provider, { sub: 'same-subject', email: `${provider.id}@example.test` })
+      expect(result.headers.get('location')).toBe(APP)
+      expect(jar(result)).toContain('authjs.session-token=')
+      const linked = state.linkAccount.mock.lastCall?.[0].data
+      expect(linked).toMatchObject({ provider: provider.id })
+      accounts.push(linked!.providerAccountId)
+    }
+    expect(new Set(accounts).size).toBe(2)
+  })
+
+  it('refuses to link an OpenID Connect account to an existing user by email', async () => {
+    const email = 'admin@example.test'
+    state.providers = [configured(entra, 'Microsoft')]
+    state.findUser.mockResolvedValue({ id: 'existing-admin', email, role: 'admin' })
+
+    const result = await oidcSignIn(entra, { sub: 'attacker-subject', email })
+    expect(result.headers.get('location')).toContain('error=OAuthAccountNotLinked')
+    expect(jar(result)).not.toContain('authjs.session-token=')
+    expect(state.linkAccount).not.toHaveBeenCalled()
+    expect(state.createUser).not.toHaveBeenCalled()
   })
 })

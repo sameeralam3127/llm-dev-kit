@@ -38,7 +38,7 @@ AUDIT_IGNORE=()
 cd "$(dirname "$0")/.."
 
 FIRST_PARTY=(
-  ldk-core ldk-plugin-auth ldk-plugin-chroma ldk-plugin-chunker-fixed ldk-plugin-litellm
+  ldk-core ldk-plugin-auth ldk-plugin-chroma ldk-plugin-chunker-fixed ldk-plugin-chunker-recursive ldk-plugin-litellm
   ldk-plugin-loader-pdf ldk-plugin-ollama ldk-plugin-tools core-api ingest-worker model-gateway
 )
 BUILD="setuptools>=77"

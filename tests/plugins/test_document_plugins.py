@@ -12,6 +12,8 @@ from ldk_core.errors import ErrorCode, ServiceError
 from ldk_core.ports import LoadedDocument, Page
 from ldk_core.testing.contracts import ChunkerContract, DocumentLoaderContract
 from ldk_plugin_chunker_fixed import FixedWindowChunker, split_text
+from ldk_plugin_chunker_recursive import RecursiveChunker
+from ldk_plugin_chunker_recursive import split_text as recursive_split_text
 from ldk_plugin_loader_pdf import PdfLoader
 from rag_service.pdf import chunk_text, load_pdf
 
@@ -56,6 +58,66 @@ class TestFixedWindowChunkerContract(ChunkerContract):
     @pytest.fixture
     def chunker(self) -> FixedWindowChunker:
         return FixedWindowChunker()
+
+
+class TestRecursiveChunkerContract(ChunkerContract):
+    @pytest.fixture
+    def chunker(self) -> RecursiveChunker:
+        return RecursiveChunker()
+
+
+def test_recursive_prefers_paragraph_breaks() -> None:
+    text = "Para one is here.\n\nPara two is here."
+    assert recursive_split_text(text, chunk_size=20, overlap=0) == [
+        "Para one is here.",
+        "Para two is here.",
+    ]
+
+
+def test_recursive_keeps_sentences_whole() -> None:
+    text = "One two three. Four five six. Seven eight nine."
+    assert recursive_split_text(text, chunk_size=32, overlap=0) == [
+        "One two three. Four five six.",
+        "Seven eight nine.",
+    ]
+
+
+def test_recursive_splits_a_long_sentence_on_spaces() -> None:
+    assert recursive_split_text("aaaa bbbb cccc dddd", chunk_size=10, overlap=0) == [
+        "aaaa bbbb",
+        "cccc dddd",
+    ]
+
+
+def test_recursive_cuts_only_a_word_longer_than_the_limit() -> None:
+    chunks = recursive_split_text("x" * 25, chunk_size=10, overlap=0)
+    assert [len(chunk) for chunk in chunks] == [10, 10, 5]
+
+
+def test_recursive_overlap_repeats_trailing_sentences() -> None:
+    text = "One two three. Four five six. Seven eight nine. Ten eleven twelve."
+    chunks = recursive_split_text(text, chunk_size=35, overlap=20)
+    assert chunks[0] == "One two three. Four five six."
+    assert chunks[1].startswith("Four five six.")
+    assert all(len(chunk) <= 35 for chunk in chunks)
+
+
+def test_recursive_chunks_are_attributed_to_the_page_they_start_on() -> None:
+    document = LoadedDocument(
+        pages=[Page(1, "Para one is here."), Page(2, ""), Page(3, "Para two is here.")]
+    )
+    chunks = RecursiveChunker(size=20, overlap=0).chunk(document)
+    assert [(c.text, c.page) for c in chunks] == [
+        ("Para one is here.", 1),
+        ("Para two is here.", 3),
+    ]
+
+
+def test_recursive_invalid_settings_are_rejected() -> None:
+    with pytest.raises(ValueError, match="overlap"):
+        RecursiveChunker(size=10, overlap=10)
+    with pytest.raises(ValueError, match="positive"):
+        recursive_split_text("abc", 0, 0)
 
 
 def test_loader_text_matches_the_old_function() -> None:

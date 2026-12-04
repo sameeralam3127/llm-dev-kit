@@ -1,0 +1,22 @@
+[project]
+name = "ldk-plugin-chunker-recursive"
+version = "0.1.0"
+description = "llm-dev-kit plugin: Recursive chunker that splits on paragraphs, sentences, then words."
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "ldk-core",
+]
+
+[project.entry-points."llm_dev_kit.plugins"]
+"chunker.recursive" = "ldk_plugin_chunker_recursive:plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ldk_plugin_chunker_recursive = ["py.typed", "manifests/*.json"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"

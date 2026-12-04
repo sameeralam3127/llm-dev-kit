@@ -1,0 +1,140 @@
+// @vitest-environment node
+import { describe, expect, it, vi } from 'vitest'
+
+vi.mock('@/server/http', () => {
+  class ApiError extends Error {
+    constructor(
+      readonly code: string,
+      message: string,
+    ) {
+      super(message)
+    }
+  }
+  return { ApiError }
+})
+
+import { listTeamDocuments, uploadTeamDocument } from './documents'
+
+const BASE = 'http://core-api.test:8030'
+const CALLER = { baseUrl: BASE, token: 'user-access-token', workspaceId: 'ws-team' }
+
+// core-api's DocumentOut, wrapped as {"data": ...} like every core-api response.
+const row = (over: Record<string, unknown> = {}) => ({
+  id: '0b9d7c1e-0000-4000-8000-000000000001',
+  workspace_id: 'ws-team',
+  title: 'handbook.pdf',
+  status: 'ready',
+  chunk_count: 12,
+  last_error: null,
+  created_at: '2026-12-04T10:00:00Z',
+  updated_at: '2026-12-04T10:00:05Z',
+  ...over,
+})
+
+function fakeCore(respond: () => Response) {
+  const calls: Array<{ url: string; init: RequestInit }> = []
+  const fetch = vi.fn(async (url: string, init: RequestInit = {}) => {
+    calls.push({ url, init })
+    return respond()
+  })
+  return { fetch: fetch as unknown as typeof globalThis.fetch, calls }
+}
+
+describe('listTeamDocuments', () => {
+  it("asks core-api as the user, in the team workspace, and maps each document", async () => {
+    const core = fakeCore(() =>
+      Response.json({ data: [row(), row({ status: 'failed', chunk_count: 0, last_error: 'Document processing failed' })] }),
+    )
+
+    const documents = await listTeamDocuments({ ...CALLER, fetch: core.fetch })
+
+    expect(core.calls).toHaveLength(1)
+    expect(core.calls[0]!.url).toBe(`${BASE}/api/v1/documents`)
+    const headers = new Headers(core.calls[0]!.init.headers)
+    expect(headers.get('authorization')).toBe('Bearer user-access-token')
+    expect(headers.get('x-workspace-id')).toBe('ws-team')
+    expect(documents).toEqual([
+      {
+        id: '0b9d7c1e-0000-4000-8000-000000000001',
+        title: 'handbook.pdf',
+        status: 'ready',
+        chunks: 12,
+        error: null,
+        createdAt: '2026-12-04T10:00:00Z',
+        updatedAt: '2026-12-04T10:00:05Z',
+      },
+      expect.objectContaining({ status: 'failed', chunks: 0, error: 'Document processing failed' }),
+    ])
+  })
+
+  it('treats a status it does not know as pending, so the page keeps asking', async () => {
+    const core = fakeCore(() => Response.json({ data: [row({ status: 'reticulating' })] }))
+    const [document] = await listTeamDocuments({ ...CALLER, fetch: core.fetch })
+    expect(document!.status).toBe('pending')
+  })
+
+  it('reports an answer in an unexpected shape as an upstream failure', async () => {
+    const core = fakeCore(() => Response.json({ documents: [] }))
+    await expect(listTeamDocuments({ ...CALLER, fetch: core.fetch })).rejects.toMatchObject({
+      code: 'upstream_error',
+    })
+  })
+
+  it('says core-api is unreachable when it is', async () => {
+    const fetch = vi.fn(async () => {
+      throw new TypeError('fetch failed')
+    }) as unknown as typeof globalThis.fetch
+    await expect(listTeamDocuments({ ...CALLER, fetch })).rejects.toMatchObject({
+      code: 'upstream_unavailable',
+    })
+  })
+})
+
+describe('uploadTeamDocument', () => {
+  const pdf = () => new File(['%PDF-1.4 SECRET-BODY'], 'handbook.pdf', { type: 'application/pdf' })
+
+  it('sends the file as multipart field "file" and reports it queued', async () => {
+    const core = fakeCore(() =>
+      Response.json({ data: row({ status: 'pending', chunk_count: 0 }), duplicate: false }, { status: 202 }),
+    )
+
+    const result = await uploadTeamDocument(pdf(), { ...CALLER, fetch: core.fetch })
+
+    expect(core.calls[0]!.url).toBe(`${BASE}/api/v1/documents`)
+    expect(core.calls[0]!.init.method).toBe('POST')
+    const headers = new Headers(core.calls[0]!.init.headers)
+    expect(headers.get('authorization')).toBe('Bearer user-access-token')
+    expect(headers.get('x-workspace-id')).toBe('ws-team')
+    // fetch must set the multipart boundary itself.
+    expect(headers.get('content-type')).toBeNull()
+    const sent = (core.calls[0]!.init.body as FormData).get('file') as File
+    expect(sent.name).toBe('handbook.pdf')
+    expect(result).toEqual({
+      duplicate: false,
+      document: expect.objectContaining({ title: 'handbook.pdf', status: 'pending', chunks: 0 }),
+    })
+  })
+
+  it('recognises the same file uploaded twice', async () => {
+    const core = fakeCore(() => Response.json({ data: row(), duplicate: true }, { status: 200 }))
+    const result = await uploadTeamDocument(pdf(), { ...CALLER, fetch: core.fetch })
+    expect(result.duplicate).toBe(true)
+    expect(result.document.status).toBe('ready')
+  })
+
+  it("keeps core-api's error code but never its text", async () => {
+    for (const [status, code, expected] of [
+      [400, 'invalid_request', 'invalid_request'],
+      [403, 'forbidden', 'forbidden'],
+      [500, 'internal', 'upstream_error'],
+      [502, 'not-a-code', 'upstream_error'],
+    ] as const) {
+      const core = fakeCore(() =>
+        Response.json({ error: { code, message: 'Synthetic core diagnostic' } }, { status }),
+      )
+      const failure = await uploadTeamDocument(pdf(), { ...CALLER, fetch: core.fetch }).catch((e) => e)
+      expect(failure).toMatchObject({ code: expected })
+      expect(String(failure.message)).not.toContain('Synthetic')
+    }
+  })
+})

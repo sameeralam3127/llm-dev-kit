@@ -2,11 +2,13 @@ import 'server-only'
 
 import { db } from '@/lib/db'
 import { getEnv } from '@/lib/env'
+import { backendOptions } from '@/lib/llm'
 import { asRole, type Role } from '@/lib/roles'
 import { isServiceErrorCode, serviceErrorMessage } from '@/lib/service-errors'
 import { type Actor, recordAudit } from '@/server/audit'
 import { RATE_LIMITS } from '@/server/rate-limit'
 import { plural } from '@/lib/utils'
+import { type CoreCaller, listTeamDocuments, uploadTeamDocument } from '@/server/core-api/documents'
 import { ApiError, notFound } from '@/server/http'
 import { getSsoProviders } from '@/server/identity/sso-providers'
 import { mintAccessToken } from '@/server/identity/tokens'
@@ -407,7 +409,47 @@ function storeStatus(body: Record<string, unknown> | null): StoreStatus {
   return body['status'] === 'connected' ? 'connected' : 'offline'
 }
 
+/**
+ * With CORE_API_URL set (the lite profile), documents live in core-api's
+ * shared team workspace, and the admin acts there as themselves: their own
+ * access token, their role (owner) kept in step by the web app. `null` means
+ * the default stack, where documents go to the rag-service.
+ */
+async function teamCaller(adminId: string): Promise<CoreCaller | null> {
+  const baseUrl = getEnv().CORE_API_URL
+  if (!baseUrl) return null
+  const { authorization, workspaceId } = await backendOptions(adminId)
+  if (!authorization || !workspaceId) {
+    throw new ApiError('upstream_error', serviceErrorMessage('upstream_error'))
+  }
+  return { baseUrl, token: authorization, workspaceId }
+}
+
+/** core-api has neither an answer cache nor a way to remove documents yet. */
+function notInCoreApi(what: string): ApiError {
+  return new ApiError('conflict', `${what} is not available when documents are kept in core-api`)
+}
+
 export async function getDocumentStats(adminId: string): Promise<DocumentStats> {
+  const caller = await teamCaller(adminId)
+  if (caller) {
+    const documents = await listTeamDocuments(caller).catch(() => null)
+    return {
+      backend: 'core',
+      index: documents
+        ? {
+            status: 'connected',
+            // What answers can draw on now: chunks of a failed document are not searched.
+            chunks: documents
+              .filter((d) => d.status === 'ready')
+              .reduce((sum, d) => sum + d.chunks, 0),
+          }
+        : { status: 'unreachable', chunks: null },
+      cache: null,
+      documents,
+    }
+  }
+
   const [docs, cache] = await Promise.all([
     ragJson(adminId, '/documents/stats').catch(() => null),
     ragJson(adminId, '/cache/stats').catch(() => null),
@@ -415,8 +457,10 @@ export async function getDocumentStats(adminId: string): Promise<DocumentStats> 
   const count = (body: Record<string, unknown> | null, key: string) =>
     typeof body?.[key] === 'number' ? (body[key] as number) : null
   return {
+    backend: 'rag',
     index: { status: storeStatus(docs), chunks: count(docs, 'document_count') },
     cache: { status: storeStatus(cache), answers: count(cache, 'keys') },
+    documents: null,
   }
 }
 
@@ -428,6 +472,7 @@ async function dropCachedAnswers(adminId: string): Promise<number> {
 
 /** Drop every cached answer; returns how many there were. */
 export async function clearAnswerCache(actor: Actor): Promise<number> {
+  if (getEnv().CORE_API_URL) throw notInCoreApi('Clearing cached answers')
   const cleared = await dropCachedAnswers(actor.id)
   await recordAudit(actor, { action: 'cache.cleared', detail: { cleared } })
   return cleared
@@ -438,6 +483,7 @@ export async function clearAnswerCache(actor: Actor): Promise<number> {
  * written from documents that no longer exist.
  */
 export async function clearDocumentIndex(actor: Actor): Promise<{ cacheCleared: number | null }> {
+  if (getEnv().CORE_API_URL) throw notInCoreApi('Removing documents')
   const body = await ragJson(actor.id, '/documents/clear', { method: 'POST' })
   if (body['cleared'] !== true) {
     throw new ApiError('upstream_unavailable', 'The vector store is unreachable; nothing was removed')
@@ -452,6 +498,9 @@ export async function clearDocumentIndex(actor: Actor): Promise<{ cacheCleared: 
  * recorded as a job from start to finish, and as an audit entry either way.
  */
 export async function uploadDocument(actor: Actor, file: File): Promise<UploadResult> {
+  const caller = await teamCaller(actor.id)
+  if (caller) return queueInCoreApi(actor, file, caller)
+
   const job = await db.ingestionJob.create({
     data: { uploadedBy: actor.email, filename: file.name, sizeBytes: file.size, status: 'running' },
     select: { id: true },
@@ -475,13 +524,49 @@ export async function uploadDocument(actor: Actor, file: File): Promise<UploadRe
       target: file.name,
       detail: { bytes: file.size, chunks },
     })
-    return { filename: file.name, chunks, cacheCleared }
+    return { filename: file.name, status: 'indexed', chunks, cacheCleared }
   } catch (error) {
     const errorCode = error instanceof ApiError ? error.code : 'internal'
     await db.ingestionJob.update({
       where: { id: job.id },
       data: { status: 'failed', error: errorCode, finishedAt: new Date() },
     })
+    await recordAudit(actor, {
+      action: 'document.upload_failed',
+      target: file.name,
+      detail: { bytes: file.size, errorCode },
+    })
+    throw error
+  }
+}
+
+/**
+ * Hand one PDF to core-api, which stores it and queues it in one transaction.
+ * Indexing happens later in its ingest-worker, and core-api tracks that, so
+ * no web-side job is kept: one would read "running" until it timed out.
+ * core-api keeps no answer cache, so there is nothing to clear.
+ */
+async function queueInCoreApi(actor: Actor, file: File, caller: CoreCaller): Promise<UploadResult> {
+  try {
+    const { document, duplicate } = await uploadTeamDocument(file, caller)
+    await recordAudit(actor, {
+      action: 'document.uploaded',
+      target: file.name,
+      detail: duplicate
+        ? { bytes: file.size, documentId: document.id, duplicate: true }
+        : { bytes: file.size, documentId: document.id, queued: true },
+    })
+    return {
+      filename: file.name,
+      status: duplicate ? 'duplicate' : 'queued',
+      chunks: duplicate ? document.chunks : null,
+      cacheCleared: null,
+    }
+  } catch (error) {
+    const errorCode =
+      error && typeof error === 'object' && 'code' in error && isServiceErrorCode(error.code)
+        ? error.code
+        : 'internal'
     await recordAudit(actor, {
       action: 'document.upload_failed',
       target: file.name,

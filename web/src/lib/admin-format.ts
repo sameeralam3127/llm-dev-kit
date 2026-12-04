@@ -1,6 +1,6 @@
 import { plural } from '@/lib/utils'
 import { serviceErrorMessage } from '@/lib/service-errors'
-import type { AuditEventDTO, IngestionStatus } from '@/types/admin'
+import type { AuditEventDTO, IngestionStatus, TeamDocumentStatus } from '@/types/admin'
 
 /** `1.5 MB`, `812 B`: sizes the way people read them. */
 export function formatBytes(bytes: number): string {
@@ -59,6 +59,9 @@ export function describeAudit(event: Pick<AuditEventDTO, 'action' | 'detail'>): 
     case 'api_key.revoked':
       return `${text(d['name'])} (${text(d['prefix'])}…), owned by ${text(d['owner'])}`
     case 'document.uploaded':
+      // core-api (the lite profile) indexes after the upload, so the chunk count is not known yet.
+      if (d['queued'] === true) return `Queued for indexing, ${formatBytes(num(d['bytes']))}`
+      if (d['duplicate'] === true) return `Already uploaded, ${formatBytes(num(d['bytes']))}`
       return `${plural(num(d['chunks']), 'chunk')}, ${formatBytes(num(d['bytes']))}`
     case 'document.upload_failed':
       return serviceErrorMessage(d['errorCode'])
@@ -75,6 +78,13 @@ export function describeAudit(event: Pick<AuditEventDTO, 'action' | 'detail'>): 
         .map(([key, value]) => `${key}: ${String(value)}`)
         .join(', ')
   }
+}
+
+export const TEAM_DOCUMENT_STATUS_LABELS: Record<TeamDocumentStatus, string> = {
+  pending: 'Queued',
+  indexing: 'Indexing',
+  ready: 'Indexed',
+  failed: 'Failed',
 }
 
 export const INGESTION_STATUS_LABELS: Record<IngestionStatus, string> = {

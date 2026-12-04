@@ -72,14 +72,46 @@ export interface AdminApiKey {
 
 export type StoreStatus = 'connected' | 'offline' | 'unreachable'
 
+/**
+ * Where documents live:
+ * - `rag`: the rag-service's shared index (the default stack);
+ * - `core`: core-api's shared team workspace, when CORE_API_URL is set (the lite profile).
+ */
+export type DocumentBackend = 'rag' | 'core'
+
+/** A document in core-api's team workspace. The ingest-worker moves it along by itself. */
+export type TeamDocumentStatus = 'pending' | 'indexing' | 'ready' | 'failed'
+
+export interface TeamDocumentDTO {
+  id: string
+  title: string
+  status: TeamDocumentStatus
+  chunks: number
+  /** Fixed public text from core-api, set only when the document failed. */
+  error: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export interface DocumentStats {
+  backend: DocumentBackend
   index: { status: StoreStatus; chunks: number | null }
-  cache: { status: StoreStatus; answers: number | null }
+  /** `null` with core-api, which keeps no answer cache. */
+  cache: { status: StoreStatus; answers: number | null } | null
+  /** Each document and where it stands; core-api only (the rag-service lists chunks, not documents). */
+  documents: TeamDocumentDTO[] | null
 }
 
 export interface UploadResult {
   filename: string
-  chunks: number
+  /**
+   * - `indexed`: the rag-service indexed it during the request;
+   * - `queued`: core-api stored it, and its ingest-worker indexes it next;
+   * - `duplicate`: core-api already has these exact bytes, so nothing was queued.
+   */
+  status: 'indexed' | 'queued' | 'duplicate'
+  /** Known only once indexed. */
+  chunks: number | null
   /** Cached answers dropped, so no answer predates the new document. */
   cacheCleared: number | null
 }

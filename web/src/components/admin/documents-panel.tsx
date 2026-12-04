@@ -6,6 +6,7 @@ import * as React from 'react'
 import { IngestionJobsPanel } from '@/components/admin/ingestion-jobs-panel'
 import { Panel } from '@/components/admin/page-header'
 import { StatusLabel } from '@/components/admin/status'
+import { TeamDocumentsPanel } from '@/components/admin/team-documents-panel'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -28,7 +29,13 @@ import {
 } from '@/hooks/use-admin'
 import { LIMITS } from '@/lib/constants'
 import { cn, plural } from '@/lib/utils'
-import type { CheckStatus, StoreStatus } from '@/types/admin'
+import type {
+  CheckStatus,
+  DocumentBackend,
+  StoreStatus,
+  TeamDocumentDTO,
+  UploadResult,
+} from '@/types/admin'
 
 const STORE_STATUS: Record<StoreStatus, CheckStatus> = {
   connected: 'ok',
@@ -45,7 +52,19 @@ interface QueuedFile {
   detail?: string
 }
 
-function UploadCard() {
+function uploadDetail(result: UploadResult): string {
+  switch (result.status) {
+    case 'queued':
+      // The table below follows indexing; this row only says what the upload did.
+      return 'Uploaded and queued'
+    case 'duplicate':
+      return 'Already uploaded'
+    case 'indexed':
+      return `Indexed · ${plural(result.chunks ?? 0, 'chunk')}`
+  }
+}
+
+function UploadCard({ backend }: { backend: DocumentBackend }) {
   const upload = useUploadDocument()
   const [queue, setQueue] = React.useState<QueuedFile[]>([])
   const [dragging, setDragging] = React.useState(false)
@@ -54,7 +73,8 @@ function UploadCard() {
   const update = (id: string, patch: Partial<QueuedFile>) =>
     setQueue((items) => items.map((item) => (item.id === id ? { ...item, ...patch } : item)))
 
-  // One at a time: the rag-service embeds every chunk on this machine.
+  // One at a time: the rag-service embeds every chunk on this machine while
+  // the request waits. core-api only stores and queues, so each is quick.
   const start = async (files: File[]) => {
     const items = files.map((file) => ({
       id: `${file.name}-${file.size}-${file.lastModified}-${Math.random()}`,
@@ -70,7 +90,7 @@ function UploadCard() {
       update(item.id, { state: 'indexing' })
       try {
         const result = await upload.mutateAsync(item.file)
-        update(item.id, { state: 'done', detail: plural(result.chunks, 'chunk') })
+        update(item.id, { state: 'done', detail: uploadDetail(result) })
       } catch (error) {
         update(item.id, { state: 'failed', detail: (error as Error).message })
       }
@@ -110,7 +130,9 @@ function UploadCard() {
           <FileUp className="size-6 text-muted-foreground" />
           <span className="text-sm font-medium">Drop PDFs here or choose files</span>
           <span className="text-xs text-muted-foreground">
-            Every user&apos;s answers can draw on them. Cached answers are cleared after each one.
+            {backend === 'core'
+              ? 'Every user’s answers can draw on them once they are indexed.'
+              : 'Every user’s answers can draw on them. Cached answers are cleared after each one.'}
           </span>
           <input
             id="admin-upload"
@@ -152,16 +174,16 @@ function UploadCard() {
                   {item.state === 'waiting'
                     ? 'Waiting'
                     : item.state === 'indexing'
-                      ? 'Indexing…'
-                      : item.state === 'done'
-                        ? `Indexed · ${item.detail}`
-                        : item.detail}
+                      ? backend === 'core'
+                        ? 'Uploading…'
+                        : 'Indexing…'
+                      : item.detail}
                 </span>
               </li>
             ))}
           </ul>
         )}
-        {busy && (
+        {busy && backend === 'rag' && (
           <p className="text-xs text-muted-foreground">
             Large files can take a few minutes: every chunk is embedded on this machine.
           </p>
@@ -245,21 +267,27 @@ export function DocumentsPanel() {
                 {data.index.chunks ?? '—'}
               </dd>
               <dd className="mt-0.5 text-xs text-muted-foreground">
-                One shared index; every user&apos;s answers draw on it.
+                {data.backend === 'core'
+                  ? 'From indexed documents in the shared team workspace.'
+                  : 'One shared index; every user’s answers draw on it.'}
               </dd>
             </div>
-            <div className="rounded-lg border bg-card p-4">
-              <div className="flex items-center justify-between gap-2">
-                <dt className="text-xs font-medium text-muted-foreground">Cached answers</dt>
-                <StatusLabel status={STORE_STATUS[data.cache.status]} />
+            {data.cache ? (
+              <div className="rounded-lg border bg-card p-4">
+                <div className="flex items-center justify-between gap-2">
+                  <dt className="text-xs font-medium text-muted-foreground">Cached answers</dt>
+                  <StatusLabel status={STORE_STATUS[data.cache.status]} />
+                </div>
+                <dd className="mt-1.5 text-2xl font-semibold tabular-nums">
+                  {data.cache.answers ?? '—'}
+                </dd>
+                <dd className="mt-0.5 text-xs text-muted-foreground">
+                  Kept for an hour per question and model.
+                </dd>
               </div>
-              <dd className="mt-1.5 text-2xl font-semibold tabular-nums">
-                {data.cache.answers ?? '—'}
-              </dd>
-              <dd className="mt-0.5 text-xs text-muted-foreground">
-                Kept for an hour per question and model.
-              </dd>
-            </div>
+            ) : (
+              <DocumentCountCard documents={data.documents} />
+            )}
           </>
         ) : stats.isError ? (
           <p role="alert" className="text-sm text-destructive">
@@ -273,50 +301,21 @@ export function DocumentsPanel() {
         )}
       </dl>
 
-      <UploadCard />
+      {data && <UploadCard backend={data.backend} />}
 
-      <IngestionJobsPanel />
+      {data?.backend === 'core' && <TeamDocumentsPanel documents={data.documents} />}
 
-      <Panel title="Danger zone" className="border-destructive/40">
-        <ul className="divide-y">
-          <li className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium">Clear cached answers</p>
-              <p className="text-xs text-muted-foreground">
-                Repeated questions are answered fresh. Documents are not touched.
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => clearCache.mutate()}
-              disabled={clearCache.isPending}
-            >
-              {clearCache.isPending && <Loader2 className="animate-spin" />}
-              Clear cache
-            </Button>
-          </li>
-          <li className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
-            <div>
-              <p className="text-sm font-medium">Remove every document</p>
-              <p className="text-xs text-muted-foreground">
-                Empties the shared index for every user. There is no way to remove a single
-                document yet.
-              </p>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              className="text-destructive hover:text-destructive"
-              onClick={() => setConfirmClear(true)}
-              disabled={clearIndex.isPending}
-            >
-              {clearIndex.isPending && <Loader2 className="animate-spin" />}
-              Clear index
-            </Button>
-          </li>
-        </ul>
-      </Panel>
+      {data?.backend === 'rag' && (
+        <>
+          <IngestionJobsPanel />
+          <DangerZone
+            clearingCache={clearCache.isPending}
+            clearingIndex={clearIndex.isPending}
+            onClearCache={() => clearCache.mutate()}
+            onClearIndex={() => setConfirmClear(true)}
+          />
+        </>
+      )}
 
       <ClearIndexDialog
         open={confirmClear}
@@ -324,5 +323,86 @@ export function DocumentsPanel() {
         onConfirm={() => clearIndex.mutate()}
       />
     </div>
+  )
+}
+
+/** core-api (the lite profile): how many documents answers can use, and what is still in flight. */
+function DocumentCountCard({ documents }: { documents: TeamDocumentDTO[] | null }) {
+  const count = (status: TeamDocumentDTO['status']) =>
+    documents?.filter((d) => d.status === status).length ?? 0
+  const inFlight = count('pending') + count('indexing')
+  const failed = count('failed')
+  const notes = [
+    inFlight ? `${inFlight} indexing` : null,
+    failed ? `${failed} failed` : null,
+  ].filter(Boolean)
+
+  return (
+    <div className="rounded-lg border bg-card p-4">
+      <div className="flex items-center justify-between gap-2">
+        <dt className="text-xs font-medium text-muted-foreground">Documents</dt>
+        <StatusLabel status={documents ? 'ok' : 'down'} />
+      </div>
+      <dd className="mt-1.5 text-2xl font-semibold tabular-nums">
+        {documents ? count('ready') : '—'}
+      </dd>
+      <dd className="mt-0.5 text-xs text-muted-foreground">
+        {documents
+          ? notes.length
+            ? `Indexed; ${notes.join(', ')}.`
+            : 'Indexed and searchable.'
+          : 'core-api is unreachable.'}
+      </dd>
+    </div>
+  )
+}
+
+function DangerZone({
+  clearingCache,
+  clearingIndex,
+  onClearCache,
+  onClearIndex,
+}: {
+  clearingCache: boolean
+  clearingIndex: boolean
+  onClearCache: () => void
+  onClearIndex: () => void
+}) {
+  return (
+    <Panel title="Danger zone" className="border-destructive/40">
+      <ul className="divide-y">
+        <li className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-medium">Clear cached answers</p>
+            <p className="text-xs text-muted-foreground">
+              Repeated questions are answered fresh. Documents are not touched.
+            </p>
+          </div>
+          <Button variant="outline" size="sm" onClick={onClearCache} disabled={clearingCache}>
+            {clearingCache && <Loader2 className="animate-spin" />}
+            Clear cache
+          </Button>
+        </li>
+        <li className="flex flex-col gap-3 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+          <div>
+            <p className="text-sm font-medium">Remove every document</p>
+            <p className="text-xs text-muted-foreground">
+              Empties the shared index for every user. There is no way to remove a single document
+              yet.
+            </p>
+          </div>
+          <Button
+            variant="outline"
+            size="sm"
+            className="text-destructive hover:text-destructive"
+            onClick={onClearIndex}
+            disabled={clearingIndex}
+          >
+            {clearingIndex && <Loader2 className="animate-spin" />}
+            Clear index
+          </Button>
+        </li>
+      </ul>
+    </Panel>
   )
 }

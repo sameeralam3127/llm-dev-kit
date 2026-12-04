@@ -155,12 +155,17 @@ jobs:
   # smoke-test it through the gateway with scripts/smoke.sh: health of every
   # service, sign-in redirects, 401s on every API, security headers, and a
   # real registration, then scripts/gateway-failure-check.sh for what the
-  # gateway says when web is down. No model is installed, so this proves the
-  # wiring, not the answers. Run the same checks locally with `make e2e` and
-  # `make gateway-check`.
+  # gateway says when web is down. No model is installed: tests/e2e/compose.e2e.yml
+  # puts a fake model server where Ollama would be, so the browser journey gets
+  # a real cited answer from the real services. Run the same checks locally
+  # with `make e2e`, `make gateway-check` and tests/e2e/run-journey.sh.
   stack:
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      # Every `docker compose` call in this job, the scripts' included, sees
+      # the same stack: the real one plus the test-only fake model server.
+      COMPOSE_FILE: docker-compose.yml:tests/e2e/compose.e2e.yml
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -173,6 +178,37 @@ jobs:
 
       - name: Smoke test
         run: SMOKE_REGISTER=1 scripts/smoke.sh
+
+      # Register the first admin with a setup code, sign in, open the admin
+      # console, upload a PDF and get an answer that cites it, in Chromium.
+      # Before the checks below, which take services down.
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+
+      - name: Install Playwright
+        working-directory: web
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Browser journey
+        run: tests/e2e/run-journey.sh
+        env:
+          E2E_BASE_URL: http://127.0.0.1:8080
+
+      - name: Upload the journey's trace and screenshots
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-journey
+          path: |
+            web/test-results/
+            web/playwright-report/
+          if-no-files-found: ignore
+          retention-days: 7
 
       # Stops the web container and checks what the gateway answers: a real
       # 502, 503 or 504 on the web app's API routes, the starting page on page

@@ -33,6 +33,7 @@ const service = vi.hoisted(() => ({
   getDocumentStats: vi.fn(async () => ({})),
   uploadDocument: vi.fn(async () => ({ filename: 'a.pdf', chunks: 1, cacheCleared: 0 })),
   clearDocumentIndex: vi.fn(async () => ({ cacheCleared: 0 })),
+  removeDocument: vi.fn(async () => ({ title: 'a.pdf' })),
   clearAnswerCache: vi.fn(async () => 0),
   listIngestionJobs: vi.fn(async () => []),
   getPluginInventory: vi.fn(async () => ({ plugins: [], unreachable: [] })),
@@ -79,7 +80,11 @@ function invoke(handler: (typeof handlers)[number]) {
     init.headers = { 'Content-Type': 'application/json' }
   }
   return handler.call(new Request('http://app.test/api/admin', init), {
-    params: Promise.resolve({ userId: 'user-1', keyId: 'key-1' }),
+    params: Promise.resolve({
+      userId: 'user-1',
+      keyId: 'key-1',
+      id: '0b9d7c1e-0000-4000-8000-000000000001',
+    }),
   })
 }
 
@@ -96,6 +101,7 @@ describe('admin API routes', () => {
   it('are discovered', () => {
     expect(handlers.map((h) => h.name).sort()).toEqual([
       'DELETE /api/admin/api-keys/[keyId]',
+      'DELETE /api/admin/documents/[id]',
       'GET /api/admin/api-keys',
       'GET /api/admin/audit',
       'GET /api/admin/documents',
@@ -183,6 +189,16 @@ describe('admin API routes', () => {
     )
     expect(res.status).toBe(400)
     expect(service.uploadDocument).not.toHaveBeenCalled()
+  })
+
+  it('refuses a document id that is not a UUID before calling core-api', async () => {
+    signIn('admin-1')
+    const remove = handlers.find((h) => h.name === 'DELETE /api/admin/documents/[id]')!
+    const res = await remove.call(new Request('http://app.test/api/admin', { method: 'DELETE' }), {
+      params: Promise.resolve({ id: '../workspaces' }),
+    })
+    expect(res.status).toBe(400)
+    expect(service.removeDocument).not.toHaveBeenCalled()
   })
 
   it('reads the role from the database, not the session', async () => {

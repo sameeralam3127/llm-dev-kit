@@ -314,6 +314,22 @@ class PostgresStore:
             )
             return [DocumentRecord(**row) for row in await cur.fetchall()]
 
+    async def delete_document(self, workspace_id: UUID, document_id: UUID) -> str | None:
+        """One DELETE; ON DELETE CASCADE removes chunks, blob and job with it.
+
+        The workspace in the WHERE clause is the tenant boundary, as in
+        ``documents_of``: an id from another workspace matches nothing.
+        """
+        async with self._pool.connection() as conn, conn.transaction():
+            cur = await conn.execute(
+                """DELETE FROM core.documents
+                   WHERE id = %s AND workspace_id = %s
+                   RETURNING coalesce(title, '')""",
+                (document_id, workspace_id),
+            )
+            row = await cur.fetchone()
+            return None if row is None else str(row[0])
+
     # ------------------------------------------------------------- job queue
 
     async def claim(self, worker_id: str) -> Job | None:

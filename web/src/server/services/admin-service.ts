@@ -2,11 +2,19 @@ import 'server-only'
 
 import { db } from '@/lib/db'
 import { getEnv } from '@/lib/env'
+import { backendOptions, getChatProvider } from '@/lib/llm'
 import { asRole, type Role } from '@/lib/roles'
 import { isServiceErrorCode, serviceErrorMessage } from '@/lib/service-errors'
 import { type Actor, recordAudit } from '@/server/audit'
 import { RATE_LIMITS } from '@/server/rate-limit'
 import { plural } from '@/lib/utils'
+import {
+  type CoreCaller,
+  listTeamDocuments,
+  removeTeamDocument,
+  uploadTeamDocument,
+} from '@/server/core-api/documents'
+import { listCorePlugins } from '@/server/core-api/plugins'
 import { ApiError, notFound } from '@/server/http'
 import { getSsoProviders } from '@/server/identity/sso-providers'
 import { mintAccessToken } from '@/server/identity/tokens'
@@ -24,6 +32,7 @@ import type {
   IngestionJobDTO,
   PluginInventory,
   StoreStatus,
+  TeamDocumentDTO,
   UploadResult,
 } from '@/types/admin'
 
@@ -115,28 +124,17 @@ async function probe(url: string, init: RequestInit = {}): Promise<Response | nu
 /** What the admin page shows: each service's state and a few totals. */
 export async function getHealth(adminId: string): Promise<AdminHealth> {
   const env = getEnv()
+  if (env.CORE_API_URL) return getCoreHealth(adminId, env.CORE_API_URL)
   const { token } = await mintAccessToken(adminId)
   const asAdmin = { headers: { Authorization: `Bearer ${token}` } }
-  const ssoProviders = (await getSsoProviders()).filter((provider) => provider.issuer !== null)
 
   const [rag, llm, docs, cache, ssoChecks, counts, newestKey] = await Promise.all([
     probe(`${env.RAG_SERVICE_URL}/health`),
     probe(`${env.LLM_SERVICE_URL}/health`),
     probe(`${env.RAG_SERVICE_URL}/documents/stats`, asAdmin),
     probe(`${env.RAG_SERVICE_URL}/cache/stats`, asAdmin),
-    Promise.all(
-      ssoProviders.map(async ({ id, name, issuer, internalIssuer }) => {
-        const url = (internalIssuer ?? issuer).replace(/\/$/, '')
-        const response = await probe(`${url}/.well-known/openid-configuration`)
-        const label = ssoProviders.length === 1 ? 'Single sign-on' : `${name} (${id})`
-        return reachable(label, response, `${name} answering`)
-      }),
-    ),
-    Promise.all([
-      db.user.count(),
-      db.chat.count(),
-      db.apiKey.count({ where: { revokedAt: null } }),
-    ]),
+    ssoHealthChecks(),
+    instanceCounts(),
     db.signingKey.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
   ])
 
@@ -182,6 +180,104 @@ export async function getHealth(adminId: string): Promise<AdminHealth> {
         typeof docsBody?.['document_count'] === 'number' ? docsBody['document_count'] : null,
     },
   }
+}
+
+/**
+ * The lite profile: core-api answers instead of the rag-service and the
+ * model service, so the page asks it. model-gateway and Ollama sit on
+ * core-api's internal network, out of the web app's reach, so the model
+ * check is core-api listing models through them, as the admin.
+ */
+async function getCoreHealth(adminId: string, coreApiUrl: string): Promise<AdminHealth> {
+  const [core, workspace, ssoChecks, counts, newestKey] = await Promise.all([
+    probe(`${coreApiUrl.replace(/\/$/, '')}/health`),
+    teamCaller(adminId).catch(() => null),
+    ssoHealthChecks(),
+    instanceCounts(),
+    db.signingKey.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+  ])
+  const [models, documents] = workspace
+    ? await Promise.all([
+        backendOptions(adminId)
+          .then((options) =>
+            getChatProvider().listModels({ ...options, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) }),
+          )
+          .catch(() => null),
+        listTeamDocuments({ ...workspace, timeoutMs: CHECK_TIMEOUT_MS }).catch(() => null),
+      ])
+    : [null, null]
+  const [users, chats, apiKeys] = counts
+
+  const checks: HealthCheck[] = [
+    { name: 'Web app', status: 'ok', detail: 'Serving this page; database reachable' },
+    reachable('core-api', core, 'Answering'),
+    models
+      ? { name: 'Models', status: 'ok', detail: `${plural(models.length, 'model')} through model-gateway` }
+      : {
+          name: 'Models',
+          status: 'down',
+          detail: workspace
+            ? 'core-api could not list models: model-gateway or Ollama unreachable'
+            : 'Not checked: core-api refused the web app',
+        },
+    documentIndexCheck(documents, workspace !== null),
+    { name: 'Answer cache', status: 'off', detail: 'core-api keeps no answer cache' },
+    ...(ssoChecks.length
+      ? ssoChecks
+      : [{ name: 'Single sign-on', status: 'off' as const, detail: 'Not configured' }]),
+    signingKeyCheck(newestKey?.createdAt ?? null),
+  ]
+
+  return {
+    checkedAt: new Date().toISOString(),
+    checks,
+    counts: { users, chats, apiKeys, indexedChunks: documents ? readyChunks(documents) : null },
+  }
+}
+
+/** What answers can draw on now: chunks of a failed or unfinished document are not searched. */
+function readyChunks(documents: TeamDocumentDTO[]): number {
+  return documents.filter((d) => d.status === 'ready').reduce((sum, d) => sum + d.chunks, 0)
+}
+
+function documentIndexCheck(documents: TeamDocumentDTO[] | null, acting: boolean): HealthCheck {
+  const name = 'Document index'
+  if (!acting) {
+    return { name, status: 'down', detail: 'core-api refused the web app; check WEB_SERVICE_TOKEN' }
+  }
+  if (!documents) return { name, status: 'down', detail: 'core-api could not list documents' }
+  const ready = documents.filter((d) => d.status === 'ready').length
+  const failed = documents.filter((d) => d.status === 'failed').length
+  const inFlight = documents.length - ready - failed
+  const notes = [inFlight ? `${inFlight} indexing` : null, failed ? `${failed} failed` : null].filter(
+    Boolean,
+  )
+  const detail = `${plural(readyChunks(documents), 'chunk')} from ${plural(ready, 'document')}`
+  return {
+    name,
+    status: failed ? 'degraded' : 'ok',
+    detail: notes.length ? `${detail}; ${notes.join(', ')}` : detail,
+  }
+}
+
+async function ssoHealthChecks(): Promise<HealthCheck[]> {
+  const ssoProviders = (await getSsoProviders()).filter((provider) => provider.issuer !== null)
+  return Promise.all(
+    ssoProviders.map(async ({ id, name, issuer, internalIssuer }) => {
+      const url = (internalIssuer ?? issuer).replace(/\/$/, '')
+      const response = await probe(`${url}/.well-known/openid-configuration`)
+      const label = ssoProviders.length === 1 ? 'Single sign-on' : `${name} (${id})`
+      return reachable(label, response, `${name} answering`)
+    }),
+  )
+}
+
+function instanceCounts(): Promise<[number, number, number]> {
+  return Promise.all([
+    db.user.count(),
+    db.chat.count(),
+    db.apiKey.count({ where: { revokedAt: null } }),
+  ])
 }
 
 async function json(res: Response | null): Promise<Record<string, unknown> | null> {
@@ -407,7 +503,45 @@ function storeStatus(body: Record<string, unknown> | null): StoreStatus {
   return body['status'] === 'connected' ? 'connected' : 'offline'
 }
 
+/**
+ * With CORE_API_URL set (the lite profile), documents live in core-api's
+ * shared team workspace, and the admin acts there as themselves: their own
+ * access token, their role (owner) kept in step by the web app. `null` means
+ * the default stack, where documents go to the rag-service.
+ */
+async function teamCaller(adminId: string): Promise<CoreCaller | null> {
+  const baseUrl = getEnv().CORE_API_URL
+  if (!baseUrl) return null
+  const { authorization, workspaceId } = await backendOptions(adminId)
+  if (!authorization || !workspaceId) {
+    throw new ApiError('upstream_error', serviceErrorMessage('upstream_error'))
+  }
+  return { baseUrl, token: authorization, workspaceId }
+}
+
+/** core-api has neither an answer cache nor a way to remove documents yet. */
+function notInCoreApi(what: string): ApiError {
+  return new ApiError('conflict', `${what} is not available when documents are kept in core-api`)
+}
+
 export async function getDocumentStats(adminId: string): Promise<DocumentStats> {
+  const caller = await teamCaller(adminId)
+  if (caller) {
+    const documents = await listTeamDocuments(caller).catch(() => null)
+    return {
+      backend: 'core',
+      index: documents
+        ? {
+            status: 'connected',
+            // What answers can draw on now: chunks of a failed document are not searched.
+            chunks: readyChunks(documents),
+          }
+        : { status: 'unreachable', chunks: null },
+      cache: null,
+      documents,
+    }
+  }
+
   const [docs, cache] = await Promise.all([
     ragJson(adminId, '/documents/stats').catch(() => null),
     ragJson(adminId, '/cache/stats').catch(() => null),
@@ -415,8 +549,10 @@ export async function getDocumentStats(adminId: string): Promise<DocumentStats> 
   const count = (body: Record<string, unknown> | null, key: string) =>
     typeof body?.[key] === 'number' ? (body[key] as number) : null
   return {
+    backend: 'rag',
     index: { status: storeStatus(docs), chunks: count(docs, 'document_count') },
     cache: { status: storeStatus(cache), answers: count(cache, 'keys') },
+    documents: null,
   }
 }
 
@@ -428,6 +564,7 @@ async function dropCachedAnswers(adminId: string): Promise<number> {
 
 /** Drop every cached answer; returns how many there were. */
 export async function clearAnswerCache(actor: Actor): Promise<number> {
+  if (getEnv().CORE_API_URL) throw notInCoreApi('Clearing cached answers')
   const cleared = await dropCachedAnswers(actor.id)
   await recordAudit(actor, { action: 'cache.cleared', detail: { cleared } })
   return cleared
@@ -438,6 +575,7 @@ export async function clearAnswerCache(actor: Actor): Promise<number> {
  * written from documents that no longer exist.
  */
 export async function clearDocumentIndex(actor: Actor): Promise<{ cacheCleared: number | null }> {
+  if (getEnv().CORE_API_URL) throw notInCoreApi('Removing documents')
   const body = await ragJson(actor.id, '/documents/clear', { method: 'POST' })
   if (body['cleared'] !== true) {
     throw new ApiError('upstream_unavailable', 'The vector store is unreachable; nothing was removed')
@@ -452,6 +590,9 @@ export async function clearDocumentIndex(actor: Actor): Promise<{ cacheCleared: 
  * recorded as a job from start to finish, and as an audit entry either way.
  */
 export async function uploadDocument(actor: Actor, file: File): Promise<UploadResult> {
+  const caller = await teamCaller(actor.id)
+  if (caller) return queueInCoreApi(actor, file, caller)
+
   const job = await db.ingestionJob.create({
     data: { uploadedBy: actor.email, filename: file.name, sizeBytes: file.size, status: 'running' },
     select: { id: true },
@@ -475,7 +616,7 @@ export async function uploadDocument(actor: Actor, file: File): Promise<UploadRe
       target: file.name,
       detail: { bytes: file.size, chunks },
     })
-    return { filename: file.name, chunks, cacheCleared }
+    return { filename: file.name, status: 'indexed', chunks, cacheCleared }
   } catch (error) {
     const errorCode = error instanceof ApiError ? error.code : 'internal'
     await db.ingestionJob.update({
@@ -489,6 +630,60 @@ export async function uploadDocument(actor: Actor, file: File): Promise<UploadRe
     })
     throw error
   }
+}
+
+/**
+ * Hand one PDF to core-api, which stores it and queues it in one transaction.
+ * Indexing happens later in its ingest-worker, and core-api tracks that, so
+ * no web-side job is kept: one would read "running" until it timed out.
+ * core-api keeps no answer cache, so there is nothing to clear.
+ */
+async function queueInCoreApi(actor: Actor, file: File, caller: CoreCaller): Promise<UploadResult> {
+  try {
+    const { document, duplicate } = await uploadTeamDocument(file, caller)
+    await recordAudit(actor, {
+      action: 'document.uploaded',
+      target: file.name,
+      detail: duplicate
+        ? { bytes: file.size, documentId: document.id, duplicate: true }
+        : { bytes: file.size, documentId: document.id, queued: true },
+    })
+    return {
+      filename: file.name,
+      status: duplicate ? 'duplicate' : 'queued',
+      chunks: duplicate ? document.chunks : null,
+      cacheCleared: null,
+    }
+  } catch (error) {
+    const errorCode =
+      error && typeof error === 'object' && 'code' in error && isServiceErrorCode(error.code)
+        ? error.code
+        : 'internal'
+    await recordAudit(actor, {
+      action: 'document.upload_failed',
+      target: file.name,
+      detail: { bytes: file.size, errorCode },
+    })
+    throw error
+  }
+}
+
+/**
+ * Remove one document from core-api's team workspace (the lite profile),
+ * with its chunks, so answers stop drawing on it at once. The default stack's
+ * rag-service has no per-document removal: there, only clearing the whole
+ * index exists.
+ */
+export async function removeDocument(actor: Actor, documentId: string): Promise<{ title: string | null }> {
+  const caller = await teamCaller(actor.id)
+  if (!caller) throw new ApiError('conflict', 'Removing one document needs core-api (the lite profile)')
+  const { title } = await removeTeamDocument(documentId, caller)
+  await recordAudit(actor, {
+    action: 'document.deleted',
+    target: title ?? `document:${documentId}`,
+    detail: { documentId },
+  })
+  return { title }
 }
 
 /** A "running" job older than this outlived any possible upload: the web app restarted mid-way. */
@@ -522,6 +717,15 @@ export async function listIngestionJobs(limit = 20): Promise<IngestionJobDTO[]> 
  */
 export async function getPluginInventory(actor: Actor): Promise<PluginInventory> {
   const env = getEnv()
+  // The lite profile runs core-api, not llm-service and rag-service.
+  if (env.CORE_API_URL) {
+    const caller = await teamCaller(actor.id).catch(() => null)
+    const rows = caller ? await listCorePlugins(caller).catch(() => null) : null
+    return {
+      plugins: (rows ?? []).map((row) => toPlugin('core-api', row)),
+      unreachable: rows ? [] : ['core-api'],
+    }
+  }
   const { token } = await mintAccessToken(actor.id)
   const services = [
     { name: 'llm-service', url: env.LLM_SERVICE_URL },
@@ -565,7 +769,12 @@ export function getConfig(): AdminConfig {
     registrationOpen: env.ALLOW_REGISTRATION,
     defaultModel: env.DEFAULT_MODEL,
     identity: { issuer: env.IDENTITY_ISSUER, audience: env.IDENTITY_AUDIENCE },
-    services: { rag: env.RAG_SERVICE_URL, llm: env.LLM_SERVICE_URL },
+    services: env.CORE_API_URL
+      ? [{ name: 'core-api', url: env.CORE_API_URL }]
+      : [
+          { name: 'RAG', url: env.RAG_SERVICE_URL },
+          { name: 'Models', url: env.LLM_SERVICE_URL },
+        ],
     rateLimits: [
       { name: 'Sign-up', ...rateLimitView(RATE_LIMITS.register) },
       { name: 'Password sign-in', ...rateLimitView(RATE_LIMITS.signIn) },

@@ -99,10 +99,15 @@ export function useRevokeAnyApiKey() {
   })
 }
 
+/** In the lite profile, polls while core-api's worker is still indexing a document. */
 export function useAdminDocuments() {
   return useQuery({
     queryKey: queryKeys.adminDocuments(),
     queryFn: ({ signal }) => api.admin.documents(signal),
+    refetchInterval: (query) =>
+      query.state.data?.documents?.some((d) => d.status === 'pending' || d.status === 'indexing')
+        ? 3_000
+        : false,
   })
 }
 
@@ -124,12 +129,39 @@ export function useUploadDocument() {
     mutationFn: (file: File) => api.admin.uploadDocument(file),
     onSuccess: (result) => {
       refresh()
-      toast.success(`Indexed ${result.filename}`, {
-        description: `${result.chunks} chunk${result.chunks === 1 ? '' : 's'} added; cached answers cleared.`,
-      })
+      if (result.status === 'queued') {
+        toast.success(`Uploaded ${result.filename}`, {
+          description: 'It is being indexed in the background; the list below shows when it is ready.',
+        })
+      } else if (result.status === 'duplicate') {
+        toast.info(`${result.filename} is already uploaded`, {
+          description: 'The same file is in the workspace, so nothing new was queued.',
+        })
+      } else {
+        const chunks = result.chunks ?? 0
+        toast.success(`Indexed ${result.filename}`, {
+          description: `${chunks} chunk${chunks === 1 ? '' : 's'} added; cached answers cleared.`,
+        })
+      }
     },
     onError: (error: Error, file) => {
-      toast.error(`Could not index ${file.name}`, { description: error.message })
+      toast.error(`Could not upload ${file.name}`, { description: error.message })
+    },
+  })
+}
+
+/** core-api (the lite profile): remove one document and every passage indexed from it. */
+export function useRemoveDocument() {
+  const refresh = useRefreshDocuments()
+
+  return useMutation({
+    mutationFn: ({ id }: { id: string; title: string }) => api.admin.removeDocument(id),
+    onSuccess: (_result, { title }) => {
+      refresh()
+      toast.success(`Removed ${title}`, { description: 'Answers no longer draw on it.' })
+    },
+    onError: (error: Error, { title }) => {
+      toast.error(`Could not remove ${title}`, { description: error.message })
     },
   })
 }

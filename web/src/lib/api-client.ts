@@ -206,6 +206,10 @@ export const api = {
       return request('/api/admin/documents', { method: 'POST', body })
     },
 
+    removeDocument(id: string): Promise<{ title: string | null }> {
+      return request(`/api/admin/documents/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    },
+
     clearDocuments(): Promise<{ cacheCleared: number | null }> {
       return request('/api/admin/documents/clear', { method: 'POST' })
     },

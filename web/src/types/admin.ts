@@ -72,14 +72,46 @@ export interface AdminApiKey {
 
 export type StoreStatus = 'connected' | 'offline' | 'unreachable'
 
+/**
+ * Where documents live:
+ * - `rag`: the rag-service's shared index (the default stack);
+ * - `core`: core-api's shared team workspace, when CORE_API_URL is set (the lite profile).
+ */
+export type DocumentBackend = 'rag' | 'core'
+
+/** A document in core-api's team workspace. The ingest-worker moves it along by itself. */
+export type TeamDocumentStatus = 'pending' | 'indexing' | 'ready' | 'failed'
+
+export interface TeamDocumentDTO {
+  id: string
+  title: string
+  status: TeamDocumentStatus
+  chunks: number
+  /** Fixed public text from core-api, set only when the document failed. */
+  error: string | null
+  createdAt: string
+  updatedAt: string
+}
+
 export interface DocumentStats {
+  backend: DocumentBackend
   index: { status: StoreStatus; chunks: number | null }
-  cache: { status: StoreStatus; answers: number | null }
+  /** `null` with core-api, which keeps no answer cache. */
+  cache: { status: StoreStatus; answers: number | null } | null
+  /** Each document and where it stands; core-api only (the rag-service lists chunks, not documents). */
+  documents: TeamDocumentDTO[] | null
 }
 
 export interface UploadResult {
   filename: string
-  chunks: number
+  /**
+   * - `indexed`: the rag-service indexed it during the request;
+   * - `queued`: core-api stored it, and its ingest-worker indexes it next;
+   * - `duplicate`: core-api already has these exact bytes, so nothing was queued.
+   */
+  status: 'indexed' | 'queued' | 'duplicate'
+  /** Known only once indexed. */
+  chunks: number | null
   /** Cached answers dropped, so no answer predates the new document. */
   cacheCleared: number | null
 }
@@ -90,7 +122,8 @@ export interface AdminConfig {
   registrationOpen: boolean
   defaultModel: string
   identity: { issuer: string; audience: string }
-  services: { rag: string; llm: string }
+  /** The services this web app calls: the rag-service and model service, or core-api (lite profile). */
+  services: { name: string; url: string }[]
   /** What the app enforces today, read-only (see server/rate-limit.ts). */
   rateLimits: { name: string; limit: number; windowSeconds: number; per: string }[]
   /** Link to an external dashboard such as Grafana, when GRAFANA_URL is set. */
@@ -126,7 +159,7 @@ export interface IngestionJobDTO {
 
 export interface AdminPlugin {
   /** Which service's registry listed it. */
-  service: 'llm-service' | 'rag-service'
+  service: 'llm-service' | 'rag-service' | 'core-api'
   kind: string
   name: string
   version: string

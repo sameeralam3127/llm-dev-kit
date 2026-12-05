@@ -11,7 +11,7 @@ from psycopg_pool import AsyncConnectionPool
 from core_api.adapters.gateway import GatewayEmbedder, GatewayModelClient
 from core_api.adapters.postgres import PostgresStore
 from core_api.adapters.privileges import refuse_owner_role
-from core_api.api import api_keys, documents, internal, openai, workspaces
+from core_api.api import api_keys, documents, internal, openai, plugins, workspaces
 from core_api.config import Settings
 from core_api.ports.models import ModelClient
 from core_api.services.api_keys import ApiKeyService
@@ -21,6 +21,7 @@ from core_api.services.documents import DocumentService
 from core_api.services.memberships import TeamMembershipService
 from core_api.services.workspaces import WorkspaceService
 from devkit_common.http import install_service
+from devkit_common.plugins import plugin_inventory
 from ldk_core.plugins import AUTH, PluginKind, PluginRegistry
 from ldk_core.ports import AuthProvider, Embedder
 
@@ -64,6 +65,13 @@ def create_app(
         verifier = sessions
         if verifier is None:
             verifier, registry = session_verifier(settings)
+        if registry is not None:
+            app.state.plugins = plugin_inventory(registry)
+        else:
+            # Tests inject their own verifier; list what is installed all the same.
+            installed = PluginRegistry()
+            installed.load_entry_points()
+            app.state.plugins = plugin_inventory(installed)
         store = PostgresStore(pool)
         pepper = settings.api_key_pepper.get_secret_value().encode()
         app.state.resolver = AccessResolver(
@@ -116,6 +124,7 @@ def create_app(
     app.include_router(workspaces.router)
     app.include_router(api_keys.router)
     app.include_router(documents.router)
+    app.include_router(plugins.router)
     app.include_router(openai.router)
     app.include_router(internal.router)
     return app

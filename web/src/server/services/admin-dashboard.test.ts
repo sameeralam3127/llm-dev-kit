@@ -180,6 +180,7 @@ describe('documents', () => {
 
     expect(await uploadDocument(ADMIN, file)).toEqual({
       filename: 'handbook.pdf',
+      status: 'indexed',
       chunks: 7,
       cacheCleared: 3,
     })

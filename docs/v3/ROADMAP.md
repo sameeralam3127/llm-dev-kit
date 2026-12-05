@@ -133,7 +133,8 @@ The smallest stack that is secure, tenant-isolated and sovereign end to end.
 2. **core-api.**
    - API keys stored as a prefix plus a hash, never in plaintext.
    - `POST/GET/DELETE /api/v1/workspaces/{id}/api-keys`, `POST /api/v1/documents`
-     (upload) and `GET /api/v1/documents`.
+     (upload), `GET /api/v1/documents` and `DELETE /api/v1/documents/{id}`
+     (owners only; chunks, upload and job cascade with the document).
    - `/v1/models` and `/v1/chat/completions`, streaming over SSE.
    - **Hybrid retrieval:** the pgvector cosine top-k and the Postgres full-text
      top-k, fused with Reciprocal Rank Fusion. Every answer returns its sources.
@@ -185,7 +186,7 @@ SQLite path keeps working throughout.
 | f1 | core-api accepts only real user sessions: v2 personal keys and tokens exchanged from them get 401 (#51) |
 | f2 | Acting on a user's behalf: the chat provider calls core-api `/v1` with the user's session token and workspace when `CORE_API_URL` is set, and rag-service otherwise |
 | f3 | Prisma on Postgres: a Postgres variant of the schema in its own `app` schema, chosen at build time, so the `lite` web image uses Postgres and the default image stays on SQLite |
-| f4 | One shared team workspace, as in v1 (decided November 2026): core-api keeps every web user's role there in step through an internal call only the web app's service token can make (f4a). Then the admin documents page uploads to and lists from `/api/v1/documents` in it (f4b). Personal workspaces wait for Milestone 4 |
+| f4 | One shared team workspace, as in v1 (decided November 2026): core-api keeps every web user's role there in step through an internal call only the web app's service token can make (f4a). Then the admin documents page uploads to, lists from and removes from `/api/v1/documents` in it, and the health page checks core-api, its models and its plugins instead of the rag-service (f4b). Personal workspaces wait for Milestone 4 |
 | f5 | Migration: a script that copies users, accounts, chats, messages and API keys from SQLite to Postgres, idempotent and read-only on the SQLite side. v1 keeps only chunks, not the original PDFs, so documents are re-uploaded (or exported as text and re-ingested) |
 
 ### Definition of done

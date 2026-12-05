@@ -6,6 +6,13 @@ release, `feat:` a minor one, and a breaking change a major one. Entries are
 written by [release-please](https://github.com/googleapis/release-please) from
 the [Conventional Commits](https://www.conventionalcommits.org) on `main`.
 
+## [1.3.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.2.0...v1.3.0) (2026-12-05)
+
+
+### Features
+
+* **ingestion:** add a recursive, sentence-aware chunker plugin ([#202](https://github.com/sameeralam3127/llm-dev-kit/issues/202)) ([9f7d770](https://github.com/sameeralam3127/llm-dev-kit/commit/9f7d7705252652ec97f20930d0d89ef5f0a0ab6e))
+
 ## [1.2.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.1.1...v1.2.0) (2026-12-05)
 
 

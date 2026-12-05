@@ -3834,6 +3834,7 @@ zipp==4.1.2 \
 # ldk-plugin-auth
 # ldk-plugin-chroma
 # ldk-plugin-chunker-fixed
+# ldk-plugin-chunker-recursive
 # ldk-plugin-litellm
 # ldk-plugin-loader-pdf
 # ldk-plugin-ollama

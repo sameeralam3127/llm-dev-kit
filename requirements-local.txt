@@ -12,6 +12,7 @@
 -e ./services/plugins/chroma
 -e ./services/plugins/loader_pdf
 -e ./services/plugins/chunker_fixed
+-e ./services/plugins/chunker_recursive
 -e ./services/plugins/tools
 -e ./services/plugins/auth
 -e ./services/core_api

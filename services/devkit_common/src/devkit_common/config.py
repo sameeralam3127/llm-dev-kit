@@ -60,7 +60,17 @@ class Settings(CoreSettings):
     embedding_dimension: int | None = Field(default=None, gt=0, alias="EMBEDDING_DIMENSION")
     request_timeout_seconds: int = Field(default=120, gt=0, alias="REQUEST_TIMEOUT_SECONDS")
 
-    # Cloud providers (optional — the stack is fully functional offline without them)
+    #: On by default: no model call leaves the machine. llm-service then loads
+    #: no cloud provider and refuses cloud and Ollama cloud models. An admin
+    #: turns it off to allow them.
+    sovereign_mode: bool = Field(default=True, alias="SOVEREIGN_MODE")
+    #: Whether a caller may send its own cloud API key with a request. Off by
+    #: default, so only keys an admin configured here can reach a cloud
+    #: provider. Has no effect in sovereign mode, where no cloud call is made.
+    allow_request_api_keys: bool = Field(default=False, alias="ALLOW_REQUEST_API_KEYS")
+
+    # Cloud providers (optional — the stack is fully functional offline without them).
+    # Read only when SOVEREIGN_MODE=false.
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY", repr=False)
     openai_base_url: str = Field(default="https://api.openai.com/v1", alias="OPENAI_BASE_URL")
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY", repr=False)

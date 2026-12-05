@@ -28,6 +28,7 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV DO_NOT_TRACK=1
 
 # sqlite (default) or postgresql, for the v3 lite profile. `npm run build`
 # regenerates the Prisma client from the switched schema, and the runtime stage
@@ -53,6 +54,7 @@ RUN useradd --system --uid 1001 --create-home nextjs
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV DO_NOT_TRACK=1
 ENV PORT=3000
 # Standalone's server.js binds to $HOSTNAME, and Docker sets that to the
 # container ID by default, so the server would listen there instead of on a

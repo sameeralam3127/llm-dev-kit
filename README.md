@@ -366,7 +366,7 @@ the health checks needs `Authorization: Bearer <api key>`.
 | `GET /api/rag/health`, `GET /api/llm/health` | none | Service liveness; llm-service also reports whether Ollama is ready |
 | `GET /v1/models` | viewer | Models, in OpenAI format |
 | `POST /v1/chat/completions` | viewer | Grounded chat, streaming or not, in OpenAI format |
-| `POST /api/rag/chat` | viewer | Grounded chat with its sources; `"api_key"` in the body uses your own cloud key for that call |
+| `POST /api/rag/chat` | viewer | Grounded chat with its sources; `"api_key"` in the body uses your own cloud key for that call, when an admin allows it (`ALLOW_REQUEST_API_KEYS`) |
 | `POST /api/rag/chat/stream` | viewer | The same, streamed as NDJSON (`meta`, `delta`, `done`) |
 | `GET /api/llm/models` | viewer | Local and configured cloud models |
 | `POST /api/llm/generate`, `POST /api/llm/generate/stream` | viewer | Generate from a prompt; the only tunables are `temperature` (0 to 2) and `max_tokens` (1 to 4096) |
@@ -478,7 +478,9 @@ The ones you are most likely to change:
 | `AUTH_SECRET_PREVIOUS` | unset | Only while rotating `AUTH_SECRET`: the old value, so saved sign-in provider secrets are re-encrypted, not lost |
 | `AUTH_SSO_CREATE_USERS` | `false` | With registration closed, still create an account on a first single sign-on sign-in. Applies to every OpenID Connect provider, so only use it with identity providers you control |
 | `DEFAULT_CHAT_MODEL` | `llama3.1` | Any model you have pulled in Ollama |
-| `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | unset | Enable those providers' models for everyone |
+| `SOVEREIGN_MODE` | `true` | No model call leaves the machine: cloud providers and Ollama's cloud models are refused. Set `false` to allow them |
+| `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | unset | With `SOVEREIGN_MODE=false`, enable those providers' models for everyone |
+| `ALLOW_REQUEST_API_KEYS` | `false` | With `SOVEREIGN_MODE=false`, let API callers send their own cloud key as `api_key` |
 | `AUTH_GOOGLE_ID`, `AUTH_GOOGLE_SECRET` | unset | Google sign-in from `.env`. GitHub and other providers are set up under **Admin → Sign-in providers** |
 | `AUTH_KEYCLOAK_*` | unset | Legacy single sign-on from `.env`; Admin → Sign-in providers is the usual way. See the SSO section of `.env.example` |
 | `AUTH_OIDC_ISSUER`, `AUTH_OIDC_ISSUERS` | unset | Also accept identity providers' own access tokens on the APIs: one issuer, or a JSON list of several, each with its own audience and roles claim. See `.env.example` |

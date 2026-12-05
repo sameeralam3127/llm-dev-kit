@@ -132,8 +132,13 @@ flowchart LR
 - v3 makes authentication and workspace authorization mandatory for `/api/*`
   and `/v1/*`. A personal workspace API key is stored as a prefix plus a
   server-peppered HMAC, never plaintext.
-- `SOVEREIGN_MODE=true` is the v3 default. It prevents cloud providers and
-  Ollama cloud-model identifiers before any prompt can leave the network.
+- `SOVEREIGN_MODE=true` is the v3 default, in model-gateway and in today's
+  llm-service. It refuses cloud providers and Ollama cloud models before any
+  prompt can leave the network, and neither service imports a cloud client
+  library. Both use the same rule, `ldk_core.egress`. Callers' own cloud keys
+  are refused unless `ALLOW_REQUEST_API_KEYS=true`.
+- Telemetry is off in every image: `DO_NOT_TRACK`, Next.js, chromadb's
+  client, huggingface_hub, the OpenTelemetry SDK and LiteLLM.
 - The v3 Compose profile will run internal containers on an `internal: true`
   network and use Docker secrets, read-only filesystems, healthchecks, image
   scanning, and an SBOM before it is considered deployable.

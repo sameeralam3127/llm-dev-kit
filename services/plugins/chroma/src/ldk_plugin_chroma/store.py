@@ -124,8 +124,16 @@ class ChromaVectorStore:
             with self._client_lock:
                 if self._client is None:
                     import chromadb  # heavy; imported only once the store is used
+                    from chromadb.config import Settings
 
-                    self._client = chromadb.HttpClient(host=self.host, port=self.port)
+                    # The client reports anonymous usage to chromadb's
+                    # telemetry service unless told not to; the server's own
+                    # ANONYMIZED_TELEMETRY setting does not cover it.
+                    self._client = chromadb.HttpClient(
+                        host=self.host,
+                        port=self.port,
+                        settings=Settings(anonymized_telemetry=False),
+                    )
         return self._client
 
     def _collection(self, collection_id: str) -> Any:

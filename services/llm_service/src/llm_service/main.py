@@ -1,7 +1,16 @@
+"""llm-service: chat and embeddings, on the local Ollama and optional cloud providers.
+
+Sovereign mode (SOVEREIGN_MODE, on by default) is enforced twice, as in
+model-gateway. The cloud plugins are never imported, because importing LiteLLM
+is enough to make it fetch a file from GitHub. And every request is checked
+against the shared egress rule, whatever happens to be loaded.
+"""
+
 import contextlib
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Collection
 from contextlib import asynccontextmanager
+from importlib.metadata import EntryPoint, entry_points
 from typing import Any
 
 from fastapi import Depends, FastAPI, Request
@@ -13,12 +22,62 @@ from devkit_common.config import Settings, get_settings
 from devkit_common.http import install_service
 from devkit_common.plugins import plugin_inventory
 from ldk_core.auth import ADMIN, CHAT
+from ldk_core.egress import CLOUD_PROVIDERS as ALWAYS_CLOUD
+from ldk_core.egress import is_ollama_cloud
 from ldk_core.errors import ErrorCode, ServiceError
+from ldk_core.observability import get_logger
 from ldk_core.plugins import EMBEDDER, LLM, PluginKind, PluginNotFoundError, PluginRegistry
+from ldk_core.plugins.discovery import ENTRY_POINT_GROUP
 from ldk_core.ports import ChatMessage, CompletionRequest, Embedder, LLMProvider
 from llm_service.providers.router import CLOUD_PROVIDERS, LOCAL_PROVIDER, split_model
 
 settings = get_settings()
+_log = get_logger(__name__)
+
+LOCAL_MODEL_PLUGINS = frozenset({f"llm.{LOCAL_PROVIDER}", f"embedder.{LOCAL_PROVIDER}"})
+
+
+def is_egress(model: str, cloud: Collection[str] = ()) -> bool:
+    """Whether a call to ``model`` would send data off the machine.
+
+    ``cloud`` is the loaded cloud providers, on top of the prefixes that
+    always mean one (:data:`ldk_core.egress.CLOUD_PROVIDERS`).
+    """
+    provider, _ = split_model(model, ALWAYS_CLOUD | set(cloud))
+    return provider != LOCAL_PROVIDER or is_ollama_cloud(model)
+
+
+def plugin_entry_points(settings: Settings) -> list[EntryPoint]:
+    """The installed plugins this deployment may load.
+
+    In sovereign mode that leaves out every model plugin except the local
+    Ollama ones, so no cloud client library is imported at all. Other kinds
+    (auth, for one) load as before.
+    """
+    eps = list(entry_points(group=ENTRY_POINT_GROUP))
+    if not settings.sovereign_mode:
+        return eps
+
+    def allowed(ep: EntryPoint) -> bool:
+        kind = ep.name.partition(".")[0]
+        return kind not in {"llm", "embedder"} or ep.name in LOCAL_MODEL_PLUGINS
+
+    return [ep for ep in eps if allowed(ep)]
+
+
+def check_default_models(settings: Settings) -> None:
+    """Refuse to start in sovereign mode with a default model that leaves the machine."""
+    if not settings.sovereign_mode:
+        return
+    for name, model in (
+        ("DEFAULT_CHAT_MODEL", settings.default_chat_model),
+        ("DEFAULT_EMBEDDING_MODEL", settings.default_embedding_model),
+    ):
+        if is_egress(model):
+            raise ValueError(
+                f"{name} '{model}' does not run on this machine; sovereign mode "
+                "cannot use it. Choose a local model, or set SOVEREIGN_MODE=false."
+            )
 
 
 def build_registry(settings: Settings) -> tuple[PluginRegistry, dict[str, bool]]:
@@ -26,10 +85,12 @@ def build_registry(settings: Settings) -> tuple[PluginRegistry, dict[str, bool]]
 
     Returns the registry and, per cloud provider, whether a server-side key
     is configured (shown by /health and /providers). A first-party plugin
-    that is missing fails startup here, not on the first request.
+    that is missing fails startup here, not on the first request. In
+    sovereign mode no cloud provider is loaded, so both are local only.
     """
+    check_default_models(settings)
     registry = PluginRegistry()
-    registry.load_entry_points()
+    registry.load_entry_points(eps=plugin_entry_points(settings))
     timeout = settings.request_timeout_seconds
 
     registry.configure(
@@ -43,6 +104,8 @@ def build_registry(settings: Settings) -> tuple[PluginRegistry, dict[str, bool]]
     if settings.embedding_dimension is not None:
         embedder_config["dimension"] = settings.embedding_dimension
     registry.configure(PluginKind.EMBEDDER, LOCAL_PROVIDER, embedder_config)
+    if settings.sovereign_mode:
+        return registry, {}
 
     cloud = {
         "openai": (settings.openai_api_key, settings.openai_base_url),
@@ -64,6 +127,10 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     app.state.authenticator = build_authenticator(registry, settings)
     # Fail at startup if the embedder cannot be built (unknown dimension).
     registry.get(EMBEDDER, LOCAL_PROVIDER)
+    if settings.sovereign_mode:
+        _log.info("sovereign mode on: cloud and Ollama cloud models are refused")
+    else:
+        _log.warning("sovereign mode off: cloud models are allowed")
     yield
     await registry.aclose()
 
@@ -115,8 +182,35 @@ def _cloud_providers(request: Request) -> list[str]:
     return known + [name for name in names if name not in CLOUD_PROVIDERS]
 
 
-def _route(request: Request, model: str) -> tuple[str, str, LLMProvider]:
-    provider_name, model_name = split_model(model, _cloud_providers(request))
+def _usable_cloud_providers(request: Request) -> list[str]:
+    """Cloud providers a request can use: those with a server-side key, or
+    every loaded one when callers may bring their own key. None in sovereign
+    mode."""
+    if settings.sovereign_mode:
+        return []
+    configured: dict[str, bool] = request.app.state.cloud_configured
+    return [
+        name
+        for name in _cloud_providers(request)
+        if settings.allow_request_api_keys or configured.get(name, False)
+    ]
+
+
+def _route(request: Request, req: GenerateRequest, model: str) -> tuple[str, str, LLMProvider]:
+    cloud = _cloud_providers(request)
+    if settings.sovereign_mode and is_egress(model, cloud):
+        raise ServiceError(
+            ErrorCode.FORBIDDEN,
+            f"Sovereign mode is on, and '{model}' does not run on this machine. "
+            "An admin can allow cloud models with SOVEREIGN_MODE=false.",
+        )
+    provider_name, model_name = split_model(model, cloud)
+    if req.api_key and provider_name != LOCAL_PROVIDER and not settings.allow_request_api_keys:
+        raise ServiceError(
+            ErrorCode.FORBIDDEN,
+            "Per-request API keys are off. An admin can configure a server-side "
+            "key, or allow callers' keys with ALLOW_REQUEST_API_KEYS=true.",
+        )
     try:
         provider = _registry(request).get(LLM, provider_name)
     except PluginNotFoundError as exc:
@@ -139,15 +233,22 @@ def _completion(req: GenerateRequest, provider_name: str, model_name: str) -> Co
 
 @app.get("/health")
 async def health(request: Request) -> dict[str, Any]:
-    offline_ready = True
+    reachable = True
     try:
         await _registry(request).get(LLM, LOCAL_PROVIDER).list_models()
     except ServiceError:
-        offline_ready = False
+        reachable = False
+    # Ready to work offline: Ollama answers, and neither default model would
+    # leave the machine (an Ollama cloud model would, through Ollama).
+    offline_ready = reachable and not any(
+        is_egress(model, _cloud_providers(request))
+        for model in (settings.default_chat_model, settings.default_embedding_model)
+    )
     configured: dict[str, bool] = request.app.state.cloud_configured
     return {
-        "status": "ok" if offline_ready else "degraded",
+        "status": "ok" if reachable else "degraded",
         "offline_ready": offline_ready,
+        "sovereign_mode": settings.sovereign_mode,
         "cloud_providers": {
             name: configured.get(name, False) for name in _cloud_providers(request)
         },
@@ -180,13 +281,18 @@ async def providers(request: Request) -> list[dict[str, Any]]:
 
 @app.get("/models", dependencies=[Depends(require(CHAT))])
 async def models(request: Request) -> dict[str, list[str]]:
-    """Local models come from Ollama live; cloud models are curated LiteLLM
-    lists (always shown — users can bring their own key per request)."""
+    """Models a request can use. Local models come from Ollama live, minus
+    its cloud models in sovereign mode. Cloud models are curated LiteLLM lists,
+    for each provider with a server-side key, or every loaded one when callers
+    may bring their own (ALLOW_REQUEST_API_KEYS)."""
     registry = _registry(request)
     available: list[str] = []
     with contextlib.suppress(ServiceError):
-        available.extend(await registry.get(LLM, LOCAL_PROVIDER).list_models())
-    for name in _cloud_providers(request):
+        local = await registry.get(LLM, LOCAL_PROVIDER).list_models()
+        if settings.sovereign_mode:
+            local = [m for m in local if not is_ollama_cloud(m)]
+        available.extend(local)
+    for name in _usable_cloud_providers(request):
         available.extend(f"{name}/{m}" for m in await registry.get(LLM, name).list_models())
     return {"models": available}
 
@@ -194,7 +300,7 @@ async def models(request: Request) -> dict[str, list[str]]:
 @app.post("/generate", dependencies=[Depends(require(CHAT))])
 async def generate(req: GenerateRequest, request: Request) -> dict[str, Any]:
     model = req.model or settings.default_chat_model
-    provider_name, model_name, provider = _route(request, model)
+    provider_name, model_name, provider = _route(request, req, model)
     text = await provider.complete(_completion(req, provider_name, model_name))
     return {"response": text, "model": model, "provider": provider_name}
 
@@ -202,7 +308,7 @@ async def generate(req: GenerateRequest, request: Request) -> dict[str, Any]:
 @app.post("/generate/stream", dependencies=[Depends(require(CHAT))])
 async def generate_stream(req: GenerateRequest, request: Request) -> StreamingResponse:
     model = req.model or settings.default_chat_model
-    provider_name, model_name, provider = _route(request, model)
+    provider_name, model_name, provider = _route(request, req, model)
 
     async def event_gen() -> AsyncIterator[str]:
         try:

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "name": "docx",
+  "version": "0.1.0",
+  "kind": "loader",
+  "description": "Extracts Word document paragraphs in order as a single page, with a character limit.",
+  "permissions": [],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "max_chars": {"type": "integer", "minimum": 1}
+    }
+  }
+}

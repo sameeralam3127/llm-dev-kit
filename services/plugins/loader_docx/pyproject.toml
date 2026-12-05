@@ -1,0 +1,23 @@
+[project]
+name = "ldk-plugin-loader-docx"
+version = "0.1.0"
+description = "llm-dev-kit plugin: DOCX document loader (python-docx)."
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "ldk-core",
+    "python-docx>=1.1.2",
+]
+
+[project.entry-points."llm_dev_kit.plugins"]
+"loader.docx" = "ldk_plugin_loader_docx:plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ldk_plugin_loader_docx = ["py.typed", "manifests/*.json"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"

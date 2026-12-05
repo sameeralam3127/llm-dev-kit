@@ -68,7 +68,8 @@ def test_the_same_file_can_be_uploaded_again_after_removal(client, issuer, db_ur
     ws = new_workspace(client, issuer)
     pdf = make_pdf([LONG_TEXT])
     first = upload(client, issuer, ws, pdf).json()["data"]
-    assert remove(client, issuer, ws, first["id"]).status_code == 200
+    removed = remove(client, issuer, ws, first["id"])
+    assert removed.status_code == 200
 
     again = upload(client, issuer, ws, pdf)
 
@@ -84,7 +85,8 @@ def test_only_owners_can_remove(client, issuer, db_url) -> None:
     add_member(db_url, ws, "ed-editor", "editor")
 
     for sub in ("rita-reader", "ed-editor", "mallory"):
-        assert remove(client, issuer, ws, doc["id"], sub=sub).status_code == 403, sub
+        res = remove(client, issuer, ws, doc["id"], sub=sub)
+        assert res.status_code == 403, sub
 
     assert counts(db_url, doc["id"])["documents"] == 1
 
@@ -104,8 +106,10 @@ def test_another_workspaces_document_cannot_be_removed_by_id(client, issuer, db_
 
 def test_an_unknown_document_is_not_found(client, issuer) -> None:
     ws = new_workspace(client, issuer)
-    assert remove(client, issuer, ws, uuid4()).status_code == 404
-    assert remove(client, issuer, ws, "not-a-uuid").status_code in (400, 422)
+    unknown = remove(client, issuer, ws, uuid4())
+    assert unknown.status_code == 404
+    malformed = remove(client, issuer, ws, "not-a-uuid")
+    assert malformed.status_code in (400, 422)
 
 
 def test_a_worker_still_indexing_a_removed_document_writes_nothing(client, issuer, db_url) -> None:
@@ -120,7 +124,8 @@ def test_a_worker_still_indexing_a_removed_document_writes_nothing(client, issue
     assert job is not None
 
     # Removed while the worker is busy parsing and embedding it.
-    assert remove(client, issuer, ws, doc["id"]).status_code == 200
+    removed = remove(client, issuer, ws, doc["id"])
+    assert removed.status_code == 200
 
     async def finish():
         async with store_for(role_url(db_url, INGEST_WORKER)) as store:

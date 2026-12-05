@@ -5,6 +5,7 @@ import random
 import string
 
 import pytest
+from docx import Document
 from pdfs import make_pdf
 from pypdf import PdfReader
 
@@ -15,6 +16,7 @@ from ldk_plugin_chunker_fixed import FixedWindowChunker, split_text
 from ldk_plugin_chunker_recursive import RecursiveChunker
 from ldk_plugin_chunker_recursive import split_text as recursive_split_text
 from ldk_plugin_loader_pdf import PdfLoader
+from ldk_plugin_loader_docx import DocxLoader
 from rag_service.pdf import chunk_text, load_pdf
 
 
@@ -54,6 +56,48 @@ class TestPdfLoaderContract(DocumentLoaderContract):
         return b"%PDF-1.4\nthis is not really a pdf"
 
 
+class TestDocxLoaderContract(DocumentLoaderContract):
+    @pytest.fixture
+    def loader(self) -> DocxLoader:
+        return DocxLoader()
+
+    @pytest.fixture
+    def sample(self) -> bytes:
+        document = Document()
+        document.add_paragraph("First paragraph about AI.")
+        document.add_paragraph("Second paragraph about retrieval.")
+        stream = io.BytesIO()
+        document.save(stream)
+        return stream.getvalue()
+
+    @pytest.fixture
+    def expected_text(self) -> str:
+        return "First paragraph about AI."
+
+    @pytest.fixture
+    def malformed(self) -> bytes:
+        return b"not a valid DOCX file"
+
+    def test_preserves_paragraph_order(self, loader: DocxLoader, sample: bytes) -> None:
+        result = loader.load(sample)
+
+        assert result.pages[0].text == (
+            "First paragraph about AI.\nSecond paragraph about retrieval."
+        )
+
+    def test_returns_exactly_one_page(self, loader: DocxLoader, sample: bytes) -> None:
+        result = loader.load(sample)
+
+        assert len(result.pages) == 1
+        assert result.pages[0].number == 1
+
+    def test_rejects_text_over_character_limit(self, sample: bytes) -> None:
+        loader = DocxLoader(max_chars=10)
+
+        with pytest.raises(ServiceError) as exc_info:
+            loader.load(sample)
+
+        assert exc_info.value.code == ErrorCode.INVALID_REQUEST
 class TestFixedWindowChunkerContract(ChunkerContract):
     @pytest.fixture
     def chunker(self) -> FixedWindowChunker:

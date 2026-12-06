@@ -18,9 +18,15 @@ x-high-connection-ulimits: &high-connection-ulimits
     soft: 65536
     hard: 65536
 
+# Docker clients can inject proxy settings into containers. Keep traffic
+# between observability components on the local Compose networks.
+x-observability-network-env: &observability-network-env
+  NO_PROXY: "*"
+  no_proxy: "*"
+
 services:
   # ----------------------------------------------------------------- gateway
-  # The only published port. Routes /v1/, /api/rag/, /api/llm/ to the Python
+  # The default deployment's only published port. Routes /v1/, /api/rag/, /api/llm/ to the Python
   # services and everything else to the web app. Bound to 127.0.0.1 unless
   # GATEWAY_BIND says otherwise: the APIs behind it have no authentication
   # until Phase 4, so LAN access is an explicit opt-in (see .env.example).
@@ -59,6 +65,15 @@ services:
       RAG_SERVICE_URL: http://rag-service:8020
       LLM_SERVICE_URL: http://llm-service:8010
       GRAFANA_URL: ${GRAFANA_URL:-}
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-web}
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
+      OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-15000}
       DEFAULT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
       DATABASE_URL: file:/data/web.db
       # No default on purpose — a shipped signing key would let anyone forge a
@@ -278,11 +293,166 @@ services:
       - ollama
     restart: unless-stopped
 
+  # ------------------------------------------------------------- observability
+  # Exporters reach the collector on the private observability network. The
+  # platform has no startup dependency on telemetry or the profile.
+  otel-collector:
+    profiles: [observability]
+    build:
+      context: ./deploy/observability
+      target: collector
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
+    environment:
+      <<: *observability-network-env
+      GOMEMLIMIT: 160MiB
+    volumes:
+      - ./deploy/observability/collector.yml:/etc/otelcol-contrib/config.yaml:ro
+    networks: [observability]
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:13133/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    mem_limit: 256m
+    cpus: 0.75
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  prometheus:
+    profiles: [observability]
+    build:
+      context: ./deploy/observability
+      target: prometheus
+    environment: *observability-network-env
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=3GB
+      - --web.enable-otlp-receiver
+      - --web.enable-remote-write-receiver
+      - --enable-feature=exemplar-storage
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks: [observability]
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    mem_limit: 512m
+    cpus: 1
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  tempo:
+    profiles: [observability]
+    build:
+      context: ./deploy/observability
+      target: tempo
+    environment: *observability-network-env
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./deploy/observability/tempo.yml:/etc/tempo.yml:ro
+      - tempo_data:/var/tempo
+    networks: [observability]
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3200/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    mem_limit: 512m
+    cpus: 1
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  loki:
+    profiles: [observability]
+    build:
+      context: ./deploy/observability
+      target: loki
+    environment: *observability-network-env
+    command: ["-config.file=/etc/loki/config.yml"]
+    volumes:
+      - ./deploy/observability/loki.yml:/etc/loki/config.yml:ro
+      - loki_data:/loki
+    networks: [observability]
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3100/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    mem_limit: 768m
+    cpus: 1
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  grafana:
+    profiles: [observability]
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    # Reject missing credentials only when this service is started. Compose
+    # interpolates the file even when the profile is off.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if [ "$${#GF_SECURITY_ADMIN_PASSWORD}" -lt 16 ]; then
+          echo 'Set GRAFANA_ADMIN_PASSWORD to a password of at least 16 characters.' >&2
+          exit 1
+        fi
+        exec /run.sh
+    environment:
+      <<: *observability-network-env
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_SECURITY_DATA_SOURCE_PROXY_WHITELIST: "prometheus:9090 tempo:3200 loki:3100"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    networks: [observability, observability-ui]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    mem_limit: 512m
+    cpus: 1
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
 volumes:
   chroma_data:
   ollama_data:
   web_data:
+  prometheus_data:
+  tempo_data:
+  loki_data:
+  grafana_data:
 
 networks:
   default:
     name: llm-dev-kit-network
+  observability:
+    internal: true
+  # Grafana uses a separate network for the loopback-only management port.
+  observability-ui:

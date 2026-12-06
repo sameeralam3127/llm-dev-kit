@@ -1,9 +1,7 @@
-"""The Compose stack publishes exactly one port, and only on localhost by default.
+"""Only the default gateway and optional Grafana publish ports.
 
-Redis, Chroma and Ollama have no authentication, and the Python APIs have none
-until Phase 4, so nothing but the gateway may be reachable from the host, and
-the gateway itself must default to 127.0.0.1. Enforced here so it cannot
-regress quietly.
+The gateway defaults to loopback. Authenticated Grafana binds to loopback
+when its observability profile is active. The other services remain private.
 """
 
 import re
@@ -46,13 +44,21 @@ def test_compose_files_are_found() -> None:
 
 
 @pytest.mark.parametrize("path", COMPOSE_FILES, ids=lambda p: p.name)
-def test_only_the_gateway_publishes_ports(path: Path) -> None:
+def test_only_the_gateway_and_optional_grafana_publish_ports(path: Path) -> None:
     publishing = {
         name: service["ports"]
         for name, service in _services(path).items()
-        if service.get("ports") and name != GATEWAY
+        if service.get("ports") and name not in {GATEWAY, "grafana"}
     }
-    assert publishing == {}, f"{path.name}: only {GATEWAY} may publish ports"
+    assert publishing == {}, f"{path.name}: unexpected published ports {publishing}"
+
+
+@pytest.mark.parametrize("path", COMPOSE_FILES, ids=lambda p: p.name)
+def test_grafana_only_publishes_on_loopback_with_observability_profile(path: Path) -> None:
+    grafana = _services(path).get("grafana", {})
+    if grafana.get("ports"):
+        assert grafana.get("profiles") == ["observability"]
+        assert all(_host_ip(port) == "127.0.0.1" for port in grafana["ports"])
 
 
 @pytest.mark.parametrize("path", COMPOSE_FILES, ids=lambda p: p.name)

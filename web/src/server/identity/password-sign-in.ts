@@ -1,6 +1,7 @@
 import { CredentialsSignin } from 'next-auth'
 
 import { loginSchema } from '@/lib/validations/auth'
+import { recordRateRejection } from '@/server/observability'
 import { clearLimit, clientKey, isLimited, RATE_LIMITS, rateLimit } from '@/server/rate-limit'
 
 /**
@@ -53,10 +54,12 @@ export async function authorizePassword(raw: unknown, request: Request, deps: Pa
   const { perAddress, perEmail } = SIGN_IN_LIMITS
   const addressKey = clientKey(request, 'login')
   if (!rateLimit(addressKey, perAddress.limit, perAddress.windowMs).ok) {
-    console.warn('sign-in refused: too many attempts from one address', { key: addressKey })
+    recordRateRejection('sign-in')
+    console.warn('sign-in refused: too many attempts from one address')
     throw new TooManySignInAttempts()
   }
   if (isLimited(emailKey, perEmail.limit)) {
+    recordRateRejection('sign-in-failures')
     console.warn('sign-in refused: too many failed attempts for one email')
     throw new TooManySignInAttempts()
   }

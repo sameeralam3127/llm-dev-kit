@@ -3,6 +3,7 @@ import { ProviderError } from '@/lib/llm/types'
 import { serviceErrorMessage } from '@/lib/service-errors'
 import { sendMessageSchema } from '@/lib/validations/chat'
 import { ApiError, jsonError, parseBody, requireUser, toApiError } from '@/server/http'
+import { currentTraceId, observeRoute, recordRateRejection } from '@/server/observability'
 import { RATE_LIMITS, rateLimit } from '@/server/rate-limit'
 import {
   finalizeAssistantMessage,
@@ -20,7 +21,14 @@ function frame(event: StreamEvent): Uint8Array {
   return encoder.encode(`data: ${JSON.stringify(event)}\n\n`)
 }
 
-export async function POST(request: Request) {
+export function POST(request: Request) {
+  return observeRoute(request, '/api/chat', 'POST', (finishStream) => streamChat(request, finishStream), true)
+}
+
+async function streamChat(
+  request: Request,
+  finishStream: (outcome: 'success' | 'error' | 'cancelled' | 'timeout') => void,
+) {
   // Everything before the stream opens can still fail as a normal JSON error.
   let prepared: Awaited<ReturnType<typeof prepareTurn>>
   let backend: BackendOptions
@@ -29,10 +37,11 @@ export async function POST(request: Request) {
 
     const limit = rateLimit(`chat:${user.id}`, RATE_LIMITS.chat.limit, RATE_LIMITS.chat.windowMs)
     if (!limit.ok) {
-      throw new ApiError(
+      recordRateRejection('chat')
+      return jsonError(new ApiError(
         'rate_limited',
         `Slow down a moment — try again in ${limit.retryAfterSeconds}s.`,
-      )
+      ), { 'Retry-After': String(limit.retryAfterSeconds) })
     }
 
     const input = await parseBody(request, sendMessageSchema)
@@ -49,7 +58,9 @@ export async function POST(request: Request) {
 
   // The browser aborts this request when the user hits Stop or navigates away;
   // propagate that to the model host instead of generating tokens nobody wants.
-  request.signal.addEventListener('abort', () => upstream.abort(), { once: true })
+  const abort = () => upstream.abort()
+  request.signal.addEventListener('abort', abort, { once: true })
+  if (request.signal.aborted) abort()
 
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
@@ -104,6 +115,7 @@ export async function POST(request: Request) {
       if (!failure && !cancelled) noteModelHost(true)
       else if (failure === 'upstream_unavailable' || failure === 'timeout') noteModelHost(false)
 
+      let persistenceFailed = false
       try {
         await finalizeAssistantMessage({
           messageId: prepared.assistantMessageId,
@@ -116,7 +128,13 @@ export async function POST(request: Request) {
           errorCode: cancelled ? null : failure,
         })
       } catch {
-        console.error('[chat] failed to persist assistant message')
+        persistenceFailed = true
+        const traceId = currentTraceId()
+        if (traceId) {
+          console.error(JSON.stringify({ event: 'chat.persistence_failed', trace_id: traceId }))
+        } else {
+          console.error('[chat] failed to persist assistant message')
+        }
       }
 
       if (failure && !cancelled) {
@@ -130,6 +148,11 @@ export async function POST(request: Request) {
         controller.close()
       } catch {
         /* already closed by the client disconnecting */
+      } finally {
+        request.signal.removeEventListener('abort', abort)
+        finishStream(
+          persistenceFailed ? 'error' : cancelled ? 'cancelled' : failure === 'timeout' ? 'timeout' : failure ? 'error' : 'success',
+        )
       }
     },
 

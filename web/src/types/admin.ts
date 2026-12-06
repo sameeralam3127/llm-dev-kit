@@ -23,6 +23,7 @@ export interface HealthCheck {
 
 export interface AdminHealth {
   checkedAt: string
+  traceId?: string
   checks: HealthCheck[]
   counts: { users: number; chats: number; apiKeys: number; indexedChunks: number | null }
 }

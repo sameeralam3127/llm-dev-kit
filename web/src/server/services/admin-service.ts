@@ -18,6 +18,7 @@ import { listCorePlugins } from '@/server/core-api/plugins'
 import { ApiError, notFound } from '@/server/http'
 import { getSsoProviders } from '@/server/identity/sso-providers'
 import { mintAccessToken } from '@/server/identity/tokens'
+import { internalTraceHeaders, observabilityState } from '@/server/observability'
 import type {
   ActivityDay,
   AdminApiKey,
@@ -121,6 +122,13 @@ async function probe(url: string, init: RequestInit = {}): Promise<Response | nu
   }
 }
 
+async function observabilityCheck(): Promise<HealthCheck> {
+  const { enabled, health } = observabilityState()
+  if (!enabled) return { name: 'Observability', status: 'off', detail: 'Web OTLP export is disabled' }
+  if (!health) return { name: 'Observability', status: 'degraded', detail: 'OTLP configured. Collector readiness is unverified.' }
+  return reachable('OpenTelemetry Collector', await probe(health, { redirect: 'error' }), 'Readiness endpoint responding')
+}
+
 /** What the admin page shows: each service's state and a few totals. */
 export async function getHealth(adminId: string): Promise<AdminHealth> {
   const env = getEnv()
@@ -128,7 +136,7 @@ export async function getHealth(adminId: string): Promise<AdminHealth> {
   const { token } = await mintAccessToken(adminId)
   const asAdmin = { headers: { Authorization: `Bearer ${token}` } }
 
-  const [rag, llm, docs, cache, ssoChecks, counts, newestKey] = await Promise.all([
+  const [rag, llm, docs, cache, ssoChecks, counts, newestKey, observability] = await Promise.all([
     probe(`${env.RAG_SERVICE_URL}/health`),
     probe(`${env.LLM_SERVICE_URL}/health`),
     probe(`${env.RAG_SERVICE_URL}/documents/stats`, asAdmin),
@@ -136,6 +144,7 @@ export async function getHealth(adminId: string): Promise<AdminHealth> {
     ssoHealthChecks(),
     instanceCounts(),
     db.signingKey.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+    observabilityCheck(),
   ])
 
   const [llmBody, docsBody, cacheBody] = await Promise.all([json(llm), json(docs), json(cache)])
@@ -144,6 +153,7 @@ export async function getHealth(adminId: string): Promise<AdminHealth> {
   const checks: HealthCheck[] = [
     { name: 'Web app', status: 'ok', detail: 'Serving this page; database reachable' },
     reachable('RAG service', rag, 'Answering'),
+    observability,
     !llm
       ? { name: 'Model service', status: 'down', detail: 'Unreachable' }
       : llmBody?.['offline_ready'] === true
@@ -189,12 +199,13 @@ export async function getHealth(adminId: string): Promise<AdminHealth> {
  * check is core-api listing models through them, as the admin.
  */
 async function getCoreHealth(adminId: string, coreApiUrl: string): Promise<AdminHealth> {
-  const [core, workspace, ssoChecks, counts, newestKey] = await Promise.all([
-    probe(`${coreApiUrl.replace(/\/$/, '')}/health`),
+  const [core, workspace, ssoChecks, counts, newestKey, observability] = await Promise.all([
+    probe(`${coreApiUrl.replace(/\/$/, '')}/health`, { headers: internalTraceHeaders(), redirect: 'error' }),
     teamCaller(adminId).catch(() => null),
     ssoHealthChecks(),
     instanceCounts(),
     db.signingKey.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
+    observabilityCheck(),
   ])
   const [models, documents] = workspace
     ? await Promise.all([
@@ -211,6 +222,7 @@ async function getCoreHealth(adminId: string, coreApiUrl: string): Promise<Admin
   const checks: HealthCheck[] = [
     { name: 'Web app', status: 'ok', detail: 'Serving this page; database reachable' },
     reachable('core-api', core, 'Answering'),
+    observability,
     models
       ? { name: 'Models', status: 'ok', detail: `${plural(models.length, 'model')} through model-gateway` }
       : {
@@ -782,10 +794,16 @@ export function getConfig(): AdminConfig {
       { name: 'Chat messages', ...rateLimitView(RATE_LIMITS.chat) },
       { name: 'Invalid API keys', ...rateLimitView(RATE_LIMITS.tokenExchange) },
     ],
-    dashboardUrl: env.GRAFANA_URL || null,
+    dashboardUrl: dashboardLink(env.GRAFANA_URL),
   }
 }
 
 function rateLimitView(rule: { limit: number; windowMs: number; per: string }) {
   return { limit: rule.limit, windowSeconds: rule.windowMs / 1000, per: rule.per }
+}
+
+function dashboardLink(value: string | undefined): string | null {
+  if (!value) return null
+  const url = new URL(value)
+  return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password ? value : null
 }

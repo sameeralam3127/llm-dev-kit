@@ -70,6 +70,11 @@ export function HealthPanel({ dashboardUrl = null }: { dashboardUrl?: string | n
               ))}
         </ul>
       )}
+      {data?.traceId && (
+        <p className="px-4 pb-3 text-xs text-muted-foreground">
+          Health check trace <code className="select-all break-all">{data.traceId}</code>
+        </p>
+      )}
     </Panel>
   )
 }

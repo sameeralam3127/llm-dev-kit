@@ -1,5 +1,6 @@
 import { parseSSE } from '@/lib/llm/sse'
 import { parseSources } from '@/lib/sources'
+import { internalTraceHeaders } from '@/server/observability'
 import {
   type ChatProvider,
   type CompletionRequest,
@@ -13,6 +14,8 @@ interface OpenAICompatibleConfig {
   /** A static key for third-party backends; a per-call `authorization` wins. */
   apiKey?: string
   timeoutMs: number
+  /** Carries trace context only to the configured first-party Core API. */
+  internal?: boolean
 }
 
 interface ChatCompletionChunk {
@@ -140,11 +143,13 @@ export class OpenAICompatibleProvider implements ChatProvider {
         signal,
         headers: {
           'Content-Type': 'application/json',
+          ...(this.config.internal ? internalTraceHeaders() : {}),
           ...(credential ? { Authorization: `Bearer ${credential}` } : {}),
           ...(init.workspaceId ? { 'X-Workspace-Id': init.workspaceId } : {}),
         },
         ...(init.body === undefined ? {} : { body: init.body }),
         cache: 'no-store',
+        ...(this.config.internal ? { redirect: 'error' } : {}),
       })
     } catch (error) {
       // Distinguish "the caller hung up" from "the model host is down": only the

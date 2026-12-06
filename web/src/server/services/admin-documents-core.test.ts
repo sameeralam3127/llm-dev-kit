@@ -247,6 +247,7 @@ describe('health with core-api', () => {
     expect(Object.keys(checks)).toEqual([
       'Web app',
       'core-api',
+      'Observability',
       'Models',
       'Document index',
       'Answer cache',
@@ -254,6 +255,7 @@ describe('health with core-api', () => {
       'Signing key',
     ])
     expect(checks['core-api']).toMatchObject({ status: 'ok' })
+    expect(checks['Observability']).toMatchObject({ status: 'off' })
     expect(checks['Models']).toMatchObject({ status: 'ok', detail: '2 models through model-gateway' })
     expect(checks['Document index']).toMatchObject({
       status: 'degraded',

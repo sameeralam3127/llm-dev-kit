@@ -18,11 +18,14 @@ import json
 from collections.abc import AsyncIterator, Sequence
 
 import httpx
+from opentelemetry.trace import SpanKind, get_current_span
 
 from core_api.domain.retrieval import ChatMessage
 from core_api.ports.models import Delta, Done, OnBehalfOf, StreamEvent
+from devkit_common.telemetry_stream import observed_stream
 from ldk_core.errors import ErrorCode, ServiceError, code_for_status
 from ldk_core.observability import outgoing_headers
+from ldk_core.observability.telemetry import operation, trace_headers
 
 
 class GatewayEmbedder:
@@ -66,24 +69,36 @@ class GatewayEmbedder:
 
     async def embed(self, texts: Sequence[str]) -> list[list[float]]:
         """One vector per text, in order. Callers batch; this sends what it is given."""
-        try:
-            res = await self._client.post(
-                "/embed",
-                json={"texts": list(texts), "model": self._model},
-                headers={"Authorization": f"Bearer {self._token}", **outgoing_headers()},
-            )
-        except httpx.HTTPError as exc:
-            raise ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "model-gateway unreachable") from exc
-        if res.is_error:
-            raise ServiceError(
-                code_for_status(res.status_code), f"model-gateway returned {res.status_code}"
-            )
-        vectors: list[list[float]] = res.json()["embeddings"]
-        if len(vectors) != len(texts) or any(len(v) != self._dimension for v in vectors):
-            raise ServiceError(
-                ErrorCode.UPSTREAM_ERROR, "model-gateway returned malformed embeddings"
-            )
-        return vectors
+        with operation(
+            "POST model-gateway/embed",
+            kind=SpanKind.CLIENT,
+            attributes={"http.request.method": "POST"},
+        ) as span:
+            try:
+                res = await self._client.post(
+                    "/embed",
+                    json={"texts": list(texts), "model": self._model},
+                    headers={
+                        "Authorization": f"Bearer {self._token}",
+                        **outgoing_headers(),
+                        **trace_headers(),
+                    },
+                )
+            except httpx.HTTPError as exc:
+                raise ServiceError(
+                    ErrorCode.UPSTREAM_UNAVAILABLE, "model-gateway unreachable"
+                ) from exc
+            span.set_attribute("http.response.status_code", res.status_code)
+            if res.is_error:
+                raise ServiceError(
+                    code_for_status(res.status_code), f"model-gateway returned {res.status_code}"
+                )
+            vectors: list[list[float]] = res.json()["embeddings"]
+            if len(vectors) != len(texts) or any(len(v) != self._dimension for v in vectors):
+                raise ServiceError(
+                    ErrorCode.UPSTREAM_ERROR, "model-gateway returned malformed embeddings"
+                )
+            return vectors
 
     async def aclose(self) -> None:
         """Close the HTTP client."""
@@ -107,7 +122,11 @@ class GatewayModelClient:
         )
 
     def _headers(self, caller: OnBehalfOf | None = None) -> dict[str, str]:
-        headers = {"Authorization": f"Bearer {self._token}", **outgoing_headers()}
+        headers = {
+            "Authorization": f"Bearer {self._token}",
+            **outgoing_headers(),
+            **trace_headers(),
+        }
         if caller is not None:
             headers["X-On-Behalf-Of"] = caller.user_id
             headers["X-Workspace-Id"] = str(caller.workspace_id)
@@ -115,21 +134,39 @@ class GatewayModelClient:
 
     async def models(self) -> list[str]:
         """The gateway's model list."""
-        try:
-            res = await self._client.get("/models", headers=self._headers())
-        except httpx.HTTPError as exc:
-            raise ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "model-gateway unreachable") from exc
-        if res.is_error:
-            raise ServiceError(
-                code_for_status(res.status_code), "model-gateway refused the request"
-            )
-        models: list[str] = res.json()["models"]
-        return models
+        with operation(
+            "GET model-gateway/models",
+            kind=SpanKind.CLIENT,
+            attributes={"http.request.method": "GET"},
+        ) as span:
+            try:
+                res = await self._client.get("/models", headers=self._headers())
+            except httpx.HTTPError as exc:
+                raise ServiceError(
+                    ErrorCode.UPSTREAM_UNAVAILABLE, "model-gateway unreachable"
+                ) from exc
+            span.set_attribute("http.response.status_code", res.status_code)
+            if res.is_error:
+                raise ServiceError(
+                    code_for_status(res.status_code), "model-gateway refused the request"
+                )
+            models: list[str] = res.json()["models"]
+            return models
 
-    async def stream_chat(
+    def stream_chat(
         self, messages: Sequence[ChatMessage], *, model: str, caller: OnBehalfOf
     ) -> AsyncIterator[StreamEvent]:
         """Stream one answer as :class:`Delta` events, then a :class:`Done`."""
+        return observed_stream(
+            self._stream_chat(messages, model=model, caller=caller),
+            "POST model-gateway/chat",
+            kind=SpanKind.CLIENT,
+            attributes={"http.request.method": "POST"},
+        )
+
+    async def _stream_chat(
+        self, messages: Sequence[ChatMessage], *, model: str, caller: OnBehalfOf
+    ) -> AsyncIterator[StreamEvent]:
         body = {
             "model": model,
             "stream": True,
@@ -139,6 +176,7 @@ class GatewayModelClient:
             async with self._client.stream(
                 "POST", "/chat", json=body, headers=self._headers(caller)
             ) as res:
+                get_current_span().set_attribute("http.response.status_code", res.status_code)
                 if res.is_error:
                     raise ServiceError(
                         code_for_status(res.status_code),
@@ -168,6 +206,7 @@ class GatewayModelClient:
                         return
                     if text := event.get("delta"):
                         yield Delta(text)
+            raise ServiceError(ErrorCode.UPSTREAM_ERROR, "model-gateway stream ended early")
         except httpx.HTTPError as exc:
             raise ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "model-gateway unreachable") from exc
 

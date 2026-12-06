@@ -125,8 +125,19 @@ def create_app(
             if pool is not None:
                 await pool.close()
 
-    app = FastAPI(title="LLM Dev Kit — model-gateway", version="0.1.0", lifespan=lifespan)
-    install_service(app, service="model-gateway", settings=settings)
+    app = FastAPI(
+        title="LLM Dev Kit — model-gateway",
+        version="0.1.0",
+        lifespan=lifespan,
+        telemetry={"tracing": False, "metrics": False, "logs": False},
+    )
+    install_service(
+        app,
+        service="model-gateway",
+        settings=settings,
+        telemetry=True,
+        sovereign=settings.sovereign_mode,
+    )
 
     @app.get("/health")
     async def health() -> dict[str, object]:
@@ -138,3 +149,9 @@ def create_app(
 
     app.include_router(api.router)
     return app
+
+
+def app_from_env() -> FastAPI:
+    """Create the gateway from process environment and the local dotenv file."""
+    # BaseSettings supplies the required fields from environment sources at runtime.
+    return create_app(Settings())  # type: ignore[call-arg]

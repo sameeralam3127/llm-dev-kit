@@ -7,6 +7,8 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
+from opentelemetry import metrics
+from opentelemetry.trace import SpanKind
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from psycopg_pool import AsyncConnectionPool
@@ -16,9 +18,29 @@ from core_api.domain.ingestion import IndexedChunk
 from core_api.domain.retrieval import Hit
 from core_api.ports.jobs import Blob, Job
 from core_api.ports.stores import ApiKeyRecord, AuditEvent, DocumentRecord, Workspace
+from ldk_core.observability.telemetry import operation, telemetry_enabled, trace_headers
 
 _KEY_COLUMNS = """id, workspace_id, user_id, name, prefix, hash, scopes,
                   created_at, last_used_at, expires_at, revoked_at"""
+
+
+_audit_events = metrics.get_meter("core_api.audit").create_counter(
+    "ldk.audit.events", unit="{event}"
+)
+_audit_actions = frozenset(
+    {
+        "api_key.create",
+        "api_key.revoke",
+        "document.delete",
+        "document.upload",
+        "document.upload_duplicate",
+        "membership.set",
+        "model.chat",
+        "model.denied",
+        "model.embed",
+        "workspace.create",
+    }
+)
 
 
 def _key(row: dict[str, Any]) -> ApiKeyRecord:
@@ -44,7 +66,9 @@ _DOCUMENT_COLUMNS = """d.id, d.workspace_id, d.source_type, d.source_uri, d.titl
                        (SELECT j.last_error FROM core.ingestion_jobs j WHERE j.document_id = d.id
                         ORDER BY j.id DESC LIMIT 1) AS last_error"""
 
-_JOB_COLUMNS = "id, document_id, workspace_id, attempts, max_attempts, locked_by"
+_JOB_COLUMNS = (
+    "id, document_id, workspace_id, attempts, max_attempts, locked_by, created_at, traceparent"
+)
 
 
 def _vector(values: list[float]) -> str:
@@ -235,22 +259,32 @@ class PostgresStore:
 
     async def record(self, event: AuditEvent) -> None:
         """Append one audit event."""
-        async with self._pool.connection() as conn:
-            await conn.execute(
-                """INSERT INTO core.audit_events
-                       (actor, workspace_id, action, resource, model, egress, request_id, detail)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
-                (
-                    event.actor,
-                    event.workspace_id,
-                    event.action,
-                    event.resource,
-                    event.model,
-                    event.egress,
-                    event.request_id,
-                    Jsonb(event.detail),
-                ),
-            )
+        action = event.action if event.action in _audit_actions else "other"
+        outcome = "recorded"
+        try:
+            async with self._pool.connection() as conn:
+                await conn.execute(
+                    """INSERT INTO core.audit_events
+                           (actor, workspace_id, action, resource, model, egress,
+                            request_id, detail)
+                       VALUES (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                    (
+                        event.actor,
+                        event.workspace_id,
+                        event.action,
+                        event.resource,
+                        event.model,
+                        event.egress,
+                        event.request_id,
+                        Jsonb(event.detail),
+                    ),
+                )
+        except BaseException:
+            outcome = "failed"
+            raise
+        finally:
+            if telemetry_enabled():
+                _audit_events.add(1, {"ldk.audit.action": action, "ldk.audit.outcome": outcome})
 
     # -------------------------------------------------------------- documents
 
@@ -292,8 +326,9 @@ class PostgresStore:
                 (inserted["id"], media_type, len(data), data),
             )
             await cur.execute(
-                "INSERT INTO core.ingestion_jobs (document_id, workspace_id) VALUES (%s, %s)",
-                (inserted["id"], workspace_id),
+                """INSERT INTO core.ingestion_jobs (document_id, workspace_id, traceparent)
+                   VALUES (%s, %s, %s)""",
+                (inserted["id"], workspace_id, trace_headers().get("traceparent")),
             )
             await cur.execute(
                 f"SELECT {_DOCUMENT_COLUMNS} FROM core.documents d WHERE d.id = %s",  # noqa: S608
@@ -331,6 +366,18 @@ class PostgresStore:
             return None if row is None else str(row[0])
 
     # ------------------------------------------------------------- job queue
+
+    async def queue_depth(self) -> tuple[int, int]:
+        """Count queued and running jobs across all worker replicas."""
+        async with self._pool.connection() as conn:
+            cursor = await conn.execute(
+                """SELECT count(*) FILTER (WHERE state = 'queued'),
+                          count(*) FILTER (WHERE state = 'running')
+                   FROM core.ingestion_jobs WHERE state IN ('queued', 'running')"""
+            )
+            row = await cursor.fetchone()
+            assert row is not None
+            return int(row[0]), int(row[1])
 
     async def claim(self, worker_id: str) -> Job | None:
         """Take one due job with ``FOR UPDATE SKIP LOCKED``, then commit at once.
@@ -522,26 +569,36 @@ class PostgresStore:
         hit_columns = "c.id, c.document_id, d.title, c.page, c.text"
         async with self._pool.connection() as conn, conn.transaction():
             await conn.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
-            semantic = await conn.execute(
-                f"""SELECT {hit_columns}
-                    FROM core.chunks c JOIN core.documents d ON d.id = c.document_id
-                    WHERE c.workspace_id = %s
-                    ORDER BY c.embedding <=> %s::vector
-                    LIMIT %s""",  # noqa: S608
-                (workspace_id, _vector(list(vector)), k),
-            )
-            semantic_rows = await semantic.fetchall()
-            lexical = await conn.execute(
-                f"""SELECT {hit_columns}
-                    FROM core.chunks c JOIN core.documents d ON d.id = c.document_id,
-                         to_tsquery('english', replace(
-                             plainto_tsquery('english', %s)::text, ' & ', ' | ')) AS q
-                    WHERE c.workspace_id = %s AND c.tsv @@ q
-                    ORDER BY ts_rank_cd(c.tsv, q) DESC
-                    LIMIT %s""",  # noqa: S608
-                (text, workspace_id, k),
-            )
-            lexical_rows = await lexical.fetchall()
+            with operation(
+                "pgvector search",
+                kind=SpanKind.CLIENT,
+                attributes={"db.system.name": "postgresql", "db.operation.name": "SELECT"},
+            ):
+                semantic = await conn.execute(
+                    f"""SELECT {hit_columns}
+                        FROM core.chunks c JOIN core.documents d ON d.id = c.document_id
+                        WHERE c.workspace_id = %s
+                        ORDER BY c.embedding <=> %s::vector
+                        LIMIT %s""",  # noqa: S608
+                    (workspace_id, _vector(list(vector)), k),
+                )
+                semantic_rows = await semantic.fetchall()
+            with operation(
+                "postgresql full-text search",
+                kind=SpanKind.CLIENT,
+                attributes={"db.system.name": "postgresql", "db.operation.name": "SELECT"},
+            ):
+                lexical = await conn.execute(
+                    f"""SELECT {hit_columns}
+                        FROM core.chunks c JOIN core.documents d ON d.id = c.document_id,
+                             to_tsquery('english', replace(
+                                 plainto_tsquery('english', %s)::text, ' & ', ' | ')) AS q
+                        WHERE c.workspace_id = %s AND c.tsv @@ q
+                        ORDER BY ts_rank_cd(c.tsv, q) DESC
+                        LIMIT %s""",  # noqa: S608
+                    (text, workspace_id, k),
+                )
+                lexical_rows = await lexical.fetchall()
         return [Hit(*row) for row in semantic_rows], [Hit(*row) for row in lexical_rows]
 
     async def record_exchange(

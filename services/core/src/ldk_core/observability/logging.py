@@ -17,6 +17,7 @@ import sys
 from typing import Any, cast
 
 import structlog
+from opentelemetry.trace import format_span_id, format_trace_id, get_current_span
 from structlog.typing import EventDict, Processor, WrappedLogger
 
 from ldk_core.config.settings import LogFormat, LogLevel
@@ -40,6 +41,7 @@ def configure_logging(*, service: str, level: LogLevel = "INFO", fmt: LogFormat 
         structlog.processors.TimeStamper(fmt="iso", utc=True),
         _stamp_service,
         _add_correlation_id,
+        _add_trace_ids,
     ]
     renderer: Processor = (
         structlog.processors.JSONRenderer()
@@ -127,6 +129,15 @@ def _add_correlation_id(_: WrappedLogger, __: str, event_dict: EventDict) -> Eve
     return event_dict
 
 
+def _add_trace_ids(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:
+    """Correlate local structured diagnostics with the current trace."""
+    context = get_current_span().get_span_context()
+    if context.is_valid:
+        event_dict["trace_id"] = format_trace_id(context.trace_id)
+        event_dict["span_id"] = format_span_id(context.span_id)
+    return event_dict
+
+
 def _exception_type_only(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:
     """Keep a classification without serializing exception text or chains."""
     info = event_dict.pop("exc_info", None)
@@ -150,6 +161,6 @@ def _safe_dependency_event(_: WrappedLogger, __: str, event_dict: EventDict) -> 
         event_dict["event"] = "HTTP request"
         if isinstance(args, tuple) and len(args) == 5 and isinstance(args[-1], int):
             event_dict["status"] = args[-1]
-    elif name.split(".", 1)[0] in {"httpx", "httpx2", "httpcore", "pypdf"}:
+    elif name.split(".", 1)[0] in {"httpx", "httpx2", "httpcore", "opentelemetry", "pypdf"}:
         event_dict["event"] = "Dependency diagnostic"
     return event_dict

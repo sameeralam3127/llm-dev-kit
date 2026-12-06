@@ -22,6 +22,7 @@ from core_api.services.memberships import TeamMembershipService
 from core_api.services.workspaces import WorkspaceService
 from devkit_common.http import install_service
 from devkit_common.plugins import plugin_inventory
+from ldk_core.config import load_settings
 from ldk_core.plugins import AUTH, PluginKind, PluginRegistry
 from ldk_core.ports import AuthProvider, Embedder
 
@@ -114,8 +115,14 @@ def create_app(
                 await registry.aclose()
             await pool.close()
 
-    app = FastAPI(title="LLM Dev Kit — core-api", version="0.1.0", lifespan=lifespan)
-    install_service(app, service="core-api", settings=settings)
+    app = FastAPI(
+        title="LLM Dev Kit — core-api",
+        version="0.1.0",
+        lifespan=lifespan,
+        # Native instrumentation records paths, query strings and exceptions.
+        telemetry={"tracing": False, "metrics": False, "logs": False},
+    )
+    install_service(app, service="core-api", settings=settings, telemetry=True)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -128,3 +135,8 @@ def create_app(
     app.include_router(openai.router)
     app.include_router(internal.router)
     return app
+
+
+def app_from_env() -> FastAPI:
+    """Load runtime settings for Uvicorn's factory entry point."""
+    return create_app(load_settings(Settings))

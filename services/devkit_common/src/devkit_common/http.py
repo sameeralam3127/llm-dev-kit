@@ -20,11 +20,20 @@ from ldk_core.config import CoreSettings
 from ldk_core.errors import ErrorCode, ServiceError, code_for_status
 from ldk_core.observability import CorrelationIdMiddleware, configure_logging, get_logger
 from ldk_core.observability.correlation import ASGIApp, Message, Receive, Scope, Send
+from ldk_core.observability.http import HttpTelemetryMiddleware
+from ldk_core.observability.telemetry import initialize_telemetry
 
 _log = get_logger(__name__)
 
 
-def install_service(app: FastAPI, *, service: str, settings: CoreSettings) -> None:
+def install_service(
+    app: FastAPI,
+    *,
+    service: str,
+    settings: CoreSettings,
+    telemetry: bool = False,
+    sovereign: bool | None = None,
+) -> None:
     """Configure logging and attach the middleware and error handlers to ``app``."""
     configure_logging(service=service, level=settings.log_level, fmt=settings.log_format)
     app.add_exception_handler(ServiceError, _service_error)
@@ -34,6 +43,8 @@ def install_service(app: FastAPI, *, service: str, settings: CoreSettings) -> No
     # errors are logged and answered while the request id is still bound.
     app.add_middleware(_UnhandledErrorMiddleware)
     app.add_middleware(CorrelationIdMiddleware)
+    if telemetry and initialize_telemetry(service, sovereign=sovereign):
+        app.add_middleware(HttpTelemetryMiddleware)
 
 
 def envelope(error: ServiceError, status: int | None = None) -> JSONResponse:

@@ -28,6 +28,8 @@ from core_api.api.deps import CurrentWorkspaceDep, RequestIdDep, authenticated
 from core_api.domain.retrieval import ChatMessage, Citation
 from core_api.ports.models import Delta
 from core_api.services.chat import Answered, ChatService, PreparedChat
+from core_api.services.rag_telemetry import rag_stage
+from devkit_common.streaming import ClosingStreamingResponse, close_stream
 from ldk_core.errors import ServiceError, bad_request, to_service_error
 
 _CONVERSATION_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")
@@ -87,14 +89,15 @@ async def chat_completions(
     body: ChatCompletionIn, access: CurrentWorkspaceDep, request: Request, rid: RequestIdDep
 ) -> dict[str, Any] | StreamingResponse:
     """Answer from the workspace's documents, with citations."""
-    *history, last = body.messages
-    if last.role != "user":
-        raise bad_request("The last message must be from the user")
-    external_id = request.headers.get("x-conversation-id")
-    if external_id is not None and not _CONVERSATION_ID.fullmatch(external_id):
-        raise bad_request(
-            "X-Conversation-Id must be 1-128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-'"
-        )
+    with rag_stage("validation"):
+        *history, last = body.messages
+        if last.role != "user":
+            raise bad_request("The last message must be from the user")
+        external_id = request.headers.get("x-conversation-id")
+        if external_id is not None and not _CONVERSATION_ID.fullmatch(external_id):
+            raise bad_request(
+                "X-Conversation-Id must be 1-128 characters of A-Z, a-z, 0-9, '.', '_', ':' or '-'"
+            )
     prepared = await _service(request).prepare(
         access,
         history=[ChatMessage(m.role, m.text()) for m in history],
@@ -106,8 +109,8 @@ async def chat_completions(
     completion_id = f"chatcmpl-{uuid.uuid4().hex}"
     created = int(time.time())
     if body.stream:
-        return StreamingResponse(
-            _sse(_service(request), prepared, completion_id, created),
+        return ClosingStreamingResponse(
+            _sse(_service(request), prepared, completion_id, created, request),
             media_type="text/event-stream",
             headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
         )
@@ -140,7 +143,7 @@ def _usage(a: Answered) -> dict[str, int | None]:
 
 
 async def _sse(
-    service: ChatService, prepared: PreparedChat, completion_id: str, created: int
+    service: ChatService, prepared: PreparedChat, completion_id: str, created: int, request: Request
 ) -> AsyncIterator[str]:
     def chunk(delta: dict[str, Any], **extra: Any) -> str:
         payload = {
@@ -154,8 +157,9 @@ async def _sse(
         return f"data: {json.dumps(payload)}\n\n"
 
     yield chunk({"role": "assistant", "content": ""})
+    stream = service.stream(prepared)
     try:
-        async for event in service.stream(prepared):
+        async for event in stream:
             if isinstance(event, Delta):
                 yield chunk({"content": event.text})
             else:
@@ -166,6 +170,9 @@ async def _sse(
                     citations=[_citation(c) for c in event.citations],
                 )
     except Exception as exc:  # noqa: BLE001 - a stream that has started can only report in-band
+        request.scope["ldk.stream_error"] = True
         error: ServiceError = to_service_error(exc)
         yield f"data: {json.dumps(error.to_body())}\n\n"
+    finally:
+        await close_stream(stream)
     yield "data: [DONE]\n\n"

@@ -20,6 +20,8 @@ class Job:
     attempts: int
     max_attempts: int
     locked_by: str
+    created_at: datetime | None = None
+    traceparent: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -7,7 +7,9 @@ from types import MappingProxyType
 
 import httpx
 
+from ldk_core.egress import is_ollama_cloud
 from ldk_core.errors import ErrorCode, ServiceError
+from ldk_core.observability.genai import InferenceObservation
 
 KNOWN_DIMENSIONS = MappingProxyType(
     {
@@ -77,29 +79,47 @@ class OllamaEmbedder:
         return vectors
 
     async def _embed_batch(self, batch: list[str]) -> list[list[float]]:
-        try:
-            res = await self._client.post("/api/embed", json={"model": self.model, "input": batch})
-        except httpx.HTTPError as exc:
-            raise ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "Ollama unreachable") from exc
-        if res.is_error:
-            raise ServiceError(
-                ErrorCode.UPSTREAM_ERROR,
-                f"Ollama embedding failed (HTTP {res.status_code})",
-            )
-        embeddings = res.json().get("embeddings") or []
-        if len(embeddings) != len(batch):
-            raise ServiceError(
-                ErrorCode.UPSTREAM_ERROR,
-                f"Ollama returned {len(embeddings)} embeddings for {len(batch)} texts",
-            )
-        for embedding in embeddings:
-            if len(embedding) != self.dimension:
+        with (
+            InferenceObservation(
+                "ollama",
+                "embeddings",
+                self.model,
+                KNOWN_DIMENSIONS.keys(),
+                cloud=is_ollama_cloud(self.model),
+                streaming=False,
+            ) as observation,
+            observation.active(),
+        ):
+            try:
+                res = await self._client.post(
+                    "/api/embed", json={"model": self.model, "input": batch}
+                )
+            except httpx.HTTPError as exc:
+                if isinstance(exc, httpx.TimeoutException):
+                    observation.failure("timeout")
+                raise ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "Ollama unreachable") from exc
+            if res.is_error:
                 raise ServiceError(
                     ErrorCode.UPSTREAM_ERROR,
-                    f"Ollama model '{self.model}' returned {len(embedding)} dimensions, "
-                    f"expected {self.dimension}",
+                    f"Ollama embedding failed (HTTP {res.status_code})",
                 )
-        return [[float(x) for x in embedding] for embedding in embeddings]
+            data = res.json()
+            embeddings = data.get("embeddings") or []
+            if len(embeddings) != len(batch):
+                raise ServiceError(
+                    ErrorCode.UPSTREAM_ERROR,
+                    f"Ollama returned {len(embeddings)} embeddings for {len(batch)} texts",
+                )
+            for embedding in embeddings:
+                if len(embedding) != self.dimension:
+                    raise ServiceError(
+                        ErrorCode.UPSTREAM_ERROR,
+                        f"Ollama model '{self.model}' returned {len(embedding)} dimensions, "
+                        f"expected {self.dimension}",
+                    )
+            observation.response(data.get("model"))
+            observation.usage(input_tokens=data.get("prompt_eval_count"))
+            return [[float(x) for x in embedding] for embedding in embeddings]
 
     async def aclose(self) -> None:
         """Close the HTTP connection pool."""

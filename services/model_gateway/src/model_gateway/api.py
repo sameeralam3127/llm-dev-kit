@@ -17,9 +17,9 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
-from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
+from devkit_common.streaming import ClosingStreamingResponse, close_stream
 from ldk_core.auth import bearer_token, forbidden, unauthorized
 from ldk_core.errors import bad_request, to_service_error
 from ldk_core.observability import get_correlation_id, get_logger
@@ -100,7 +100,7 @@ async def models(
 @router.post("/chat")
 async def chat(
     body: ChatIn, request: Request, ctx: Annotated[CallContext, Depends(caller("chat"))]
-) -> StreamingResponse:
+) -> ClosingStreamingResponse:
     """Stream one answer. Every chat is on behalf of a user in a workspace."""
     if ctx.user_id is None or ctx.workspace_id is None:
         raise bad_request("Chat calls need X-On-Behalf-Of and X-Workspace-Id")
@@ -109,20 +109,24 @@ async def chat(
     messages = [ChatMessage(m.role, m.content) for m in body.messages]
 
     async def events() -> AsyncIterator[str]:
+        upstream = gateway.stream(admitted, messages)
         try:
-            async for text in gateway.stream(admitted, messages):
+            async for text in upstream:
                 yield _sse({"delta": text})
         except Exception as exc:  # noqa: BLE001 - reported in-band; the status is already sent
+            request.scope["ldk.stream_error"] = True
             error = to_service_error(exc)
             if error is not exc:
                 _log.exception("chat stream failed")
             yield _sse({"error": {"code": error.code.value, "message": error.message}})
             return
+        finally:
+            await close_stream(upstream)
         # Providers stream text only; token counts are not known here yet.
         usage = {"tokens_in": None, "tokens_out": None}
         yield _sse({"done": True, "model": body.model, "usage": usage})
 
-    return StreamingResponse(
+    return ClosingStreamingResponse(
         events(),
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},

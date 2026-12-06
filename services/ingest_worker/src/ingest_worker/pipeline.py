@@ -6,16 +6,18 @@ import asyncio
 import random
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
-from typing import Literal
+from time import perf_counter
+
+from opentelemetry.trace import StatusCode
 
 from core_api.domain.ingestion import IndexedChunk, backoff_seconds, batched, is_permanent
 from core_api.ports.jobs import IngestionStore, Job, JobQueue
+from ingest_worker.telemetry import Outcome, ingestion_stage, job_link, record_claim, record_job
 from ldk_core.errors import to_service_error
 from ldk_core.observability import correlation_scope, get_logger
+from ldk_core.observability.telemetry import operation, safe_event
 from ldk_core.ports import Chunker, DocumentLoader, Embedder
 from ldk_core.ports.chunker import MAX_CHUNKS_PER_DOCUMENT, check_chunk_count
-
-Outcome = Literal["succeeded", "retrying", "failed", "lease_lost"]
 
 _log = get_logger(__name__)
 
@@ -35,16 +37,41 @@ async def process_next(
     job = await queue.claim(worker_id)
     if job is None:
         return None
-    with correlation_scope(f"job-{job.id}"):
+    started = perf_counter()
+    with (
+        correlation_scope(f"job-{job.id}"),
+        operation("ingestion.process", links=job_link(job.traceparent)) as span,
+    ):
+        age = (datetime.now(UTC) - job.created_at).total_seconds() if job.created_at else None
+        record_claim(age_seconds=age, attempts=job.attempts)
         try:
             chunks = await _index(job, store, loader, chunker, embedder, batch_size)
         except Exception as exc:  # noqa: BLE001 - every failure must settle the job
-            return await _settle_failure(queue, job, exc, rand)
-        if not await store.replace_chunks(job, chunks, embedder.model):
-            _log.warning("lease lost before commit; another worker owns the job", job=job.id)
-            return "lease_lost"
-        _log.info("document indexed", job=job.id, document=str(job.document_id), chunks=len(chunks))
-        return "succeeded"
+            outcome = await _settle_failure(queue, job, exc, rand)
+        else:
+            with ingestion_stage("index"):
+                indexed = await store.replace_chunks(job, chunks, embedder.model)
+            if indexed:
+                _log.info(
+                    "document indexed",
+                    job=job.id,
+                    document=str(job.document_id),
+                    chunks=len(chunks),
+                )
+                outcome = "succeeded"
+            else:
+                _log.warning("lease lost before commit; another worker owns the job", job=job.id)
+                outcome = "lease_lost"
+        span.set_attribute("ldk.outcome", outcome)
+        record_job(perf_counter() - started, outcome)
+        if outcome != "succeeded":
+            span.set_status(StatusCode.ERROR)
+            safe_event(
+                "Operation failed",
+                {"ldk.operation": "ingestion.process", "ldk.outcome": outcome},
+                error=True,
+            )
+        return outcome
 
 
 async def _index(
@@ -55,21 +82,25 @@ async def _index(
     embedder: Embedder,
     batch_size: int,
 ) -> list[IndexedChunk]:
-    blob = await store.blob_of(job.document_id)
+    with ingestion_stage("download"):
+        blob = await store.blob_of(job.document_id)
     if blob is None:
         raise LookupError(f"document {job.document_id} has no stored upload")
     # Parsing and chunking are CPU-bound pure Python. Running them in a thread
     # keeps this process's event loop responsive. loader.pdf parses in a child
     # process it kills at its time limit, well inside the lease, and its limit
     # errors are invalid_request, so the job fails at once instead of retrying.
-    document = await asyncio.to_thread(loader.load, blob.data, filename=blob.filename)
-    pieces = check_chunk_count(
-        await asyncio.to_thread(chunker.chunk, document), MAX_CHUNKS_PER_DOCUMENT
-    )
+    with ingestion_stage("parse"):
+        document = await asyncio.to_thread(loader.load, blob.data, filename=blob.filename)
+    with ingestion_stage("chunk"):
+        pieces = check_chunk_count(
+            await asyncio.to_thread(chunker.chunk, document), MAX_CHUNKS_PER_DOCUMENT
+        )
 
     indexed: list[IndexedChunk] = []
     for batch in batched(pieces, batch_size):
-        vectors = await embedder.embed([piece.text for piece in batch])
+        with ingestion_stage("embed"):
+            vectors = await embedder.embed([piece.text for piece in batch])
         indexed.extend(
             IndexedChunk(ord=piece.index, text=piece.text, page=piece.page, embedding=vector)
             for piece, vector in zip(batch, vectors, strict=True)

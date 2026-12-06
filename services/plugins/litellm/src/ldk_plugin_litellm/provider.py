@@ -21,6 +21,7 @@ os.environ.setdefault("LITELLM_LOCAL_MODEL_COST_MAP", "True")
 import litellm
 
 from ldk_core.errors import ErrorCode, ServiceError, code_for_status
+from ldk_core.observability.genai import InferenceObservation
 from ldk_core.ports import CompletionRequest
 
 # Don't fail a request because one provider rejects an optional param.
@@ -43,6 +44,9 @@ DEFAULT_CLOUD_MODELS = MappingProxyType(
 """Curated model lists, shown without a network call or a configured key."""
 
 DEFAULT_TEMPERATURE = 0.7
+_PUBLIC_MODEL_VERSIONS = {
+    "openai": ("gpt-4o-2024-08-06", "gpt-4o-mini-2024-07-18", "gpt-4.1-2025-04-14"),
+}
 
 
 class LiteLLMProvider:
@@ -75,28 +79,72 @@ class LiteLLMProvider:
     async def complete(self, request: CompletionRequest) -> str:
         """Return the full answer."""
         kwargs = self._call_kwargs(request)
-        try:
-            res = await litellm.acompletion(**kwargs)
-        except Exception as exc:  # LiteLLM raises many unrelated types
-            raise self._wrap(exc) from exc
-        text = (res.choices[0].message.content or "") if res.choices else ""
-        if not text:
-            raise ServiceError(ErrorCode.UPSTREAM_ERROR, f"{self.name} returned no text content")
-        return str(text)
+        with self._observe(request, streaming=False) as observation, observation.active():
+            try:
+                res = await litellm.acompletion(**kwargs)
+            except Exception as exc:  # LiteLLM raises many unrelated types
+                _record_timeout(observation, exc)
+                raise self._wrap(exc) from exc
+            text = (res.choices[0].message.content or "") if res.choices else ""
+            if not text:
+                raise ServiceError(
+                    ErrorCode.UPSTREAM_ERROR, f"{self.name} returned no text content"
+                )
+            _record_response_model(observation, res, self.name)
+            usage = getattr(res, "usage", None)
+            observation.usage(
+                input_tokens=_reported_count(usage, "prompt_tokens"),
+                output_tokens=_reported_count(usage, "completion_tokens"),
+            )
+            return str(text)
 
     async def stream(self, request: CompletionRequest) -> AsyncIterator[str]:
         """Yield text deltas as the provider streams them."""
         kwargs = self._call_kwargs(request)
-        try:
-            stream = await litellm.acompletion(**kwargs, stream=True)
-            async for chunk in stream:
-                delta = chunk.choices[0].delta if chunk.choices else None
-                if delta and delta.content:
-                    yield str(delta.content)
-        except ServiceError:
-            raise
-        except Exception as exc:  # LiteLLM raises many unrelated types
-            raise self._wrap(exc) from exc
+        with self._observe(request, streaming=True) as observation:
+            # OpenAI sends its usage separately on request. For other backends, use
+            # counts the wrapper receives when available without adding provider options.
+            if observation.enabled and self.name == "openai":
+                kwargs["stream_options"] = {"include_usage": True}
+            try:
+                with observation.active():
+                    stream = await litellm.acompletion(**kwargs, stream=True)
+                terminal_seen = False
+                try:
+                    while True:
+                        with observation.active():
+                            chunk = await anext(stream, None)
+                        if chunk is None:
+                            break
+                        _record_response_model(observation, chunk, self.name)
+                        choice = chunk.choices[0] if chunk.choices else None
+                        terminal_seen = terminal_seen or bool(
+                            getattr(choice, "finish_reason", None)
+                        )
+                        if choice and choice.delta and choice.delta.content:
+                            observation.first_token()
+                            yield str(choice.delta.content)
+                    if observation.enabled:
+                        _record_stream_usage(observation, stream)
+                        if not terminal_seen:
+                            observation.failure("incomplete")
+                finally:
+                    close = getattr(stream, "aclose", None)
+                    if close is not None:
+                        await close()
+            except ServiceError:
+                raise
+            except Exception as exc:  # LiteLLM raises many unrelated types
+                _record_timeout(observation, exc)
+                raise self._wrap(exc) from exc
+
+    def _observe(self, request: CompletionRequest, *, streaming: bool) -> InferenceObservation:
+        approved = DEFAULT_CLOUD_MODELS.get(self.name, ()) + _PUBLIC_MODEL_VERSIONS.get(
+            self.name, ()
+        )
+        return InferenceObservation(
+            self.name, "chat", request.model, approved, cloud=True, streaming=streaming
+        )
 
     def _call_kwargs(self, request: CompletionRequest) -> dict[str, Any]:
         """LiteLLM arguments; raises ``unauthorized`` when there is no key."""
@@ -129,3 +177,50 @@ class LiteLLMProvider:
         status = getattr(exc, "status_code", None)
         code = code_for_status(status) if isinstance(status, int) else ErrorCode.UPSTREAM_ERROR
         return ServiceError(code, f"{self.name} request failed")
+
+
+def _record_response_model(observation: InferenceObservation, response: Any, provider: str) -> None:
+    model = getattr(response, "model", None)
+    if isinstance(model, str):
+        observation.response(model.removeprefix(f"{provider}/"))
+
+
+def _usage_field(usage: object, field: str) -> object:
+    if isinstance(usage, dict):
+        return usage.get(field)
+    return getattr(usage, field, None)
+
+
+def _reported_count(usage: object, field: str) -> int | None:
+    # LiteLLM fills absent normalized fields with zero, including input
+    # counts in an Anthropic output-only delta. Omit this ambiguous value.
+    count = _usage_field(usage, field)
+    return count if type(count) is int and 0 < count < 2**63 else None
+
+
+def _record_stream_usage(observation: InferenceObservation, stream: Any) -> None:
+    # LiteLLM's outgoing final usage may be reconstructed with its tokenizer.
+    # The upstream chunks retained separately by its stream wrapper preserve
+    # usage fields from the provider before this reconstruction. They are
+    # cumulative, so record only the last available count for each direction.
+    chunks = getattr(stream, "chunks", None)
+    if not isinstance(chunks, list):
+        return
+    input_tokens = output_tokens = None
+    for chunk in reversed(chunks):
+        usage = _usage_field(chunk, "usage")
+        if input_tokens is None:
+            input_tokens = _reported_count(usage, "prompt_tokens")
+        if output_tokens is None:
+            output_tokens = _reported_count(usage, "completion_tokens")
+        if input_tokens is not None and output_tokens is not None:
+            break
+    observation.usage(input_tokens=input_tokens, output_tokens=output_tokens)
+
+
+def _record_timeout(observation: InferenceObservation, exc: Exception) -> None:
+    if isinstance(exc, (TimeoutError, litellm.Timeout)) or getattr(exc, "status_code", None) in (
+        408,
+        504,
+    ):
+        observation.failure("timeout")

@@ -8,6 +8,9 @@ from dataclasses import dataclass, field
 from core_api.domain.access import Access
 from core_api.domain.retrieval import ChatMessage, Citation, build_messages, citations_for, fuse
 from core_api.ports.models import Delta, Done, HybridIndex, ModelClient, OnBehalfOf, ProvenanceStore
+from core_api.services.rag_telemetry import rag_stage, record_retrieval, record_stage
+from devkit_common.streaming import close_stream
+from devkit_common.telemetry_stream import observed_stream
 from ldk_core.auth import forbidden
 from ldk_core.errors import bad_request
 from ldk_core.ports import Embedder
@@ -82,24 +85,33 @@ class ChatService:
         request_id: str | None,
     ) -> PreparedChat:
         """Retrieve and build the prompt. Failures here are ordinary HTTP errors."""
-        _require_chat(access)
-        question = question.strip()
-        if not question:
-            raise bad_request("The last message must be a non-empty user message")
-        if len(question) > MAX_QUESTION_CHARS:
-            raise bad_request(f"The question is longer than {MAX_QUESTION_CHARS} characters")
+        with rag_stage("authorization"):
+            _require_chat(access)
+        with rag_stage("validation"):
+            question = question.strip()
+            if not question:
+                raise bad_request("The last message must be a non-empty user message")
+            if len(question) > MAX_QUESTION_CHARS:
+                raise bad_request(f"The question is longer than {MAX_QUESTION_CHARS} characters")
 
-        (vector,) = await self._embedder.embed([question])
-        semantic, lexical = await self._index.search(
-            access.workspace_id, text=question, vector=vector, k=self._top_k
-        )
-        hits = fuse(semantic, lexical, self._context_chunks)
-        citations = citations_for(hits)
+        with rag_stage("embedding"):
+            (vector,) = await self._embedder.embed([question])
+        with rag_stage("retrieval"):
+            semantic, lexical = await self._index.search(
+                access.workspace_id, text=question, vector=vector, k=self._top_k
+            )
+        with rag_stage("fusion"):
+            hits = fuse(semantic, lexical, self._context_chunks)
+            record_retrieval(chunks=len(hits), documents=len({hit.document_id for hit in hits}))
+        with rag_stage("citations"):
+            citations = citations_for(hits)
+        with rag_stage("prompt"):
+            messages = build_messages(history, question, citations)
         return PreparedChat(
             access=access,
             model=model or self._default_model,
             question=question,
-            messages=build_messages(history, question, citations),
+            messages=messages,
             citations=citations,
             external_id=external_id,
             request_id=request_id,
@@ -110,25 +122,35 @@ class ChatService:
         caller = OnBehalfOf(user_id=chat.access.user_id, workspace_id=chat.access.workspace_id)
         parts: list[str] = []
         done = Done(model=chat.model)
-        async for event in self._models.stream_chat(chat.messages, model=chat.model, caller=caller):
-            if isinstance(event, Delta):
-                parts.append(event.text)
-                yield event
-            else:
-                done = event
-        answer = "".join(parts)
-        await self._provenance.record_exchange(
-            workspace_id=chat.access.workspace_id,
-            user_id=chat.access.user_id,
-            external_id=chat.external_id,
-            question=chat.question,
-            answer=answer,
-            model=done.model,
-            chunk_ids=[c.chunk_id for c in chat.citations],
-            tokens_in=done.tokens_in,
-            tokens_out=done.tokens_out,
-            request_id=chat.request_id,
+        stream = observed_stream(
+            self._models.stream_chat(chat.messages, model=chat.model, caller=caller),
+            "rag.model",
+            attributes={"ldk.rag.stage": "model"},
+            finished=lambda elapsed, outcome: record_stage("model", elapsed, outcome),
         )
+        try:
+            async for event in stream:
+                if isinstance(event, Delta):
+                    parts.append(event.text)
+                    yield event
+                else:
+                    done = event
+        finally:
+            await close_stream(stream)
+        answer = "".join(parts)
+        with rag_stage("provenance"):
+            await self._provenance.record_exchange(
+                workspace_id=chat.access.workspace_id,
+                user_id=chat.access.user_id,
+                external_id=chat.external_id,
+                question=chat.question,
+                answer=answer,
+                model=done.model,
+                chunk_ids=[c.chunk_id for c in chat.citations],
+                tokens_in=done.tokens_in,
+                tokens_out=done.tokens_out,
+                request_id=chat.request_id,
+            )
         yield Answered(
             model=done.model,
             citations=chat.citations,

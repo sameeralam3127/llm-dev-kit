@@ -10,20 +10,21 @@
 //   install up to 1.3), so it has tables but no _prisma_migrations. It is
 //   brought to the current schema the way the old start command did (repair
 //   duplicate message positions, then `db push` WITHOUT --accept-data-loss, so
-//   it still refuses to drop data), recorded as already at 0_init, then
-//   deployed like any other.
+//   it still refuses to drop data), then recorded as already having every
+//   committed migration, since `db push` just produced that schema.
 // - migrated (_prisma_migrations exists): `migrate deploy` applies whatever
 //   is pending.
 //
 // Any refusal or failure exits non-zero, so Compose does not start web.
 import { spawnSync } from 'node:child_process'
+import { readdirSync } from 'node:fs'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 import { PrismaClient } from '@prisma/client'
 
-const BASELINE = '0_init'
 const root = join(dirname(fileURLToPath(import.meta.url)), '..')
+const MIGRATIONS = join(root, 'prisma', 'migrations')
 // The Prisma CLI asks checkpoint.prisma.io for updates unless told not to.
 const env = { ...process.env, CHECKPOINT_DISABLE: '1', PRISMA_HIDE_UPDATE_MESSAGE: '1' }
 
@@ -37,6 +38,17 @@ function run(label, args) {
 
 function prisma(...args) {
   run(`prisma ${args.join(' ')}`, [join(root, 'node_modules', 'prisma', 'build', 'index.js'), ...args])
+}
+
+/**
+ * The committed migrations, oldest first. Prisma orders them by folder name,
+ * so new ones sort after 0_init (`migrate dev` prefixes a timestamp).
+ */
+function migrations() {
+  return readdirSync(MIGRATIONS, { withFileTypes: true })
+    .filter((entry) => entry.isDirectory())
+    .map((entry) => entry.name)
+    .sort()
 }
 
 /** Names of the tables in the database's current schema. */
@@ -67,6 +79,9 @@ console.log(`migrate: ${kind} database`)
 if (kind === 'pushed') {
   run('repairing message positions', [join(root, 'prisma', 'before-push.mjs')])
   prisma('db', 'push', '--skip-generate')
-  prisma('migrate', 'resolve', '--applied', BASELINE)
+  // `db push` brought it to the current schema, which is every committed
+  // migration applied in order (a test checks they match). Recording only
+  // 0_init would make `migrate deploy` re-apply later ones on top and fail.
+  for (const name of migrations()) prisma('migrate', 'resolve', '--applied', name)
 }
 prisma('migrate', 'deploy')

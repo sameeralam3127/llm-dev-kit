@@ -52,6 +52,30 @@ function tables(path: string): string[] {
   )
 }
 
+describe('prisma/migrations', { timeout: 120_000 }, () => {
+  it('match schema.prisma, so a schema change cannot ship without its migration', () => {
+    // Exit 0: no difference. Exit 2: the schema has changes no migration makes;
+    // run `npx prisma migrate dev --name <what-changed>` and commit the folder.
+    const result = spawnSync(
+      'npx',
+      [
+        'prisma',
+        'migrate',
+        'diff',
+        '--from-migrations',
+        'prisma/migrations',
+        '--to-schema-datamodel',
+        'prisma/schema.prisma',
+        '--shadow-database-url',
+        `file:${join(dir, 'shadow.db')}`,
+        '--exit-code',
+      ],
+      { env: { ...process.env, CHECKPOINT_DISABLE: '1' }, encoding: 'utf8' },
+    )
+    expect(result.status, `${result.stdout}${result.stderr}`).toBe(0)
+  })
+})
+
 describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
   it('creates a fresh database from the migrations', () => {
     const { path, env } = newDatabase()

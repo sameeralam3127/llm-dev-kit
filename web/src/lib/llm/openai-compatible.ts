@@ -6,6 +6,7 @@ import {
   type ListModelsOptions,
   type ProviderModel,
   ProviderError,
+  type TokenUsage,
 } from '@/lib/llm/types'
 
 interface OpenAICompatibleConfig {
@@ -21,8 +22,24 @@ interface ChatCompletionChunk {
     finish_reason?: string | null
   }>
   error?: unknown
+  /** Present when the server reports token counts, usually on the last chunk. */
+  usage?: { prompt_tokens?: unknown; completion_tokens?: unknown } | null
   /** Not OpenAI: this repo's backends attach the retrieved passages here. */
   citations?: unknown
+}
+
+function tokenCount(value: unknown): number | null {
+  return typeof value === 'number' && Number.isInteger(value) && value >= 0 ? value : null
+}
+
+/** The counts in `usage`, or null when it carries no valid count at all. */
+function parseUsage(usage: ChatCompletionChunk['usage']): TokenUsage | null {
+  if (!usage || typeof usage !== 'object') return null
+  const parsed = {
+    promptTokens: tokenCount(usage.prompt_tokens),
+    completionTokens: tokenCount(usage.completion_tokens),
+  }
+  return parsed.promptTokens === null && parsed.completionTokens === null ? null : parsed
 }
 
 interface ModelListResponse {
@@ -37,6 +54,12 @@ interface ModelListResponse {
  */
 export class OpenAICompatibleProvider implements ChatProvider {
   readonly name = 'openai-compatible'
+
+  /**
+   * Set once this backend has rejected `stream_options` (some older
+   * OpenAI-compatible servers answer it with HTTP 400), so later calls skip it.
+   */
+  private usageUnsupported = false
 
   constructor(private readonly config: OpenAICompatibleConfig) {}
 
@@ -64,23 +87,34 @@ export class OpenAICompatibleProvider implements ChatProvider {
   }
 
   async *streamCompletion(request: CompletionRequest): AsyncIterable<string> {
-    const response = await this.request('/chat/completions', {
-      method: 'POST',
-      ...(request.signal ? { signal: request.signal } : {}),
-      ...(request.authorization ? { authorization: request.authorization } : {}),
-      ...(request.workspaceId ? { workspaceId: request.workspaceId } : {}),
-      body: JSON.stringify({
-        model: request.model,
-        messages: request.messages.map((message) => ({
-          role: message.role,
-          content: message.content,
-        })),
-        stream: true,
-        ...(request.temperature === undefined
-          ? {}
-          : { temperature: request.temperature }),
-      }),
-    })
+    const send = (withUsage: boolean) =>
+      this.request('/chat/completions', {
+        method: 'POST',
+        ...(request.signal ? { signal: request.signal } : {}),
+        ...(request.authorization ? { authorization: request.authorization } : {}),
+        ...(request.workspaceId ? { workspaceId: request.workspaceId } : {}),
+        allowBadRequest: withUsage,
+        body: JSON.stringify({
+          model: request.model,
+          messages: request.messages.map((message) => ({
+            role: message.role,
+            content: message.content,
+          })),
+          stream: true,
+          ...(withUsage ? { stream_options: { include_usage: true } } : {}),
+          ...(request.temperature === undefined
+            ? {}
+            : { temperature: request.temperature }),
+        }),
+      })
+
+    let response = await send(!this.usageUnsupported)
+    if (response.status === 400) {
+      // Only reachable when stream_options was sent: retry once without it.
+      await response.body?.cancel().catch(() => undefined)
+      this.usageUnsupported = true
+      response = await send(false)
+    }
 
     if (!response.body) {
       throw new ProviderError()
@@ -99,6 +133,11 @@ export class OpenAICompatibleProvider implements ChatProvider {
 
       if (chunk?.error) {
         throw new ProviderError()
+      }
+
+      if (request.onUsage) {
+        const usage = parseUsage(chunk?.usage)
+        if (usage) request.onUsage(usage)
       }
 
       if (chunk?.citations !== undefined && request.onSources) {
@@ -125,6 +164,8 @@ export class OpenAICompatibleProvider implements ChatProvider {
       signal?: AbortSignal
       authorization?: string
       workspaceId?: string
+      /** Return an HTTP 400 to the caller instead of throwing. */
+      allowBadRequest?: boolean
     },
   ): Promise<Response> {
     const credential = init.authorization ?? this.config.apiKey
@@ -157,6 +198,8 @@ export class OpenAICompatibleProvider implements ChatProvider {
       }
       throw new ProviderError('upstream_unavailable', 503)
     }
+
+    if (response.status === 400 && init.allowBadRequest) return response
 
     if (!response.ok) {
       // The response body can contain request content or internal provider details.

@@ -107,8 +107,8 @@ export function RequestSheet({ id, onClose }: { id: string | null; onClose: () =
 
   return (
     <Sheet open={id !== null} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-xl">
-        <div className="space-y-1">
+      <SheetContent side="right" className="w-full overflow-y-auto p-6 sm:max-w-xl">
+        <div className="space-y-1 pr-8">
           <SheetTitle>Answer</SheetTitle>
           <SheetDescription>
             {detail ? format(parseISO(detail.createdAt), 'EEEE d MMMM yyyy, HH:mm') : 'Loading…'} · Viewing this answer is

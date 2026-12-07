@@ -23,19 +23,20 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
 
 function Tiles({ usage }: { usage: ObsUsage }) {
   const partial = usage.tokens.reported < usage.answers
-  const tokensHint = partial ? `${usage.tokens.reported} of ${usage.answers} answers reported tokens` : 'in / out'
+  const split = `${formatTokens(usage.tokens.prompt)} in · ${formatTokens(usage.tokens.completion)} out`
+  const tokensHint = partial ? `${split} · ${usage.tokens.reported} of ${usage.answers} answers reported` : split
   return (
     <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
       <Stat label="Answers" value={usage.answers.toLocaleString('en-US')} />
       <Stat
         label="Tokens"
-        value={`${formatTokens(usage.tokens.prompt)} / ${formatTokens(usage.tokens.completion)}`}
+        value={formatTokens(usage.tokens.prompt + usage.tokens.completion)}
         hint={tokensHint}
       />
-      <Stat label="Latency p50 / p95" value={`${formatMs(usage.latency.p50)} / ${formatMs(usage.latency.p95)}`} />
+      <Stat label="Latency p95" value={formatMs(usage.latency.p95)} hint={`p50 ${formatMs(usage.latency.p50)}`} />
       <Stat label="First token p95" value={formatMs(usage.firstToken.p95)} />
       <Stat label="Error rate" value={formatPercent(usage.errorRate)} />
-      <Stat label="Feedback" value={`👍 ${usage.feedback.up} · 👎 ${usage.feedback.down}`} />
+      <Stat label="Feedback" value={`${usage.feedback.up} / ${usage.feedback.down}`} hint="good / bad" />
     </dl>
   )
 }

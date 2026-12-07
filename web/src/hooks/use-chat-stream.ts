@@ -31,6 +31,11 @@ export interface UseChatStreamResult {
   isBusy: boolean
 }
 
+/** An answer about to be regenerated: its text, failure and rating go with it. */
+export function clearedAnswer(message: ChatMessage): ChatMessage {
+  return { ...message, content: '', error: null, truncated: false, feedback: null }
+}
+
 function emptyMessage(
   chatId: string,
   role: 'user' | 'assistant',
@@ -291,7 +296,7 @@ export function useChatStream({
           // same, and showing stale follow-ups mid-regeneration is confusing.
           return prev.slice(0, targetIndex + 1).map((message, index) =>
             index === targetIndex
-              ? { ...message, content: '', error: null, truncated: false }
+              ? clearedAnswer(message)
               : message,
           )
         },

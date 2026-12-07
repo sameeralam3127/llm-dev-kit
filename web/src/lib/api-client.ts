@@ -4,6 +4,7 @@ import type {
   Folder,
   ModelInfo,
   ServiceStatus,
+  MessageFeedback,
 } from '@/types/chat'
 import type { Role } from '@/lib/roles'
 import type {
@@ -26,6 +27,7 @@ import type {
   UpdateFolderInput,
 } from '@/lib/validations/chat'
 import type { UpdateSsoProviderInput } from '@/lib/validations/sso'
+import type { FeedbackInput } from '@/lib/validations/feedback'
 
 export class ApiClientError extends Error {
   readonly status: number
@@ -84,6 +86,19 @@ export interface ListChatsParams {
 }
 
 export const api = {
+  messages: {
+    setFeedback(messageId: string, input: FeedbackInput): Promise<MessageFeedback> {
+      return request(`/api/messages/${encodeURIComponent(messageId)}/feedback`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      })
+    },
+
+    clearFeedback(messageId: string): Promise<void> {
+      return request(`/api/messages/${encodeURIComponent(messageId)}/feedback`, { method: 'DELETE' })
+    },
+  },
+
   chats: {
     list(params: ListChatsParams = {}, signal?: AbortSignal): Promise<ChatSummary[]> {
       const search = new URLSearchParams()

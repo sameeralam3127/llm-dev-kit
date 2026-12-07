@@ -43,4 +43,7 @@ export const ROUTES = {
   adminSso: '/admin/sso',
   adminSystem: '/admin/system',
   adminAudit: '/admin/audit',
+  adminObservability: '/admin/observability',
+  adminObsRequests: '/admin/observability/requests',
+  adminObsFeedback: '/admin/observability/feedback',
 } as const

@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 
 import { api, queryKeys } from '@/lib/api-client'
 import type { Role } from '@/lib/roles'
+import type { ObsRange, RequestFilter } from '@/types/observability'
 import type { SsoProviderSettings } from '@/types/sso'
 
 export function useAdminUsers() {
@@ -221,5 +222,35 @@ export function useAuditLog(prefix: string) {
     queryFn: ({ pageParam, signal }) =>
       api.admin.audit({ ...(prefix ? { prefix } : {}), ...(pageParam ? { before: pageParam } : {}) }, signal),
     getNextPageParam: (last) => last.nextBefore ?? undefined,
+  })
+}
+
+export function useObsUsage(range: ObsRange) {
+  return useQuery({
+    queryKey: queryKeys.adminObsUsage(range),
+    queryFn: ({ signal }) => api.admin.obsUsage(range, signal),
+    refetchInterval: 60_000,
+  })
+}
+
+/** Pages of answer metadata, newest first; `fetchNextPage` continues from the last cursor. */
+export function useObsRequests(filter: Omit<RequestFilter, 'cursor'>) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.adminObsRequests(filter),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      api.admin.obsRequests({ ...filter, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  })
+}
+
+/** One answer's text. Each fetch is audited, so it is never refetched in the background. */
+export function useObsRequest(id: string | null) {
+  return useQuery({
+    queryKey: queryKeys.adminObsRequest(id ?? ''),
+    queryFn: ({ signal }) => api.admin.obsRequest(id ?? '', signal),
+    enabled: id !== null,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
   })
 }

@@ -22,6 +22,7 @@ export const AUDIT_ACTIONS = [
   'document.index_cleared',
   'cache.cleared',
   'sso.provider_updated',
+  'observability.message_viewed',
 ] as const
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]

@@ -46,7 +46,13 @@ const sso = vi.hoisted(() => ({
   getAdminSsoProviders: vi.fn(async () => []),
   updateSsoProvider: vi.fn(async () => ({ id: 'github', enabled: true })),
 }))
+const observability = vi.hoisted(() => ({
+  getUsage: vi.fn(async () => ({ answers: 0 })),
+  listRequests: vi.fn(async () => ({ rows: [], nextCursor: null })),
+  getRequest: vi.fn(async () => ({ id: 'ckabcdefghij0123456789' })),
+}))
 vi.mock('@/server/audit', () => audit)
+vi.mock('@/server/services/observability-service', () => observability)
 vi.mock('@/server/services/admin-service', () => service)
 vi.mock('@/server/services/sso-service', () => sso)
 
@@ -83,7 +89,7 @@ function invoke(handler: (typeof handlers)[number]) {
     params: Promise.resolve({
       userId: 'user-1',
       keyId: 'key-1',
-      id: '0b9d7c1e-0000-4000-8000-000000000001',
+      id: handler.name.includes('/observability/') ? 'ckabcdefghij0123456789' : '0b9d7c1e-0000-4000-8000-000000000001',
     }),
   })
 }
@@ -107,6 +113,9 @@ describe('admin API routes', () => {
       'GET /api/admin/documents',
       'GET /api/admin/documents/jobs',
       'GET /api/admin/health',
+      'GET /api/admin/observability/requests',
+      'GET /api/admin/observability/requests/[id]',
+      'GET /api/admin/observability/usage',
       'GET /api/admin/overview',
       'GET /api/admin/plugins',
       'GET /api/admin/sso',
@@ -132,7 +141,12 @@ describe('admin API routes', () => {
         expect(res.status).toBe(403)
         expect(((await res.json()) as { error: { code: string } }).error.code).toBe('forbidden')
       }
-      for (const fn of [...Object.values(service), audit.listAuditEvents, ...Object.values(sso)]) {
+      for (const fn of [
+        ...Object.values(service),
+        audit.listAuditEvents,
+        ...Object.values(sso),
+        ...Object.values(observability),
+      ]) {
         expect(fn).not.toHaveBeenCalled()
       }
     },
@@ -176,6 +190,37 @@ describe('admin API routes', () => {
     )
     expect(ok.status).toBe(200)
     expect(audit.listAuditEvents).toHaveBeenCalledWith({ prefix: 'user.', before: 'abcdefghij1234' })
+  })
+
+  it('validates observability queries before reading anything', async () => {
+    signIn('admin-1')
+    const list = handlers.find((h) => h.name === 'GET /api/admin/observability/requests')!
+    for (const query of ['range=1y', 'flag=bogus', 'rating=meh', 'cursor=../x', 'review=maybe']) {
+      const res = await list.call(new Request(`http://app.test/api/admin/observability/requests?${query}`), {
+        params: Promise.resolve({}),
+      })
+      expect(res.status, query).toBe(400)
+    }
+    expect(observability.listRequests).not.toHaveBeenCalled()
+
+    const ok = await list.call(
+      new Request('http://app.test/api/admin/observability/requests?flag=slow&review=1&cursor=ckabcdefghij0123456789'),
+      { params: Promise.resolve({}) },
+    )
+    expect(ok.status).toBe(200)
+    expect(observability.listRequests).toHaveBeenCalledWith({
+      range: '7d',
+      flag: 'slow',
+      review: true,
+      cursor: 'ckabcdefghij0123456789',
+    })
+
+    const detail = handlers.find((h) => h.name === 'GET /api/admin/observability/requests/[id]')!
+    await detail.call(new Request('http://app.test/x'), { params: Promise.resolve({ id: 'ckabcdefghij0123456789' }) })
+    expect(observability.getRequest).toHaveBeenCalledWith(
+      { id: 'admin-1', email: 'admin-1@example.test' },
+      'ckabcdefghij0123456789',
+    )
   })
 
   it('refuses an upload that is not a PDF before calling the rag-service', async () => {

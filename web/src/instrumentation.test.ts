@@ -1,6 +1,9 @@
 // @vitest-environment node
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
+/** What web/.env.example used to ship; public, so it must never start a server. */
+const OLD_EXAMPLE_VALUE = ['replace', 'me', 'with', 'at', 'least', '32', 'random', 'characters'].join('-')
+
 const bootstrapAdmin = vi.fn(async () => null)
 const startRetentionSchedule = vi.fn()
 vi.mock('@/server/identity/admin', () => ({ bootstrapAdmin }))
@@ -30,9 +33,7 @@ describe('register', () => {
     }) as never)
     const logged = vi.spyOn(console, 'error').mockImplementation(() => {})
 
-    await expect(
-      registerWith({ AUTH_SECRET: 'replace-me-with-at-least-32-random-characters' }),
-    ).rejects.toThrow('exited')
+    await expect(registerWith({ AUTH_SECRET: OLD_EXAMPLE_VALUE })).rejects.toThrow('exited')
 
     expect(exit).toHaveBeenCalledWith(1)
     expect(logged.mock.calls.join(' ')).toMatch(/AUTH_SECRET is a placeholder/)

@@ -81,4 +81,6 @@ export interface AdminConfig {
   defaultModel: string
   identity: { issuer: string; audience: string }
   services: { rag: string; llm: string }
+  /** Data retention in days; 0 keeps data forever. */
+  retention: { chatDays: number; shareLinkDays: number; apiKeyDays: number }
 }

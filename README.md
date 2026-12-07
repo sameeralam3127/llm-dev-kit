@@ -491,6 +491,10 @@ The ones you are most likely to change:
 | `GATEWAY_BIND` | `127.0.0.1` | Set `0.0.0.0` to let other machines on your network in |
 | `ALLOW_REGISTRATION` | `true` | Set `false` once the admin exists. Covers password sign-up and a first GitHub or SSO sign-in |
 | `AUTH_SSO_CREATE_USERS` | `false` | With registration closed, still create an account on a first single sign-on sign-in |
+| `RETENTION_CHAT_DAYS` | unset (keep forever) | Delete chats nobody has touched for this many days, with their messages |
+| `SHARE_LINK_TTL_DAYS` | unset (keep forever) | Shared links stop working this many days after they were published |
+| `API_KEY_MAX_AGE_DAYS` | unset (keep forever) | API keys are refused this many days after they were created; the keys list shows the date |
+| `LOG_MAX_SIZE`, `LOG_MAX_FILE` | `10m`, `3` | Container log rotation: each container keeps at most this many files of this size |
 | `DEFAULT_CHAT_MODEL` | `llama3.1` | Any model you have pulled in Ollama |
 | `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | unset | Enable those providers' models for everyone |
 | `KEYCLOAK_ADMIN_PASSWORD`, `AUTH_KEYCLOAK_*` | unset | Single sign-on; see the SSO section of `.env.example` |

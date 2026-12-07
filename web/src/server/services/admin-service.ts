@@ -7,6 +7,7 @@ import { asRole, type Role } from '@/lib/roles'
 import { plural } from '@/lib/utils'
 import { ApiError, type ApiErrorCode, notFound } from '@/server/http'
 import { mintAccessToken } from '@/server/identity/tokens'
+import { retentionPolicy } from '@/server/retention'
 import type {
   ActivityDay,
   AdminApiKey,
@@ -397,5 +398,6 @@ export function getConfig(): AdminConfig {
     defaultModel: env.DEFAULT_MODEL,
     identity: { issuer: env.IDENTITY_ISSUER, audience: env.IDENTITY_AUDIENCE },
     services: { rag: env.RAG_SERVICE_URL, llm: env.LLM_SERVICE_URL },
+    retention: retentionPolicy(),
   }
 }

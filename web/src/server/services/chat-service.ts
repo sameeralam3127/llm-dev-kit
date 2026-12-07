@@ -15,6 +15,7 @@ import type {
 } from '@/lib/validations/chat'
 import { ApiError, badRequest, notFound } from '@/server/http'
 import { toChatSummaryDTO, toMessageDTO } from '@/server/mappers'
+import { cutoff, retentionPolicy } from '@/server/retention'
 import type { ChatDetail, ChatMessage, ChatSummary } from '@/types/chat'
 
 const messageInclude = {
@@ -78,15 +79,21 @@ export async function getChat(
   }
 }
 
-/** Public, read-only view used by /share/[shareId]. Never exposes the owner. */
+/**
+ * Public, read-only view used by /share/[shareId]. Never exposes the owner.
+ * With SHARE_LINK_TTL_DAYS set, a link stops resolving that long after the
+ * chat was shared, checked here so it is exact whenever cleanup last ran. A
+ * link with no recorded share date counts as expired.
+ */
 export async function getSharedChat(shareId: string): Promise<{
   title: string
   model: string
   sharedAt: string | null
   messages: ChatMessage[]
 } | null> {
+  const notBefore = cutoff(retentionPolicy().shareLinkDays)
   const chat = await db.chat.findUnique({
-    where: { shareId },
+    where: { shareId, ...(notBefore ? { sharedAt: { gte: notBefore } } : {}) },
     include: {
       messages: {
         orderBy: { position: 'asc' },

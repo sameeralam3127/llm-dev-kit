@@ -74,7 +74,7 @@ if (!url) {
 
 const names = await tables(url)
 const kind = names.has('_prisma_migrations') ? 'migrated' : names.has('User') ? 'pushed' : 'fresh'
-console.log(`migrate: ${kind} database`)
+process.stdout.write(`migrate: ${kind} database\n`)
 
 if (kind === 'pushed') {
   run('repairing message positions', [join(root, 'prisma', 'before-push.mjs')])

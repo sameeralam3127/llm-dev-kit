@@ -15,6 +15,7 @@ import type {
   ChatMessage,
   ChatSummary,
   Folder,
+  MessageFeedback,
   MessageRole,
   MessageVersion,
 } from '@/types/chat'
@@ -45,8 +46,17 @@ export function toMessageVersionDTO(row: MessageVersionRow): MessageVersion {
   }
 }
 
+function toFeedback(rows: { rating: string; comment: string | null }[] | undefined): MessageFeedback | null {
+  const row = rows?.[0]
+  if (!row || (row.rating !== 'up' && row.rating !== 'down')) return null
+  return { rating: row.rating, comment: row.comment }
+}
+
 export function toMessageDTO(
-  row: MessageRow & { versions?: MessageVersionRow[] },
+  row: MessageRow & {
+    versions?: MessageVersionRow[]
+    feedback?: { rating: string; comment: string | null }[]
+  },
 ): ChatMessage {
   return {
     id: row.id,
@@ -61,6 +71,7 @@ export function toMessageDTO(
     editedAt: row.editedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     versions: (row.versions ?? []).map(toMessageVersionDTO),
+    feedback: toFeedback(row.feedback),
   }
 }
 

@@ -20,6 +20,7 @@ import type { ChatDetail, ChatMessage, ChatSummary, MessageSource, StreamErrorCo
 
 const messageInclude = {
   versions: { orderBy: { position: 'asc' } },
+  feedback: { select: { rating: true, comment: true }, take: 1 },
 } as const
 
 interface ListChatsOptions {

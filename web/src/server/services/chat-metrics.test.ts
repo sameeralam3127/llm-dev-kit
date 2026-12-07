@@ -1,7 +1,12 @@
 // @vitest-environment node
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 
-const sqlite = vi.hoisted(async () => (await import('@/test/sqlite')).useTempSqlite('ldk-metrics-'))
+vi.hoisted(() => {
+  const { mkdtempSync } = require('node:fs') as typeof import('node:fs')
+  const { tmpdir } = require('node:os') as typeof import('node:os')
+  const { join } = require('node:path') as typeof import('node:path')
+  process.env.DATABASE_URL = `file:${join(mkdtempSync(join(tmpdir(), 'ldk-metrics-')), 'test.db')}`
+})
 
 vi.mock('@/lib/env', () => ({ getEnv: () => ({ DEFAULT_MODEL: 'llama3.1' }) }))
 vi.mock('@/server/http', () => {
@@ -21,19 +26,20 @@ vi.mock('@/server/http', () => {
 })
 
 import { db } from '@/lib/db'
+import { disposeSqlite, pushSchema } from '@/test/sqlite'
 
 import { finalizeAssistantMessage, prepareTurn } from './chat-service'
 
 let userId = ''
 
 beforeAll(async () => {
-  ;(await sqlite).pushSchema()
+  pushSchema()
   userId = (await db.user.create({ data: { email: 'metrics@example.test' } })).id
 }, 60_000)
 
 afterAll(async () => {
   await db.$disconnect()
-  ;(await sqlite).dispose()
+  disposeSqlite()
 })
 
 const metricFields = { promptTokens: true, completionTokens: true, latencyMs: true, firstTokenMs: true } as const

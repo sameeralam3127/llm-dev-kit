@@ -50,6 +50,7 @@ function emptyMessage(
     editedAt: null,
     createdAt: new Date().toISOString(),
     versions: [],
+    feedback: null,
   }
 }
 

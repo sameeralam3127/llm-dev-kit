@@ -3,7 +3,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const BASE = {
   DATABASE_URL: 'file:./test.db',
-  AUTH_SECRET: 'a-test-secret-that-is-at-least-32-characters',
+  // Any 32+ characters pass validation; built here so it is plainly not a real secret.
+  AUTH_SECRET: 'x'.repeat(32),
 }
 
 /** getEnv() caches, so each case loads a fresh copy of the module. */

@@ -372,8 +372,20 @@ async function writeTurn(
 
       await tx.message.update({
         where: { id: target.id },
-        data: { content: '', error: null, truncated: false, sources: null, model },
+        data: {
+          content: '',
+          error: null,
+          truncated: false,
+          sources: null,
+          model,
+          promptTokens: null,
+          completionTokens: null,
+          latencyMs: null,
+          firstTokenMs: null,
+        },
       })
+      // The rated answer is being replaced; its rating no longer applies.
+      await tx.messageFeedback.deleteMany({ where: { messageId: target.id } })
 
       userMessageRow = await tx.message.findUniqueOrThrow({
         where: { id: precedingUser.id },
@@ -431,6 +443,14 @@ function buildProviderMessages(
     : trimmed
 }
 
+/** What the chat route measured for one generation. */
+export interface AnswerMetrics {
+  promptTokens: number | null
+  completionTokens: number | null
+  latencyMs: number
+  firstTokenMs: number | null
+}
+
 /**
  * Commits whatever the stream produced. Called on success, on user-cancel, and
  * on upstream failure, so a partial answer is never silently lost.
@@ -443,6 +463,7 @@ export async function finalizeAssistantMessage(params: {
   truncated: boolean
   sources?: MessageSource[]
   errorCode: StreamErrorCode | null
+  metrics?: AnswerMetrics
 }): Promise<void> {
   await db.message.update({
     where: { id: params.messageId },
@@ -452,6 +473,7 @@ export async function finalizeAssistantMessage(params: {
       truncated: params.truncated,
       sources: params.sources?.length ? JSON.stringify(params.sources) : null,
       error: params.errorCode,
+      ...(params.metrics ?? {}),
     },
   })
   await touchChat(params.chatId)

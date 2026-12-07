@@ -21,6 +21,11 @@ function Stat({ label, value, hint }: { label: string; value: string; hint?: str
   )
 }
 
+/** Token totals are only meaningful when some backend reported them. */
+function tokensOrDash(usage: ObsUsage, n: number): string {
+  return usage.tokens.reported === 0 ? '—' : formatTokens(n)
+}
+
 function Tiles({ usage }: { usage: ObsUsage }) {
   const partial = usage.tokens.reported < usage.answers
   const split = `${formatTokens(usage.tokens.prompt)} in · ${formatTokens(usage.tokens.completion)} out`
@@ -30,8 +35,8 @@ function Tiles({ usage }: { usage: ObsUsage }) {
       <Stat label="Answers" value={usage.answers.toLocaleString('en-US')} />
       <Stat
         label="Tokens"
-        value={formatTokens(usage.tokens.prompt + usage.tokens.completion)}
-        hint={tokensHint}
+        value={tokensOrDash(usage, usage.tokens.prompt + usage.tokens.completion)}
+        hint={usage.tokens.reported === 0 ? 'Not reported by the model backend' : tokensHint}
       />
       <Stat label="Latency p95" value={formatMs(usage.latency.p95)} hint={`p50 ${formatMs(usage.latency.p50)}`} />
       <Stat label="First token p95" value={formatMs(usage.firstToken.p95)} />
@@ -151,7 +156,7 @@ export function UsagePanel() {
                 <tr key={m.model}>
                   <td className="px-4 py-2.5 font-mono text-xs">{m.model}</td>
                   <td className={cell}>{m.answers.toLocaleString('en-US')}</td>
-                  <td className={cell}>{formatTokens(m.tokens)}</td>
+                  <td className={cell}>{tokensOrDash(data, m.tokens)}</td>
                   <td className={cell}>{formatMs(m.p95LatencyMs)}</td>
                   <td className={cell}>{formatPercent(m.errorRate)}</td>
                   <td className={cell}>{m.down}</td>
@@ -170,7 +175,7 @@ export function UsagePanel() {
                       {u.name && <div className="text-xs text-muted-foreground">{u.email}</div>}
                     </td>
                     <td className={cell}>{u.answers.toLocaleString('en-US')}</td>
-                    <td className={cell}>{formatTokens(u.tokens)}</td>
+                    <td className={cell}>{tokensOrDash(data, u.tokens)}</td>
                   </tr>
                 ))}
               </Table>

@@ -111,9 +111,11 @@ export class OpenAICompatibleProvider implements ChatProvider {
     let response = await send(!this.usageUnsupported)
     if (response.status === 400) {
       // Only reachable when stream_options was sent: retry once without it.
+      // A retry that then succeeds shows the field was the problem; any
+      // other 400 is a bad request and must not switch usage off for good.
       await response.body?.cancel().catch(() => undefined)
-      this.usageUnsupported = true
       response = await send(false)
+      this.usageUnsupported = true
     }
 
     if (!response.body) {

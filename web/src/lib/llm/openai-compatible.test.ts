@@ -227,16 +227,16 @@ describe('token usage', () => {
     expect(bodies[2]).not.toHaveProperty('stream_options')
   })
 
-  it('does not retry a 400 that happens without stream_options', async () => {
-    const { fetchMock } = recordBodies([
+  it('keeps asking for usage after a 400 that was not about stream_options', async () => {
+    const { bodies, fetchMock } = recordBodies([
       () => new Response('bad', { status: 400 }),
       () => new Response('bad', { status: 400 }),
-      () => new Response('bad', { status: 400 }),
+      () => new Response(sse(chunk('ok'), 'data: [DONE]\n\n')),
     ])
     const p = provider()
     await expect(drain(p)).rejects.toMatchObject({ code: 'upstream_error' })
     expect(fetchMock).toHaveBeenCalledTimes(2)
-    await expect(drain(p)).rejects.toMatchObject({ code: 'upstream_error' })
-    expect(fetchMock).toHaveBeenCalledTimes(3)
+    await expect(drain(p)).resolves.toEqual(['ok'])
+    expect(bodies[2]).toHaveProperty('stream_options')
   })
 })

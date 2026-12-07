@@ -132,3 +132,20 @@ def test_every_service_rotates_its_logs() -> None:
         assert logging.get("driver") == "json-file", f"{name}: no log rotation"
         assert _default(str(options.get("max-size", ""))) == "10m", name
         assert _default(str(options.get("max-file", ""))) == "3", name
+
+
+def test_web_waits_for_its_schema_step() -> None:
+    """Migrations run once, in web-migrate, before web: never at web start, so
+    replicas never race on the schema and a refused migration stops the stack."""
+    services = _services(ROOT / "docker-compose.yml")
+    migrate, web = services["web-migrate"], services["web"]
+    assert migrate["command"] == ["node", "prisma/migrate.mjs"]
+    assert migrate["build"] == web["build"]
+    assert migrate["environment"]["DATABASE_URL"] == web["environment"]["DATABASE_URL"]
+    assert "web_data:/data" in migrate["volumes"]
+    assert migrate["restart"] == "no"
+    assert web["depends_on"]["web-migrate"]["condition"] == "service_completed_successfully"
+    # The image's own command only serves.
+    dockerfile = (ROOT / "web/Dockerfile").read_text()
+    assert 'CMD ["node", "server.js"]' in dockerfile
+    assert "db push" not in dockerfile.split("FROM base AS runtime")[1].split("CMD")[-1]

@@ -1,11 +1,12 @@
-// Runs before `prisma db push`. Message (chatId, position) is unique, and
-// databases written before that rule may hold duplicates. `db push` will not
-// add a unique index to an existing table without --accept-data-loss, a flag
-// that would also let future pushes drop data silently. So this renumbers the
-// chats that have duplicates, keeping their order (position, then creation
-// time, then id), and creates the index itself; the push then has nothing to
-// do. Positions may have gaps, so other chats keep theirs. Safe to run on a
-// fresh database and on every start.
+// Run by prisma/migrate.mjs before it brings a database created by
+// `prisma db push` (every install before migrations) up to the baseline.
+// Message (chatId, position) is unique, and databases written before that rule
+// may hold duplicates. `db push` will not add a unique index to an existing
+// table without --accept-data-loss, a flag that would also let it drop data
+// silently. So this renumbers the chats that have duplicates, keeping their
+// order (position, then creation time, then id), and creates the index itself;
+// the push then has nothing to do. Positions may have gaps, so other chats keep
+// theirs. Safe to run on a fresh database and more than once.
 import { PrismaClient } from '@prisma/client'
 
 const url = process.env.DATABASE_URL ?? ''

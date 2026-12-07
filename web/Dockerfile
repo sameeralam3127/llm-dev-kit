@@ -47,6 +47,9 @@ RUN useradd --system --uid 1001 --create-home nextjs
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+# The Prisma CLI (run by prisma/migrate.mjs) otherwise asks checkpoint.prisma.io
+# for updates on every run.
+ENV CHECKPOINT_DISABLE=1
 ENV PORT=3000
 # Standalone's server.js binds to $HOSTNAME, and Docker sets that to the
 # container ID by default, so the server would listen there instead of on a
@@ -65,8 +68,8 @@ COPY --chown=nextjs:nextjs --from=build /app/.next/static ./.next/static
 COPY --chown=nextjs:nextjs --from=build /app/public ./public
 COPY --chown=nextjs:nextjs --from=build /app/prisma ./prisma
 
-# The Prisma CLI itself is not traced: `prisma db push` runs as a shell
-# command at startup, never imported by server code, and it is a
+# The Prisma CLI itself is not traced: prisma/migrate.mjs runs it from Compose's
+# one-off web-migrate service, never from server code, and it is a
 # devDependency besides. Installed on its own, pinned to the version this
 # image built the client with (read from package.json, which standalone
 # output keeps a full copy of), rather than copying node_modules/prisma's
@@ -92,8 +95,9 @@ EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --retries=10 --start-period=20s \
   CMD node -e "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-# Push the schema on boot so a fresh volume is usable without a manual step.
-# Duplicate message positions from older versions are renumbered first, or the
-# push could not add their unique index. `server.js` is standalone's own
-# entry point, the same server `next start` ran, reading the same PORT.
-CMD ["sh", "-c", "node prisma/before-push.mjs && node node_modules/prisma/build/index.js db push --skip-generate && node server.js"]
+# The server only serves. Schema changes are committed migrations
+# (prisma/migrations), applied once before it starts by `node prisma/migrate.mjs`
+# from this same image: Compose's web-migrate service. `server.js` is
+# standalone's own entry point, the same server `next start` ran, reading the
+# same PORT.
+CMD ["node", "server.js"]

@@ -265,6 +265,12 @@ traffic without a restart.
   running (Docker Desktop restart, host sleep, or a manual `down`/`stop` are
   the usual causes) — bring it back with `docker compose up -d` and re-check
   `docker compose ps` for `healthy` status.
+- **`web` never starts, or `up` reports that `web-migrate` failed** — the
+  one-off `web-migrate` service applies the web database's migrations before
+  `web` starts; `docker compose logs web-migrate` says why it stopped. It
+  refuses any change that would drop data, for example when the database was
+  last used by a newer build with tables this one does not have: back it up
+  (`make backup`) before deciding what to do.
 - **"no local models found" in the model picker** — check Ollama is running
   (`ollama list`) and reachable from Docker. Compose defaults to
   `http://host.docker.internal:11434`. A `.env` with `OLLAMA_HOST=http://localhost:11434`

@@ -141,8 +141,9 @@ jobs:
           - service: mcp-service
             context: .
             port: ""
-          # The web image pushes its SQLite schema on boot; a throwaway path
-          # and placeholder secret are enough to prove it starts.
+          # The web server serves without touching the schema (the stack job
+          # runs the web-migrate step); a throwaway path and placeholder
+          # secret are enough to prove it starts.
           - service: web
             context: web
             target: runtime

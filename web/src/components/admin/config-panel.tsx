@@ -24,6 +24,10 @@ function Row({ label, children, hint }: { label: string; children: React.ReactNo
   )
 }
 
+function Days({ days }: { days: number }) {
+  return <span>{days > 0 ? plural(days, 'day') : 'Kept forever'}</span>
+}
+
 function OnOff({ on }: { on: boolean }) {
   return <StatusLabel status={on ? 'ok' : 'off'} label={on ? 'On' : 'Off'} className="text-sm text-foreground" />
 }
@@ -64,6 +68,15 @@ export function ConfigPanel({ config }: { config: AdminConfig }) {
         <Row label="Services">
           <span className="block font-mono text-xs">RAG {config.services.rag}</span>
           <span className="block font-mono text-xs">Models {config.services.llm}</span>
+        </Row>
+        <Row label="Chat retention" hint="RETENTION_CHAT_DAYS: chats untouched this long are deleted, with their messages.">
+          <Days days={config.retention.chatDays} />
+        </Row>
+        <Row label="Share link lifetime" hint="SHARE_LINK_TTL_DAYS: a share link stops working this long after the chat was shared.">
+          <Days days={config.retention.shareLinkDays} />
+        </Row>
+        <Row label="API key lifetime" hint="API_KEY_MAX_AGE_DAYS: a key stops working this long after it was created.">
+          <Days days={config.retention.apiKeyDays} />
         </Row>
       </dl>
     </Panel>

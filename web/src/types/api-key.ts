@@ -6,6 +6,8 @@ export interface ApiKeySummary {
   prefix: string
   createdAt: string
   lastUsedAt: string | null
+  /** When the key stops working (API_KEY_MAX_AGE_DAYS), or null if it never does. */
+  expiresAt: string | null
 }
 
 /** Returned once, at creation: the only time the full key is visible. */

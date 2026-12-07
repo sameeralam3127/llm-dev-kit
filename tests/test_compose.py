@@ -118,3 +118,17 @@ def test_chroma_persists_to_its_volume() -> None:
     chroma = _services(ROOT / "docker-compose.yml")["chroma"]
     assert chroma["image"].startswith("chromadb/chroma:1.")
     assert "chroma_data:/data" in chroma["volumes"]
+
+
+def test_every_service_rotates_its_logs() -> None:
+    """Docker's default json-file driver keeps logs forever and fills the disk
+    of a long-running host (#44). Every service, profile ones included, uses
+    the shared x-logging anchor; a new service without it fails here."""
+    services = _services(ROOT / "docker-compose.yml")
+    assert services
+    for name, service in services.items():
+        logging = service.get("logging") or {}
+        options = logging.get("options") or {}
+        assert logging.get("driver") == "json-file", f"{name}: no log rotation"
+        assert _default(str(options.get("max-size", ""))) == "10m", name
+        assert _default(str(options.get("max-file", ""))) == "3", name

@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'node:crypto'
 
 import { db } from '@/lib/db'
 import { ApiError, notFound } from '@/server/http'
+import { cutoff, expiresAt, retentionPolicy } from '@/server/retention'
 import type { ApiKeySummary, CreatedApiKey } from '@/types/api-key'
 
 export const API_KEY_PREFIX = 'sk-ldk-'
@@ -27,12 +28,14 @@ function summary(row: {
   createdAt: Date
   lastUsedAt: Date | null
 }): ApiKeySummary {
+  const expires = expiresAt(row.createdAt, retentionPolicy().apiKeyDays)
   return {
     id: row.id,
     name: row.name,
     prefix: row.prefix,
     createdAt: row.createdAt.toISOString(),
     lastUsedAt: row.lastUsedAt?.toISOString() ?? null,
+    expiresAt: expires?.toISOString() ?? null,
   }
 }
 
@@ -73,14 +76,20 @@ export async function revokeApiKey(userId: string, keyId: string): Promise<void>
   if (result.count === 0) throw notFound('API key')
 }
 
-/** The owner of a valid, unrevoked key, or null. */
+/**
+ * The owner of a valid key, or null: unrevoked and, with API_KEY_MAX_AGE_DAYS
+ * set, younger than that. Every API call with a key, from the Python services
+ * too, is exchanged here, so this is the one place a key's age is enforced.
+ */
 export async function resolveApiKey(key: string): Promise<string | null> {
   if (!key.startsWith(API_KEY_PREFIX)) return null
   const row = await db.apiKey.findUnique({
     where: { hash: hashApiKey(key) },
-    select: { id: true, userId: true, revokedAt: true, lastUsedAt: true },
+    select: { id: true, userId: true, revokedAt: true, lastUsedAt: true, createdAt: true },
   })
   if (!row || row.revokedAt) return null
+  const oldest = cutoff(retentionPolicy().apiKeyDays)
+  if (oldest && row.createdAt < oldest) return null
 
   const now = Date.now()
   if (!row.lastUsedAt || now - row.lastUsedAt.getTime() > TOUCH_AFTER_MS) {

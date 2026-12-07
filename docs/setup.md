@@ -163,6 +163,31 @@ container in the stack at once (nginx included) without anything restarting
 them. If `localhost:8080` stops responding, that's the first thing to check
 — see [Troubleshooting](#troubleshooting).
 
+## Data retention and logs
+
+Nothing is deleted unless you ask. Three settings in `.env`, each a number of
+days, turn retention on; leave one empty or `0` to keep that data forever.
+
+| Setting | What happens when it is set |
+| --- | --- |
+| `RETENTION_CHAT_DAYS` | Chats nobody has updated for this long are deleted, with their messages and edit history. |
+| `SHARE_LINK_TTL_DAYS` | A shared link stops working this long after it was published, and the cleanup job unpublishes it. Links shared before share dates were recorded count as expired. |
+| `API_KEY_MAX_AGE_DAYS` | A key is refused this long after it was created. It is not deleted: the API keys dialog shows it as expired, so you can see what to replace. |
+
+The web service runs the cleanup a minute after it starts and then every six
+hours. It logs only how many chats and links it removed, never their content.
+Running several web replicas is safe: each run deletes the same rows, and a
+second pass finds nothing left. Admins see the active policy on the
+**Admin → System** page.
+
+Restart the web service after changing a setting:
+`docker compose up -d web`.
+
+Every container's log rotates too. Docker keeps at most `LOG_MAX_FILE` files
+of `LOG_MAX_SIZE` each per container (3 × 10 MB by default), so a host left
+running does not fill its disk. Change them in `.env` and recreate the stack
+with `docker compose up -d`.
+
 ## Local development (outside Docker)
 
 ```bash

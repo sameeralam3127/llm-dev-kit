@@ -4,6 +4,17 @@ import { z } from 'zod'
  * Fail fast on misconfiguration instead of surfacing it as a runtime 500 in the
  * middle of a stream. Parsed once per process on first import.
  */
+/** A whole number of days, 0 or more; empty (as Compose passes unset) means 0, off. */
+function retentionDays(name: string) {
+  return z.preprocess(
+    (value) => (value === '' || value === undefined ? 0 : value),
+    z.coerce
+      .number({ message: `${name} must be a number of days` })
+      .int(`${name} must be a whole number of days`)
+      .min(0, `${name} cannot be negative`),
+  )
+}
+
 const serverSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
@@ -72,6 +83,15 @@ const serverSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+
+  // Data retention (#44). Each is a number of days; unset or 0 keeps data
+  // forever, so nothing changes for an install that does not opt in.
+  /** Delete chats, with their messages and versions, untouched for this long. */
+  RETENTION_CHAT_DAYS: retentionDays('RETENTION_CHAT_DAYS'),
+  /** A share link stops working this long after the chat was shared. */
+  SHARE_LINK_TTL_DAYS: retentionDays('SHARE_LINK_TTL_DAYS'),
+  /** An API key stops working this long after it was created. */
+  API_KEY_MAX_AGE_DAYS: retentionDays('API_KEY_MAX_AGE_DAYS'),
 })
 
 export type ServerEnv = z.infer<typeof serverSchema>

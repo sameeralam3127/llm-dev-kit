@@ -20,7 +20,7 @@ npm install
 cp .env.example .env          # then set AUTH_SECRET
 openssl rand -base64 32       # paste into AUTH_SECRET
 
-npm run db:push               # create the SQLite schema
+npm run db:deploy             # create the SQLite schema from prisma/migrations
 npm run db:seed               # optional demo account + example chat
 npm run dev                   # http://localhost:3000
 ```
@@ -209,10 +209,35 @@ This app is the identity service the rest of the stack trusts
 | `npm run lint` | ESLint |
 | `npm test` | Vitest (jsdom): Markdown splitting, render counts, streaming behaviour |
 | `npm run bench` | Streaming render cost, old vs new Markdown (not run in CI) |
-| `npm run db:push` | Apply the schema without a migration |
-| `npm run db:migrate` | Create and apply a migration |
+| `npm run db:deploy` | Apply the committed migrations; what Compose's `web-migrate` service runs |
+| `npm run db:migrate` | Create a migration from a schema change, and apply it |
+| `npm run db:push` | Prototype a schema change without a migration (then create one with `db:migrate`) |
 | `npm run db:seed` | Demo account and example chat |
 | `npm run db:studio` | Prisma Studio |
+
+## Changing the database schema
+
+Schema changes ship as committed migrations in `prisma/migrations`. In Compose,
+the one-off `web-migrate` service applies them (`node prisma/migrate.mjs`) and
+exits, and `web` starts only after it succeeds. The server never changes the
+schema itself, so replicas never race on it, and a change that would lose
+data stops the stack instead of starting on a stale schema.
+
+To change the schema:
+
+1. Edit `prisma/schema.prisma`.
+2. Run `npx prisma migrate dev --name <what-changed>`, for example
+   `--name add_chat_tags`. This writes `prisma/migrations/<timestamp>_<name>/migration.sql`,
+   applies it to your local database, and regenerates the client.
+3. Read the generated SQL. SQLite rebuilds a table to change a column, so check
+   that nothing is dropped that holds data.
+4. Commit the migration folder with the schema change.
+
+Databases created before migrations existed (by `prisma db push`, up to 1.3)
+are upgraded by the same step on their first start: it brings them to the
+current schema without dropping data (it refuses if it would), records them as
+already at `0_init`, then applies anything newer. `docker compose logs
+web-migrate` shows which case ran.
 
 ## Environment
 

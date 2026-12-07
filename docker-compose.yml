@@ -58,6 +58,24 @@ services:
 
   # ---------------------------------------------------------------- frontend
   # Next.js chat app: accounts, persistent history, folders, sharing.
+  # Applies the web database's committed migrations (web/prisma/migrations),
+  # then exits. web starts only once it has succeeded, so the server itself
+  # never changes the schema, and a refused migration (one that would lose
+  # data) stops the stack instead of starting web on a stale schema. Same image
+  # as web; `docker compose logs web-migrate` shows what it did.
+  web-migrate:
+    build:
+      context: ./web
+    command: ["node", "prisma/migrate.mjs"]
+    environment:
+      DATABASE_URL: file:/data/web.db
+    volumes:
+      - web_data:/data
+    healthcheck:
+      disable: true
+    logging: *default-logging
+    restart: "no"
+
   web:
     logging: *default-logging
     build:
@@ -100,9 +118,12 @@ services:
         limits:
           cpus: "1.0"
           memory: 768M
-    # No depends_on: the web app never calls rag-service at boot, only when
-    # someone chats, so it starts at once and the sign-in page shows while the
-    # backend is still starting.
+    # Only the schema step: the web app never calls rag-service at boot, only
+    # when someone chats, so it starts at once and the sign-in page shows while
+    # the backend is still starting.
+    depends_on:
+      web-migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s

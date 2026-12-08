@@ -80,6 +80,36 @@ curl -X POST -H "Authorization: Bearer $KEY" http://localhost:8080/api/rag/docum
 
 There is no way to remove a single document.
 
+### Watch usage and answer quality
+
+**Admin** → **Observability** shows how the chat is used and which answers
+went wrong. It reads the app's own database and needs no extra services.
+
+- **Usage:** answers, tokens, response time (p50 and p95), time to the first
+  word, error rate and ratings for the last 24 hours, 7 days or 30 days. It
+  breaks them down by day, by model and by the heaviest users. Token counts
+  appear only when the model backend reports them (core-api, Ollama and most
+  OpenAI-compatible servers do). Otherwise the page shows "—".
+- **Requests:** every answer, newest first, with its tokens, timing, flags and
+  rating. Open one to read the question, the answer and its sources. **Each
+  opening is written to the audit log**, so admins cannot read conversations
+  without leaving a record.
+- **Feedback:** answers someone rated 👎, and answers the app flagged by
+  itself.
+
+The app flags an answer, without asking a model, when it:
+
+| Flag | Meaning |
+| --- | --- |
+| Error | The model backend failed. |
+| Cut off | The answer stopped early. |
+| No sources | Answering from documents, but nothing relevant was found. |
+| No citations | Passages were found, but the answer cites none of them. |
+| Slow | It took longer than `OBS_SLOW_MS` (default `20000`, in milliseconds). |
+
+Only chats in this app are counted. Requests sent straight to the API with a
+key are not.
+
 ### Roles
 
 | Role | Can |
@@ -206,6 +236,8 @@ Useful while chatting:
 - **Organise:** pin chats, or put them in folders from the sidebar.
 - **Share:** the share button publishes a read-only copy of a chat. Anyone with
   the link can read it without signing in, until you turn sharing off.
+- **Rate:** 👍 or 👎 under an answer tells the host how it went. A 👎 asks,
+  optionally, what was wrong. Regenerating an answer clears its rating.
 
 ### What to expect from answers
 
@@ -227,7 +259,8 @@ Useful while chatting:
   can appear in anyone's answer. Per-user documents arrive in Phase 5
   ([#15](https://github.com/sameeralam3127/llm-dev-kit/issues/15)).
 - **The host can read everything.** Chats are stored in a database on the
-  host's machine.
+  host's machine. Admins can open any answer from **Admin** → **Observability**,
+  and each time they do, it is recorded in the audit log.
 
 ## Other ways to ask questions
 

@@ -4,6 +4,7 @@ import type {
   Folder,
   ModelInfo,
   ServiceStatus,
+  MessageFeedback,
 } from '@/types/chat'
 import type { Role } from '@/lib/roles'
 import type {
@@ -26,6 +27,8 @@ import type {
   UpdateFolderInput,
 } from '@/lib/validations/chat'
 import type { UpdateSsoProviderInput } from '@/lib/validations/sso'
+import type { FeedbackInput } from '@/lib/validations/feedback'
+import type { ObsRange, ObsUsage, RequestDetail, RequestFilter, RequestPage } from '@/types/observability'
 
 export class ApiClientError extends Error {
   readonly status: number
@@ -84,6 +87,19 @@ export interface ListChatsParams {
 }
 
 export const api = {
+  messages: {
+    setFeedback(messageId: string, input: FeedbackInput): Promise<MessageFeedback> {
+      return request(`/api/messages/${encodeURIComponent(messageId)}/feedback`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      })
+    },
+
+    clearFeedback(messageId: string): Promise<void> {
+      return request(`/api/messages/${encodeURIComponent(messageId)}/feedback`, { method: 'DELETE' })
+    },
+  },
+
   chats: {
     list(params: ListChatsParams = {}, signal?: AbortSignal): Promise<ChatSummary[]> {
       const search = new URLSearchParams()
@@ -236,6 +252,25 @@ export const api = {
       const suffix = query.size ? `?${query}` : ''
       return request(`/api/admin/audit${suffix}`, { signal })
     },
+
+    obsUsage(range: ObsRange, signal?: AbortSignal): Promise<ObsUsage> {
+      return request(`/api/admin/observability/usage?range=${range}`, { signal })
+    },
+
+    obsRequests(filter: RequestFilter, signal?: AbortSignal): Promise<RequestPage> {
+      const query = new URLSearchParams({ range: filter.range })
+      if (filter.model) query.set('model', filter.model)
+      if (filter.userId) query.set('userId', filter.userId)
+      if (filter.flag) query.set('flag', filter.flag)
+      if (filter.rating) query.set('rating', filter.rating)
+      if (filter.review) query.set('review', '1')
+      if (filter.cursor) query.set('cursor', filter.cursor)
+      return request(`/api/admin/observability/requests?${query}`, { signal })
+    },
+
+    obsRequest(id: string, signal?: AbortSignal): Promise<RequestDetail> {
+      return request(`/api/admin/observability/requests/${encodeURIComponent(id)}`, { signal })
+    },
   },
 
   keys: {
@@ -283,4 +318,7 @@ export const queryKeys = {
   adminJobs: () => ['admin', 'documents', 'jobs'] as const,
   adminPlugins: () => ['admin', 'plugins'] as const,
   adminAudit: (prefix: string) => ['admin', 'audit', prefix] as const,
+  adminObsUsage: (range: string) => ['admin', 'observability', 'usage', range] as const,
+  adminObsRequests: (filter: object) => ['admin', 'observability', 'requests', filter] as const,
+  adminObsRequest: (id: string) => ['admin', 'observability', 'request', id] as const,
 }

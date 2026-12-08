@@ -1,5 +1,5 @@
 import { type BackendOptions, backendOptions, getChatProvider, noteModelHost } from '@/lib/llm'
-import { ProviderError } from '@/lib/llm/types'
+import { ProviderError, type TokenUsage } from '@/lib/llm/types'
 import { serviceErrorMessage } from '@/lib/service-errors'
 import { sendMessageSchema } from '@/lib/validations/chat'
 import { ApiError, jsonError, parseBody, requireUser, toApiError } from '@/server/http'
@@ -77,6 +77,9 @@ export async function POST(request: Request) {
 
       let failure: StreamErrorCode | null = null
       let sources: MessageSource[] = []
+      let usage: TokenUsage | null = null
+      let firstTokenAt: number | null = null
+      const startedAt = performance.now()
 
       try {
         for await (const delta of provider.streamCompletion({
@@ -87,8 +90,12 @@ export async function POST(request: Request) {
             sources = received
             safeEnqueue({ type: 'sources', sources: received })
           },
+          onUsage: (received) => {
+            usage = received
+          },
           ...backend,
         })) {
+          if (firstTokenAt === null && delta.length > 0) firstTokenAt = performance.now()
           accumulated += delta
           safeEnqueue({ type: 'delta', text: delta })
         }
@@ -98,6 +105,8 @@ export async function POST(request: Request) {
         }
       }
 
+      const endedAt = performance.now()
+      const reported = usage as TokenUsage | null
       const cancelled = request.signal.aborted || upstream.signal.aborted
       const truncated = cancelled || Boolean(failure)
 
@@ -114,6 +123,12 @@ export async function POST(request: Request) {
           sources,
           // A stopped generation is a user decision, not an error to flag.
           errorCode: cancelled ? null : failure,
+          metrics: {
+            promptTokens: reported?.promptTokens ?? null,
+            completionTokens: reported?.completionTokens ?? null,
+            latencyMs: Math.round(endedAt - startedAt),
+            firstTokenMs: firstTokenAt === null ? null : Math.round(firstTokenAt - startedAt),
+          },
         })
       } catch {
         console.error('[chat] failed to persist assistant message')

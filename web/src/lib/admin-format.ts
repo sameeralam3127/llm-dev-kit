@@ -34,6 +34,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'document.index_cleared': 'Cleared the document index',
   'cache.cleared': 'Cleared cached answers',
   'sso.provider_updated': 'Updated SSO settings',
+  'observability.message_viewed': 'Viewed an answer',
 }
 
 /** The filter options of the audit viewer: an action family and its label. */
@@ -44,6 +45,7 @@ export const AUDIT_FILTERS = [
   { prefix: 'document.', label: 'Documents' },
   { prefix: 'cache.', label: 'Cache' },
   { prefix: 'sso.', label: 'SSO' },
+  { prefix: 'observability.', label: 'Observability' },
 ] as const
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')

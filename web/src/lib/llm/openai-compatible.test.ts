@@ -125,3 +125,118 @@ describe('acting in a workspace', () => {
     expect(seen).toEqual(['ws-1', 'ws-1', null])
   })
 })
+
+describe('token usage', () => {
+  const sse = (...frames: string[]) => frames.join('')
+  const usageFrame = (usage: unknown, extra: Record<string, unknown> = {}) =>
+    `data: ${JSON.stringify({ choices: [], usage, ...extra })}\n\n`
+
+  async function drain(provider: OpenAICompatibleProvider, onUsage = vi.fn(), onSources = vi.fn()) {
+    const parts: string[] = []
+    for await (const part of provider.streamCompletion({
+      model: 'llama3.1',
+      messages: [{ role: 'user', content: 'hi' }],
+      onUsage,
+      onSources,
+    })) {
+      parts.push(part)
+    }
+    return parts
+  }
+
+  function recordBodies(responses: Array<() => Response>) {
+    const bodies: Array<Record<string, unknown>> = []
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)) as Record<string, unknown>)
+      const next = responses.shift()
+      if (!next) throw new Error('unexpected fetch')
+      return next()
+    })
+    vi.stubGlobal('fetch', fetchMock)
+    return { bodies, fetchMock }
+  }
+
+  const provider = () => new OpenAICompatibleProvider({ baseUrl: 'http://usage.test/v1', timeoutMs: 5000 })
+
+  it('sends stream_options.include_usage', async () => {
+    const { bodies } = recordBodies([() => new Response(sse(chunk('ok'), 'data: [DONE]\n\n'))])
+    await drain(provider())
+    expect(bodies[0]?.stream_options).toEqual({ include_usage: true })
+  })
+
+  it('reports usage from a final chunk with empty choices', async () => {
+    recordBodies([
+      () =>
+        new Response(
+          sse(chunk('Hi'), usageFrame({ prompt_tokens: 12, completion_tokens: 3 }), 'data: [DONE]\n\n'),
+        ),
+    ])
+    const onUsage = vi.fn()
+    await expect(drain(provider(), onUsage)).resolves.toEqual(['Hi'])
+    expect(onUsage).toHaveBeenCalledOnce()
+    expect(onUsage).toHaveBeenCalledWith({ promptTokens: 12, completionTokens: 3 })
+  })
+
+  it('reports usage alongside citations', async () => {
+    const citations = [{ index: 1, title: 'Policy.pdf', page: 2, snippet: 'Remote work is allowed.' }]
+    const final = `data: ${JSON.stringify({
+      choices: [{ index: 0, delta: {}, finish_reason: 'stop' }],
+      usage: { prompt_tokens: 40, completion_tokens: 9, total_tokens: 49 },
+      citations,
+    })}\n\n`
+    recordBodies([() => new Response(sse(chunk('Yes [1].'), final, 'data: [DONE]\n\n'))])
+    const onUsage = vi.fn()
+    const onSources = vi.fn()
+    await drain(provider(), onUsage, onSources)
+    expect(onSources).toHaveBeenCalledWith(citations)
+    expect(onUsage).toHaveBeenCalledWith({ promptTokens: 40, completionTokens: 9 })
+  })
+
+  it('ignores negative, fractional or non-numeric counts', async () => {
+    recordBodies([
+      () =>
+        new Response(
+          sse(
+            chunk('a'),
+            usageFrame({ prompt_tokens: -1, completion_tokens: 2.5 }),
+            usageFrame({ prompt_tokens: 7, completion_tokens: 'x' }),
+            'data: [DONE]\n\n',
+          ),
+        ),
+    ])
+    const onUsage = vi.fn()
+    await drain(provider(), onUsage)
+    expect(onUsage).toHaveBeenCalledOnce()
+    expect(onUsage).toHaveBeenCalledWith({ promptTokens: 7, completionTokens: null })
+  })
+
+  it('retries once without stream_options when the backend returns 400', async () => {
+    const { bodies, fetchMock } = recordBodies([
+      () => new Response('bad', { status: 400 }),
+      () => new Response(sse(chunk('ok'), 'data: [DONE]\n\n')),
+      () => new Response(sse(chunk('again'), 'data: [DONE]\n\n')),
+    ])
+    const p = provider()
+    await expect(drain(p)).resolves.toEqual(['ok'])
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    expect(bodies[0]).toHaveProperty('stream_options')
+    expect(bodies[1]).not.toHaveProperty('stream_options')
+
+    await expect(drain(p)).resolves.toEqual(['again'])
+    expect(fetchMock).toHaveBeenCalledTimes(3)
+    expect(bodies[2]).not.toHaveProperty('stream_options')
+  })
+
+  it('keeps asking for usage after a 400 that was not about stream_options', async () => {
+    const { bodies, fetchMock } = recordBodies([
+      () => new Response('bad', { status: 400 }),
+      () => new Response('bad', { status: 400 }),
+      () => new Response(sse(chunk('ok'), 'data: [DONE]\n\n')),
+    ])
+    const p = provider()
+    await expect(drain(p)).rejects.toMatchObject({ code: 'upstream_error' })
+    expect(fetchMock).toHaveBeenCalledTimes(2)
+    await expect(drain(p)).resolves.toEqual(['ok'])
+    expect(bodies[2]).toHaveProperty('stream_options')
+  })
+})

@@ -13,6 +13,7 @@ import * as React from 'react'
 
 import { BrandMark } from '@/components/brand/brand-mark'
 import { MessageEditor } from '@/components/chat/message-editor'
+import { MessageFeedback } from '@/components/chat/message-feedback'
 import { MessageSources } from '@/components/chat/message-sources'
 import { VersionSwitcher } from '@/components/chat/version-switcher'
 import { CitationProvider } from '@/components/markdown/citations'
@@ -128,7 +129,7 @@ export const MessageItem = React.memo(function MessageItem({
   const actionRow = !readOnly && !isStreaming && !(message.error && !displayed) && (
     <div
       className={cn(
-        'mt-2 flex items-center gap-0.5 transition-opacity',
+        'mt-2 flex flex-wrap items-center gap-0.5 transition-opacity',
         isUser && 'justify-end',
         // Always visible on touch, where there is no hover to reveal it.
         'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100',
@@ -173,6 +174,8 @@ export const MessageItem = React.memo(function MessageItem({
         </ActionButton>
       )}
 
+      {/* Ratings belong to the current, finished answer. */}
+      {!isUser && !isViewingOlder && !message.error && displayed && <MessageFeedback message={message} />}
     </div>
   )
 

@@ -76,6 +76,8 @@ const serverSchema = z.object({
     .transform((value) => (value && !value.startsWith('sk-local') ? value : undefined)),
   DEFAULT_MODEL: z.string().default('llama3.1'),
   LLM_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
+  /** Answers slower than this are flagged "slow" on the admin observability pages. */
+  OBS_SLOW_MS: z.coerce.number().int().positive().default(20_000),
 
   /** Base URLs the admin health page checks. */
   RAG_SERVICE_URL: z.string().url().default('http://localhost:8020'),

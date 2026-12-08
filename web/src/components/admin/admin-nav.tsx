@@ -3,12 +3,15 @@
 import {
   Activity,
   ArrowLeft,
+  BarChart3,
   FileText,
   KeyRound,
   LayoutDashboard,
+  ListTree,
   type LucideIcon,
   ScrollText,
   ShieldCheck,
+  ThumbsDown,
   Users,
 } from 'lucide-react'
 import Link from 'next/link'
@@ -39,6 +42,14 @@ export const ADMIN_SECTIONS: { label: string; items: NavItem[] }[] = [
     ],
   },
   {
+    label: 'Observability',
+    items: [
+      { href: ROUTES.adminObservability, label: 'Usage', icon: BarChart3 },
+      { href: ROUTES.adminObsRequests, label: 'Requests', icon: ListTree },
+      { href: ROUTES.adminObsFeedback, label: 'Feedback', icon: ThumbsDown },
+    ],
+  },
+  {
     label: 'System',
     items: [
       { href: ROUTES.adminSso, label: 'Sign-in providers', icon: ShieldCheck },
@@ -50,13 +61,20 @@ export const ADMIN_SECTIONS: { label: string; items: NavItem[] }[] = [
 
 const ITEMS = ADMIN_SECTIONS.flatMap((section) => section.items)
 
-/** The item for `pathname`: an exact match for Overview, a prefix for the rest. */
+const matches = (pathname: string, href: string) =>
+  pathname === href || pathname.startsWith(`${href}/`)
+
+/**
+ * The item for `pathname`: an exact match for Overview, otherwise the longest
+ * matching prefix, so /admin/observability/requests is Requests, not Usage.
+ */
 export function currentAdminItem(pathname: string): NavItem {
-  return (
-    ITEMS.find((item) =>
-      item.href === ROUTES.admin ? pathname === item.href : pathname.startsWith(item.href),
-    ) ?? OVERVIEW
-  )
+  let best: NavItem | undefined
+  for (const item of ITEMS) {
+    if (item.href === ROUTES.admin) continue
+    if (matches(pathname, item.href) && item.href.length > (best?.href.length ?? 0)) best = item
+  }
+  return best ?? OVERVIEW
 }
 
 interface AdminNavProps {

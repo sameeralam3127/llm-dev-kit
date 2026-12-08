@@ -102,6 +102,7 @@ function message(id: string, role: 'user' | 'assistant', content: string, positi
     editedAt: null,
     createdAt: '2026-01-01T00:00:00.000Z',
     versions: [],
+    feedback: null,
   } satisfies ChatMessage
 }
 

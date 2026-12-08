@@ -29,11 +29,12 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  accounts Account[]
-  sessions Session[]
-  chats    Chat[]
-  folders  Folder[]
-  apiKeys  ApiKey[]
+  accounts        Account[]
+  sessions        Session[]
+  chats           Chat[]
+  folders         Folder[]
+  apiKeys         ApiKey[]
+  messageFeedback MessageFeedback[]
 
   @@index([email])
 }
@@ -135,10 +136,10 @@ model SigningKey {
 /// The digest binds the code to an email. A null expiry rejects older codes
 /// that were issued before this field existed.
 model SetupCode {
-  id        String   @id
+  id        String    @id
   hash      String?
   expiresAt DateTime?
-  createdAt DateTime @default(now())
+  createdAt DateTime  @default(now())
 }
 
 // ---------------------------------------------------------------------------
@@ -162,20 +163,20 @@ model Folder {
 }
 
 model Chat {
-  id           String   @id @default(cuid())
-  title        String   @default("New chat")
+  id           String    @id @default(cuid())
+  title        String    @default("New chat")
   /// Model id as understood by the provider, e.g. "llama3.1" or "openai/gpt-4o".
   model        String
   systemPrompt String?
-  pinned       Boolean  @default(false)
-  archived     Boolean  @default(false)
+  pinned       Boolean   @default(false)
+  archived     Boolean   @default(false)
   /// Public share slug; null when the chat is private.
-  shareId      String?  @unique
+  shareId      String?   @unique
   sharedAt     DateTime?
   userId       String
   folderId     String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   folder   Folder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
@@ -186,34 +187,67 @@ model Chat {
 }
 
 model Message {
-  id     String @id @default(cuid())
-  chatId String
+  id               String    @id @default(cuid())
+  chatId           String
   /// "user" | "assistant" | "system" — validated by MessageRoleSchema.
-  role   String
-  content String
+  role             String
+  content          String
   /// Monotonic ordering within a chat; gaps are allowed.
-  position Int
+  position         Int
   /// Model that produced an assistant message.
-  model    String?
+  model            String?
   /// Set when generation failed, so the UI can offer a retry.
-  error    String?
+  error            String?
   /// Streaming was cut short (user stop / disconnect).
-  truncated Boolean @default(false)
+  truncated        Boolean   @default(false)
   /// JSON array of the passages an assistant answer drew on, in citation
   /// order. Text rather than Json so the column is the same on SQLite and
   /// PostgreSQL; read through toMessageDTO.
-  sources   String?
-  editedAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  sources          String?
+  editedAt         DateTime?
+  /// Answer metrics for the latest generation of an assistant message, set
+  /// when it is finalized. Null when the backend did not report usage, and
+  /// on rows written before these were recorded. Regenerate resets them.
+  promptTokens     Int?
+  completionTokens Int?
+  /// Request start to the end of the stream, in milliseconds.
+  latencyMs        Int?
+  /// Request start to the first non-empty piece of text, in milliseconds.
+  firstTokenMs     Int?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
-  chat     Chat             @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  chat     Chat              @relation(fields: [chatId], references: [id], onDelete: Cascade)
   versions MessageVersion[]
+  feedback MessageFeedback[]
 
   /// Unique: two messages at one position meant a lost turn. Existing
   /// duplicates are renumbered before the schema is pushed
   /// (prisma/before-push.mjs).
   @@unique([chatId, position])
+  /// The admin observability pages list and aggregate answers by time.
+  @@index([role, createdAt])
+}
+
+/// A user's thumbs up or down on an assistant answer. Only the chat's owner
+/// can rate, so there is at most one row per message in practice. Removed
+/// when the answer is regenerated, because the rated text no longer exists.
+model MessageFeedback {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  /// "up" | "down" — validated by feedbackSchema.
+  rating    String
+  /// Optional note on a rating, at most 1000 characters.
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([rating, createdAt])
 }
 
 /// Previous contents of an assistant message, so the UI can page through

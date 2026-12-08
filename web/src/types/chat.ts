@@ -18,6 +18,15 @@ export interface ChatMessage {
   createdAt: string
   /** Archived previous answers, oldest first. Assistant messages only. */
   versions: MessageVersion[]
+  /** The owner's rating of this answer. Assistant messages only. */
+  feedback: MessageFeedback | null
+}
+
+export type FeedbackRating = 'up' | 'down'
+
+export interface MessageFeedback {
+  rating: FeedbackRating
+  comment: string | null
 }
 
 /** One retrieved passage. `index` is the number the answer cites as [n]. */

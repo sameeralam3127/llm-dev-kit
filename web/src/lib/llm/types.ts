@@ -6,6 +6,12 @@ export interface ProviderMessage {
   content: string
 }
 
+/** Token counts a backend reported for one answer. Null when it did not say. */
+export interface TokenUsage {
+  promptTokens: number | null
+  completionTokens: number | null
+}
+
 export interface CompletionRequest {
   model: string
   messages: ProviderMessage[]
@@ -17,6 +23,8 @@ export interface CompletionRequest {
   workspaceId?: string
   /** Called when the backend reports which passages it answered from. */
   onSources?: (sources: MessageSource[]) => void
+  /** Called when the backend reports token usage, usually on the last chunk. */
+  onUsage?: (usage: TokenUsage) => void
 }
 
 export interface ListModelsOptions {

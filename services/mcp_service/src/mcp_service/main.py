@@ -10,19 +10,35 @@ clients see no difference.
 import asyncio
 import json
 from collections.abc import Mapping
+from time import perf_counter
 from typing import Any
 
+import httpx
 import mcp.types as types
 from mcp.server.lowlevel import Server
 from mcp.server.stdio import stdio_server
+from opentelemetry import metrics
 
 from devkit_common.config import Settings, get_settings
 from ldk_core.auth import credential_scope
 from ldk_core.observability import configure_logging, correlation_scope, get_logger
+from ldk_core.observability.telemetry import (
+    initialize_telemetry,
+    operation,
+    safe_event,
+    telemetry_enabled,
+)
 from ldk_core.plugins import TOOL, PluginKind, PluginRegistry
 from ldk_core.ports import Tool
 
 _log = get_logger(__name__)
+_meter = metrics.get_meter("mcp_service")
+_invocations = _meter.create_counter("ldk.mcp.tool.invocations", unit="{call}")
+_duration = _meter.create_histogram(
+    "ldk.mcp.tool.duration",
+    unit="s",
+    explicit_bucket_boundaries_advisory=(0.005, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 5, 30, 120, 300),
+)
 
 
 def build_registry(settings: Settings) -> PluginRegistry:
@@ -82,8 +98,34 @@ def create_server(name: str, tools: list[Tool], *, api_key: str | None = None) -
         # stdio has no request headers: give each call its own id and the
         # configured key, both of which the tools forward to the services.
         # The services verify the key; this process does not.
-        with correlation_scope(), credential_scope(api_key):
-            result = await tool.invoke(arguments, principal=None)
+        started = perf_counter()
+        outcome = "success"
+        with correlation_scope(), credential_scope(api_key), operation("mcp.tool.invoke") as span:
+            try:
+                result = await tool.invoke(arguments, principal=None)
+            except asyncio.CancelledError:
+                outcome = "cancelled"
+                raise
+            except Exception as exc:
+                timeout_types = (TimeoutError, httpx.TimeoutException)
+                outcome = (
+                    "timeout"
+                    if isinstance(exc, timeout_types) or isinstance(exc.__cause__, timeout_types)
+                    else "error"
+                )
+                raise
+            finally:
+                span.set_attribute("ldk.outcome", outcome)
+                if telemetry_enabled():
+                    attributes = {"ldk.outcome": outcome}
+                    _invocations.add(1, attributes)
+                    _duration.record(perf_counter() - started, attributes)
+                    if outcome in {"error", "timeout"}:
+                        safe_event(
+                            "Operation failed",
+                            {**attributes, "ldk.operation": "mcp.tool.invoke"},
+                            error=True,
+                        )
         return _content(result), {"result": result}
 
     return server
@@ -111,6 +153,7 @@ async def serve() -> None:
     settings = get_settings()
     # stdout carries the MCP protocol; logs go to stderr.
     configure_logging(service="mcp-service", level=settings.log_level, fmt=settings.log_format)
+    initialize_telemetry("mcp-service")
     registry = build_registry(settings)
     if not settings.ldk_api_key:
         _log.warning("LDK_API_KEY is not set: tool calls will be refused with 401")

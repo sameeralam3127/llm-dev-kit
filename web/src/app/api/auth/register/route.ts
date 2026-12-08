@@ -5,14 +5,19 @@ import { db } from '@/lib/db'
 import { getEnv } from '@/lib/env'
 import { registerSchema } from '@/lib/validations/auth'
 import { claimFirstAdmin, ensureRolesStarted } from '@/server/identity/admin'
-import { ApiError, parseBody, withErrorHandling } from '@/server/http'
+import { ApiError, jsonError, parseBody, withErrorHandling } from '@/server/http'
+import { observeRoute, recordRateRejection } from '@/server/observability'
 import { clientKey, RATE_LIMITS, rateLimit } from '@/server/rate-limit'
 
 export const runtime = 'nodejs'
 
 const PUBLIC_USER = { id: true, name: true, email: true, role: true } as const
 
-export const POST = withErrorHandling(async (request: Request) => {
+export function POST(request: Request) {
+  return observeRoute(request, '/api/auth/register', 'POST', () => register(request))
+}
+
+const register = withErrorHandling(async (request: Request) => {
   if (!getEnv().ALLOW_REGISTRATION) {
     throw new ApiError('forbidden', 'Registration is disabled on this instance')
   }
@@ -23,10 +28,11 @@ export const POST = withErrorHandling(async (request: Request) => {
     RATE_LIMITS.register.windowMs,
   )
   if (!limit.ok) {
-    throw new ApiError(
+    recordRateRejection('register')
+    return jsonError(new ApiError(
       'rate_limited',
       `Too many sign-up attempts. Try again in ${limit.retryAfterSeconds}s.`,
-    )
+    ), { 'Retry-After': String(limit.retryAfterSeconds) })
   }
 
   const { name, email, password, setupCode } = await parseBody(request, registerSchema)

@@ -15,6 +15,7 @@ export function getChatProvider(): ChatProvider {
     const env = getEnv()
     provider = new OpenAICompatibleProvider({
       baseUrl: backendBaseUrl(),
+      internal: Boolean(env.CORE_API_URL),
       ...(env.LLM_API_KEY ? { apiKey: env.LLM_API_KEY } : {}),
       timeoutMs: env.LLM_REQUEST_TIMEOUT_MS,
     })

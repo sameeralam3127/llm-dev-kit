@@ -683,6 +683,7 @@ More in [docs/setup.md](docs/setup.md#troubleshooting).
 | [docs/v2/MIGRATION.md](docs/v2/MIGRATION.md) | Upgrade clients to API keys |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Understand request flows and the Docker build |
 | [docs/v2/PLAN.md](docs/v2/PLAN.md) | See how the v1 features were planned and built |
+| [Observability](docs/v3/OBSERVABILITY.md) | Run the optional OpenTelemetry stack and verify v3 traces and dashboards |
 | [docs/v3/ROADMAP.md](docs/v3/ROADMAP.md) | See where the project is going next |
 | [web/README.md](web/README.md) | Work on the web app |
 

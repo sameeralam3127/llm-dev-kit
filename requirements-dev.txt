@@ -1,6 +1,6 @@
 # Everything needed to test, lint and typecheck the Python services locally
 # and in CI: each service's runtime deps plus the dev tools.
--e ./services/core
+-e ./services/core[telemetry]
 -e ./services/plugins/ollama
 -e ./services/plugins/litellm
 -e ./services/plugins/chroma

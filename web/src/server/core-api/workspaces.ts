@@ -2,6 +2,7 @@ import 'server-only'
 
 import { ProviderError } from '@/lib/llm/types'
 import { asRole, type Role } from '@/lib/roles'
+import { internalTraceHeaders } from '@/server/observability'
 
 /**
  * In the lite profile every web user works in one shared team workspace in
@@ -42,7 +43,12 @@ export async function teamWorkspaceId(
       `${baseUrl.replace(/\/$/, '')}/api/v1/internal/team-members/${encodeURIComponent(userId)}`,
       {
         method: 'PUT',
-        headers: { Authorization: `Bearer ${serviceToken}`, 'Content-Type': 'application/json' },
+        headers: {
+          Authorization: `Bearer ${serviceToken}`,
+          'Content-Type': 'application/json',
+          ...internalTraceHeaders(),
+        },
+        redirect: 'error',
         body: JSON.stringify({ role }),
         cache: 'no-store',
       },

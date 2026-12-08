@@ -46,7 +46,7 @@ export const notFound = (what = 'Resource') =>
 export const badRequest = (message: string, details?: unknown) =>
   new ApiError('invalid_request', message, details)
 
-export function jsonError(error: ApiError): NextResponse {
+export function jsonError(error: ApiError, headers?: HeadersInit): NextResponse {
   return NextResponse.json(
     {
       error: {
@@ -55,7 +55,7 @@ export function jsonError(error: ApiError): NextResponse {
         ...(error.details === undefined ? {} : { details: error.details }),
       },
     },
-    { status: error.status },
+    { status: error.status, headers },
   )
 }
 

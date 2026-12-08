@@ -11,6 +11,9 @@ from uuid import uuid4
 import psycopg
 import pytest
 from core_api_helpers import FakeEmbedder, add_member, as_user, bearer, new_key, new_workspace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pdfs import make_pdf, make_shared_stream_pdf
 from postgres import CORE_API, INGEST_WORKER, role_url
 from psycopg_pool import AsyncConnectionPool
@@ -22,6 +25,7 @@ from core_api.ports.stores import DocumentRecord
 from ingest_worker import pipeline
 from ingest_worker.pipeline import process_next
 from ldk_core.errors import ErrorCode, ServiceError
+from ldk_core.observability import telemetry
 from ldk_plugin_chunker_fixed import FixedWindowChunker
 from ldk_plugin_loader_pdf import PdfLoader
 
@@ -132,6 +136,40 @@ def test_an_upload_is_queued_and_the_worker_indexes_it(client, issuer, db_url) -
         doc["id"],
     )
     assert workspaces == [ws]
+
+
+def test_upload_traceparent_is_available_to_worker_on_real_db(
+    client, issuer, db_url, monkeypatch
+) -> None:
+    ws = new_workspace(client, issuer)
+    tracer_provider = TracerProvider()
+    spans = InMemorySpanExporter()
+    tracer_provider.add_span_processor(SimpleSpanProcessor(spans))
+    monkeypatch.setattr(telemetry, "_initialized", True)
+    monkeypatch.setattr(telemetry, "_tracer", tracer_provider.get_tracer("test"))
+
+    response = upload(client, issuer, ws, make_pdf([LONG_TEXT]))
+    assert response.status_code == 202
+    (row,) = sql(db_url, "SELECT traceparent FROM core.ingestion_jobs")
+    (upload_span,) = [
+        span for span in spans.get_finished_spans() if span.name == "ingestion.upload"
+    ]
+    context = upload_span.context
+    assert context is not None
+    assert row == (f"00-{context.trace_id:032x}-{context.span_id:016x}-{context.trace_flags:02x}",)
+
+    async def queue_depth():
+        async with store_for(role_url(db_url, INGEST_WORKER)) as store:
+            return await store.queue_depth()
+
+    assert asyncio.run(queue_depth()) == (1, 0)
+    assert asyncio.run(work(db_url)) == "succeeded"
+    assert asyncio.run(queue_depth()) == (0, 0)
+    process = next(span for span in spans.get_finished_spans() if span.name == "ingestion.process")
+    (link,) = process.links
+    assert link.context.trace_id == context.trace_id
+    assert link.context.span_id == context.span_id
+    assert process.parent is None
 
 
 # -------------------------------------------------------------- mandatory

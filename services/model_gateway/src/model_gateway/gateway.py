@@ -12,14 +12,21 @@ from collections.abc import AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass
 from uuid import UUID
 
+from opentelemetry import metrics
+
 from core_api.ports.stores import AuditEvent, AuditSink
+from devkit_common.streaming import close_stream
 from ldk_core.errors import ErrorCode, ServiceError, bad_request
 from ldk_core.observability import get_logger
+from ldk_core.observability.genai import observe_provider_calls
+from ldk_core.observability.telemetry import telemetry_enabled
 from ldk_core.ports import ChatMessage, CompletionRequest, Embedder, LLMProvider
 from model_gateway.domain.callers import Service
 from model_gateway.domain.egress import LOCAL_PROVIDER, Route, is_ollama_cloud, route
 
 _log = get_logger(__name__)
+_meter = metrics.get_meter(__name__)
+_sovereign_rejections = _meter.create_counter("ldk.security.sovereign.rejections", unit="{request}")
 
 
 @dataclass(frozen=True, slots=True)
@@ -110,6 +117,8 @@ class ModelGateway:
         """
         target = route(model, self._cloud())
         if target.egress and self.sovereign:
+            if telemetry_enabled():
+                _sovereign_rejections.add(1, {"gen_ai.operation.name": "chat"})
             await self._deny(model, target, ctx)
             raise ServiceError(
                 ErrorCode.FORBIDDEN,
@@ -136,8 +145,17 @@ class ModelGateway:
     ) -> AsyncIterator[str]:
         """Stream the answer to an admitted call."""
         request = CompletionRequest(model=admitted.route.model, messages=list(messages))
-        async for text in admitted.provider.stream(request):
-            yield text
+        stream = admitted.provider.stream(request)
+        try:
+            while True:
+                try:
+                    with observe_provider_calls():
+                        text = await anext(stream)
+                except StopAsyncIteration:
+                    return
+                yield text
+        finally:
+            await close_stream(stream)
 
     async def embed(
         self, texts: Sequence[str], *, model: str | None, ctx: CallContext
@@ -159,7 +177,8 @@ class ModelGateway:
                 detail={"service": ctx.service.name, "texts": len(texts)},
             )
         )
-        return await self._embedder.embed(texts)
+        with observe_provider_calls():
+            return await self._embedder.embed(texts)
 
     async def _deny(self, model: str, target: Route, ctx: CallContext) -> None:
         """Record a refusal. Nothing was sent, so ``egress`` is false."""

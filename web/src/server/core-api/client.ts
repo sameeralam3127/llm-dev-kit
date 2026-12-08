@@ -2,6 +2,7 @@ import 'server-only'
 
 import { isServiceErrorCode, type ServiceErrorCode, serviceErrorMessage } from '@/lib/service-errors'
 import { ApiError } from '@/server/http'
+import { internalTraceHeaders } from '@/server/observability'
 
 /** How the web app calls core-api on a user's behalf (the lite profile). */
 export interface CoreCaller {
@@ -22,7 +23,8 @@ export async function call(path: string, init: RequestInit, caller: CoreCaller, 
   try {
     response = await fetch(`${baseUrl.replace(/\/$/, '')}${path}`, {
       ...init,
-      headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Id': workspaceId },
+      headers: { Authorization: `Bearer ${token}`, 'X-Workspace-Id': workspaceId, ...internalTraceHeaders() },
+      redirect: 'error',
       cache: 'no-store',
       signal: AbortSignal.timeout(caller.timeoutMs ?? timeoutMs),
     })

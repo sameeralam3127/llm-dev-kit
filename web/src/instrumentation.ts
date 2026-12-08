@@ -1,5 +1,7 @@
 export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return
+  const { initializeTelemetry } = await import('@/server/observability')
+  initializeTelemetry()
   const { ensureRolesStarted } = await import('@/server/identity/admin')
   const { db } = await import('@/lib/db')
   try {

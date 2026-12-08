@@ -21,7 +21,12 @@ const serverSchema = z.object({
 
   AUTH_SECRET: z
     .string()
-    .min(32, 'AUTH_SECRET must be at least 32 characters (openssl rand -base64 32)'),
+    .min(32, 'AUTH_SECRET must be at least 32 characters (openssl rand -base64 32)')
+    // A copied example value is public, and anyone holding it can forge a session.
+    .refine(
+      (value) => !/^(replace|change)[-_ ]?me/i.test(value),
+      'AUTH_SECRET is a placeholder; generate a real one with openssl rand -base64 32',
+    ),
   AUTH_URL: z.string().url().optional(),
   AUTH_TRUST_HOST: z.coerce.boolean().default(true),
 

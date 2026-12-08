@@ -244,7 +244,7 @@ web-migrate` shows which case ran.
 | Variable | Required | Default | Notes |
 | --- | :---: | --- | --- |
 | `DATABASE_URL` | ✓ | `file:./dev.db` | |
-| `AUTH_SECRET` | ✓ | — | ≥ 32 chars; `openssl rand -base64 32` |
+| `AUTH_SECRET` | ✓ | — | ≥ 32 chars, not a placeholder; `openssl rand -base64 32` |
 | `AUTH_URL` | | `http://localhost:3000` | Public origin |
 | `LLM_BASE_URL` | | `http://localhost:8080/api/rag/v1` | OpenAI-compatible `/v1` |
 | `LLM_API_KEY` | | — | Only for a third-party backend. Unset (or `sk-local*`) sends each user's own access token, which rag-service requires |
@@ -317,5 +317,6 @@ Before putting this in front of real users:
   engine's threads (one per CPU), and simultaneous chat turns stalled until
   their transactions expired. One connection queues the work instead.
 - **Move off SQLite** for concurrent writers. See the one-word change above.
-- **Set `AUTH_SECRET` to a real random value.** The committed `.env` is a
-  development placeholder.
+- **Set `AUTH_SECRET` to a real random value**, one per deployment. The app
+  refuses to start without one, and refuses an example value such as
+  `replace-me-…`.

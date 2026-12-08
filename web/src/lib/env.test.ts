@@ -19,6 +19,29 @@ afterEach(() => {
   vi.unstubAllEnvs()
 })
 
+describe('AUTH_SECRET', () => {
+  it.each([
+    // What web/.env.example used to ship: 45 characters, so length alone let it through.
+    'replace-me-with-at-least-32-random-characters',
+    'REPLACE_ME_with_at_least_32_random_characters',
+    'changeme-changeme-changeme-changeme-changeme',
+  ])('refuses the placeholder %s', async (value) => {
+    const getEnv = await loadWith({ AUTH_SECRET: value })
+    expect(() => getEnv()).toThrow(/AUTH_SECRET is a placeholder/)
+  })
+
+  it.each(['', 'too-short'])('refuses %j as too short', async (value) => {
+    const getEnv = await loadWith({ AUTH_SECRET: value })
+    expect(() => getEnv()).toThrow(/AUTH_SECRET must be at least 32 characters/)
+  })
+
+  it('accepts a generated secret', async () => {
+    const secret = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString('base64')
+    const env = (await loadWith({ AUTH_SECRET: secret }))()
+    expect(env.AUTH_SECRET).toBe(secret)
+  })
+})
+
 describe('retention settings', () => {
   const names = ['RETENTION_CHAT_DAYS', 'SHARE_LINK_TTL_DAYS', 'API_KEY_MAX_AGE_DAYS'] as const
 

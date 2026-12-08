@@ -1,5 +1,6 @@
 /**
- * Runs once when the server starts. While the instance has no admin, prints a
+ * Runs once when the server starts. First checks the configuration, and stops
+ * the server if it is invalid. While the instance has no admin, prints a
  * fresh setup code for the first sign-up to present. Then starts the data
  * retention schedule, which does nothing unless a retention setting is on.
  */
@@ -7,6 +8,17 @@ export async function register() {
   if (process.env.NEXT_RUNTIME !== 'nodejs') return
   // `next build` can load this file too; only a running server cleans up.
   if (process.env.NEXT_PHASE === 'phase-production-build') return
+
+  // Auth.js reads AUTH_SECRET itself, so without this a bad secret would sign
+  // sessions until some other code first asked for the configuration.
+  const { getEnv } = await import('@/lib/env')
+  try {
+    getEnv()
+  } catch (error) {
+    console.error(error instanceof Error ? error.message : error)
+    process.exit(1)
+  }
+
   const { bootstrapAdmin } = await import('@/server/identity/admin')
   try {
     const code = await bootstrapAdmin()

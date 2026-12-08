@@ -17,7 +17,7 @@ from ldk_core.ports import ChatMessage, CompletionRequest
 from ldk_plugin_litellm import provider as cloud
 from ldk_plugin_ollama import OllamaEmbedder, OllamaProvider
 
-_SECRET = "private_fixture_984"
+_SENTINEL = "private_fixture_984"
 _HOST = "http://ollama.test:11434"
 
 
@@ -60,7 +60,7 @@ def _points(reader, name):
 
 def _request(model: str = "llama3.1") -> CompletionRequest:
     return CompletionRequest(
-        model, [ChatMessage("user", _SECRET)], api_key=_SECRET, extra={"private": _SECRET}
+        model, [ChatMessage("user", _SENTINEL)], api_key=_SENTINEL, extra={"private": _SENTINEL}
     )
 
 
@@ -83,7 +83,7 @@ def test_stream_span_finishes_once_with_reported_usage_and_parent(signals) -> No
     async def run() -> None:
         with tracer.start_as_current_span("upstream") as parent, genai.observe_provider_calls():
             stream = provider.stream(_request())
-            assert await anext(stream) == _SECRET
+            assert await anext(stream) == _SENTINEL
             assert trace.get_current_span() is parent
             assert exporter.get_finished_spans() == ()
             assert [item async for item in stream] == ["b"]
@@ -103,7 +103,7 @@ def test_stream_span_finishes_once_with_reported_usage_and_parent(signals) -> No
     }
     assert _points(reader, "ldk.gen_ai.client.time_to_first_token")[0].count == 1
     assert _points(reader, "ldk.gen_ai.client.output_token_throughput")[0].sum == 2.0
-    assert _SECRET not in span.to_json() + repr(reader.get_metrics_data())
+    assert _SENTINEL not in span.to_json() + repr(reader.get_metrics_data())
 
 
 def test_downstream_send_failure_closes_provider_immediately(signals) -> None:
@@ -111,7 +111,7 @@ def test_downstream_send_failure_closes_provider_immediately(signals) -> None:
     provider = _make_ollama('{"response":"partial","done":false}', '{"done":true,"eval_count":1}')
 
     async def run() -> None:
-        stream = provider.stream(_request(_SECRET))
+        stream = provider.stream(_request(_SENTINEL))
         response = ClosingStreamingResponse(stream, media_type="text/event-stream", headers={})
 
         async def disconnect(message) -> None:
@@ -186,7 +186,7 @@ def test_stream_terminal_failure_without_secret(signals, lines, outcome, raises)
     (span,) = exporter.get_finished_spans()
     assert span.attributes["ldk.inference.outcome"] == outcome
     assert not span.events
-    assert _SECRET not in repr(span.attributes)
+    assert _SENTINEL not in repr(span.attributes)
     assert not _points(reader, "gen_ai.client.token.usage")
 
 
@@ -194,7 +194,7 @@ def test_timeout_and_disabled_gateway_context(signals) -> None:
     _, exporter, reader = signals
 
     def handler(request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout(_SECRET, request=request)
+        raise httpx.ReadTimeout(_SENTINEL, request=request)
 
     provider = OllamaProvider(_HOST, transport=httpx.MockTransport(handler))
 
@@ -226,7 +226,7 @@ def test_embedder_measures_only_provider_input_tokens(signals) -> None:
 
     async def run() -> None:
         with genai.observe_provider_calls():
-            assert await embedder.embed([_SECRET]) == [[0.1]]
+            assert await embedder.embed([_SENTINEL]) == [[0.1]]
         await embedder.aclose()
 
     asyncio.run(run())
@@ -277,7 +277,7 @@ def test_litellm_stream_declines_synthesized_usage(
         return FakeStream()
 
     monkeypatch.setattr(cloud.litellm, "acompletion", completion)
-    provider = cloud.LiteLLMProvider("openai", _SECRET)
+    provider = cloud.LiteLLMProvider("openai", _SENTINEL)
 
     async def run() -> None:
         with genai.observe_provider_calls():

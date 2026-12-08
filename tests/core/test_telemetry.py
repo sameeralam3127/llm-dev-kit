@@ -94,7 +94,8 @@ def test_resource_attributes_accept_only_operational_fields():
             )
         },
     )
-    assert attrs.pop("service.instance.id") != "supplied"
+    instance_id = attrs.pop("service.instance.id")
+    assert instance_id != "supplied"
     assert attrs == {
         "service.name": "core-api",
         "service.namespace": "ldk",

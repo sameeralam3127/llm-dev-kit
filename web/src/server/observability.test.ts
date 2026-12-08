@@ -44,7 +44,7 @@ describe('web observability', () => {
       'https://collector.example',
       'http://otel-collector.example:4318',
       'http://otel-collector:4318/private',
-      'http://127.0.0.1:4318?key=secret',
+      'http://127.0.0.1:4318?q=1',
     ]) {
       expect(telemetryConfig({ ...local, OTEL_EXPORTER_OTLP_ENDPOINT: endpoint })).toBeNull()
     }
@@ -63,11 +63,11 @@ describe('web observability', () => {
     vi.stubEnv('OTEL_TRACES_SAMPLER', 'parentbased_always_on')
     const traceId = 'a'.repeat(32)
     const parentId = 'b'.repeat(16)
-    const secret = 'content-that-must-stay-local'
-    const request = new Request(`http://app.test/api/chat?private=${secret}`, {
+    const sentinel = 'content-that-must-stay-local'
+    const request = new Request(`http://app.test/api/chat?private=${sentinel}`, {
       method: 'POST',
-      headers: { authorization: secret, traceparent: `00-${traceId}-${parentId}-01`, tracestate: `private=${secret}` },
-      body: secret,
+      headers: { authorization: sentinel, traceparent: `00-${traceId}-${parentId}-01`, tracestate: `private=${sentinel}` },
+      body: sentinel,
     })
     try {
       initializeTelemetry()
@@ -98,7 +98,7 @@ describe('web observability', () => {
           'ldk.outcome': 'cancelled',
         },
       })
-      expect(JSON.stringify(spans[0].attributes)).not.toContain(secret)
+      expect(JSON.stringify(spans[0].attributes)).not.toContain(sentinel)
     } finally {
       vi.unstubAllEnvs()
     }

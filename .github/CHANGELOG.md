@@ -6,6 +6,29 @@ release, `feat:` a minor one, and a breaking change a major one. Entries are
 written by [release-please](https://github.com/googleapis/release-please) from
 the [Conventional Commits](https://www.conventionalcommits.org) on `main`.
 
+## [1.3.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.2.0...v1.3.0) (2026-12-08)
+
+
+### Features
+
+* **ingestion:** add a recursive, sentence-aware chunker plugin ([#202](https://github.com/sameeralam3127/llm-dev-kit/issues/202)) ([9f7d770](https://github.com/sameeralam3127/llm-dev-kit/commit/9f7d7705252652ec97f20930d0d89ef5f0a0ab6e))
+* **loader:** add DOCX document loader ([#207](https://github.com/sameeralam3127/llm-dev-kit/issues/207)) ([3724d1b](https://github.com/sameeralam3127/llm-dev-kit/commit/3724d1bf424b091b0ede4252439a965ebe54c48c))
+* rotate container logs and add opt-in retention for chats, share links and API keys ([#209](https://github.com/sameeralam3127/llm-dev-kit/issues/209)) ([33228b4](https://github.com/sameeralam3127/llm-dev-kit/commit/33228b45121b60e9d19bf6d963117d7e0631dfeb))
+* **web:** apply schema changes with committed Prisma migrations, once, before web starts ([#210](https://github.com/sameeralam3127/llm-dev-kit/issues/210)) ([d96a171](https://github.com/sameeralam3127/llm-dev-kit/commit/d96a17174297178719b8ab94994e64844188af61))
+
+
+### Bug fixes
+
+* **deps:** bump python ([#211](https://github.com/sameeralam3127/llm-dev-kit/issues/211)) ([66aebf1](https://github.com/sameeralam3127/llm-dev-kit/commit/66aebf18fd56612a05e0b7e3059d9e089e50f932))
+* **deps:** bump the web-minor-and-patch group in /web with 4 updates ([#213](https://github.com/sameeralam3127/llm-dev-kit/issues/213)) ([81c26bf](https://github.com/sameeralam3127/llm-dev-kit/commit/81c26bf3cea219c5241ee41cfa4685da04552573))
+* **deps:** update litellm requirement in /services/plugins/litellm ([#216](https://github.com/sameeralam3127/llm-dev-kit/issues/216)) ([d29878c](https://github.com/sameeralam3127/llm-dev-kit/commit/d29878c7c130628e41c5e0acf5b55364c17946c9))
+* **web:** refuse a placeholder AUTH_SECRET, and check it before the server starts ([#215](https://github.com/sameeralam3127/llm-dev-kit/issues/215)) ([e7afb07](https://github.com/sameeralam3127/llm-dev-kit/commit/e7afb07e3497d7434c5c7f77ee4df5afc29b017b))
+
+
+### Documentation
+
+* **readme:** bring the project status up to 1.2.0, 1.3.0 and the v3 branch ([#218](https://github.com/sameeralam3127/llm-dev-kit/issues/218)) ([003aefe](https://github.com/sameeralam3127/llm-dev-kit/commit/003aefe4afe5868d6c5dc15d71eb11581b6eb489))
+
 ## [1.2.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.1.1...v1.2.0) (2026-12-05)
 
 

@@ -3,6 +3,9 @@
 import io
 import random
 import string
+import tomllib
+from importlib.metadata import EntryPoint
+from pathlib import Path
 
 import pytest
 from docx import Document
@@ -10,12 +13,14 @@ from pdfs import make_pdf
 from pypdf import PdfReader
 
 from ldk_core.errors import ErrorCode, ServiceError
+from ldk_core.plugins import ENTRY_POINT_GROUP, PluginKind, PluginRegistry
 from ldk_core.ports import LoadedDocument, Page
 from ldk_core.testing.contracts import ChunkerContract, DocumentLoaderContract
 from ldk_plugin_chunker_fixed import FixedWindowChunker, split_text
 from ldk_plugin_chunker_recursive import RecursiveChunker
 from ldk_plugin_chunker_recursive import split_text as recursive_split_text
 from ldk_plugin_loader_docx import DocxLoader
+from ldk_plugin_loader_docx import plugin as docx_plugin
 from ldk_plugin_loader_pdf import PdfLoader
 from rag_service.pdf import chunk_text, load_pdf
 
@@ -98,6 +103,28 @@ class TestDocxLoaderContract(DocumentLoaderContract):
             loader.load(sample)
 
         assert exc_info.value.code == ErrorCode.INVALID_REQUEST
+
+
+def _docx_entry_points() -> list[EntryPoint]:
+    """The entry points loader_docx declares, as an install would register them."""
+    pyproject = Path(__file__).parents[2] / "services/plugins/loader_docx/pyproject.toml"
+    declared = tomllib.loads(pyproject.read_text())["project"]["entry-points"][ENTRY_POINT_GROUP]
+    return [EntryPoint(name, value, ENTRY_POINT_GROUP) for name, value in declared.items()]
+
+
+def test_docx_entry_point_registers_a_loader() -> None:
+    registry = PluginRegistry()
+    result = registry.load_entry_points(eps=_docx_entry_points())
+
+    assert result.failures == []
+    assert [(p.manifest.kind, p.manifest.name) for p in result.plugins] == [
+        (PluginKind.LOADER, "docx")
+    ]
+
+
+def test_docx_plugin_applies_its_config() -> None:
+    assert docx_plugin.factory({"max_chars": 10}).max_chars == 10
+    assert docx_plugin.factory({}).max_chars == DocxLoader().max_chars
 
 
 class TestFixedWindowChunkerContract(ChunkerContract):

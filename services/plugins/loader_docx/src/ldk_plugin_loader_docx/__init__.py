@@ -1,13 +1,15 @@
-"""DOCX document loader plugin."""
+"""llm-dev-kit plugin: DOCX loader (``loader.docx``)."""
 
 from __future__ import annotations
 
+from collections.abc import Mapping
 from io import BytesIO
 from typing import Any
 
 from docx import Document
 
 from ldk_core.errors import ErrorCode, ServiceError
+from ldk_core.plugins import Plugin, load_manifest
 from ldk_core.ports import LoadedDocument, Page
 
 DEFAULT_MAX_CHARS = 4_000_000
@@ -54,4 +56,10 @@ class DocxLoader:
         return LoadedDocument(pages=[Page(number=1, text=text)], metadata=metadata)
 
 
-plugin = DocxLoader()
+def _factory(config: Mapping[str, Any]) -> DocxLoader:
+    return DocxLoader(max_chars=config.get("max_chars", DEFAULT_MAX_CHARS))
+
+
+plugin = Plugin(load_manifest(__name__, "manifests/loader.docx.json"), _factory)
+
+__all__ = ["DocxLoader", "plugin"]

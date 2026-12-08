@@ -15,8 +15,8 @@ from ldk_core.testing.contracts import ChunkerContract, DocumentLoaderContract
 from ldk_plugin_chunker_fixed import FixedWindowChunker, split_text
 from ldk_plugin_chunker_recursive import RecursiveChunker
 from ldk_plugin_chunker_recursive import split_text as recursive_split_text
-from ldk_plugin_loader_pdf import PdfLoader
 from ldk_plugin_loader_docx import DocxLoader
+from ldk_plugin_loader_pdf import PdfLoader
 from rag_service.pdf import chunk_text, load_pdf
 
 
@@ -98,6 +98,8 @@ class TestDocxLoaderContract(DocumentLoaderContract):
             loader.load(sample)
 
         assert exc_info.value.code == ErrorCode.INVALID_REQUEST
+
+
 class TestFixedWindowChunkerContract(ChunkerContract):
     @pytest.fixture
     def chunker(self) -> FixedWindowChunker:

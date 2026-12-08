@@ -27,12 +27,11 @@ class DocxLoader:
         self.max_chars = max_chars
 
     def load(self, data: bytes, *, filename: str | None = None) -> LoadedDocument:
+        """Extract the non-empty paragraphs, in order, as one page of text."""
         try:
             document = Document(BytesIO(data))
             text = "\n".join(
-                paragraph.text
-                for paragraph in document.paragraphs
-                if paragraph.text.strip()
+                paragraph.text for paragraph in document.paragraphs if paragraph.text.strip()
             )
         except Exception as exc:
             raise ServiceError(

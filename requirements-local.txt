@@ -11,6 +11,7 @@
 -e ./services/plugins/litellm
 -e ./services/plugins/chroma
 -e ./services/plugins/loader_pdf
+-e ./services/plugins/loader_docx
 -e ./services/plugins/chunker_fixed
 -e ./services/plugins/chunker_recursive
 -e ./services/plugins/tools

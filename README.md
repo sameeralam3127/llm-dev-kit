@@ -244,7 +244,7 @@ Each layer of the system, where it lives, and how far along it is.
 | Local inference | Ollama, through [`services/plugins/ollama`](services/plugins/ollama) | ✅ |
 | Model routing | [`services/llm_service`](services/llm_service): local models, plus cloud models through LiteLLM | ✅ |
 | Embeddings | [`services/plugins/ollama`](services/plugins/ollama) (`nomic-embed-text` by default) | ✅ |
-| Document loading | [`services/plugins/loader_pdf`](services/plugins/loader_pdf): PDF text, with page, text and time limits | ✅ |
+| Document loading | [`services/plugins/loader_pdf`](services/plugins/loader_pdf): PDF text; [`services/plugins/loader_docx`](services/plugins/loader_docx): Word paragraphs with a character limit | ✅ |
 | Chunking | [`services/plugins/chunker_fixed`](services/plugins/chunker_fixed): overlapping fixed-size windows | ✅ |
 | Vector store | [`services/plugins/chroma`](services/plugins/chroma) | ✅ |
 | Retrieval-augmented generation | [`services/rag_service`](services/rag_service): retrieve, build a grounded prompt, answer with sources | ✅ |
@@ -646,7 +646,7 @@ web/                     Next.js app: chat, accounts, admin console, identity se
   src/server/services/     every database write and ownership check
 services/
   core/                    ldk_core: interfaces, plugin registry, auth, errors, logging
-  plugins/                 ollama, litellm, chroma, loader_pdf, chunker_fixed, tools, auth
+  plugins/                 ollama, litellm, chroma, loader_pdf, loader_docx, chunker_fixed, tools, auth
   llm_service/             model routing
   rag_service/             retrieval, grounded chat, /v1, ingestion, cache
   mcp_service/             MCP server

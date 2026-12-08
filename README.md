@@ -244,8 +244,8 @@ Each layer of the system, where it lives, and how far along it is.
 | Local inference | Ollama, through [`services/plugins/ollama`](services/plugins/ollama) | ✅ |
 | Model routing | [`services/llm_service`](services/llm_service): local models, plus cloud models through LiteLLM | ✅ |
 | Embeddings | [`services/plugins/ollama`](services/plugins/ollama) (`nomic-embed-text` by default) | ✅ |
-| Document loading | [`services/plugins/loader_pdf`](services/plugins/loader_pdf): PDF text; [`services/plugins/loader_docx`](services/plugins/loader_docx): Word paragraphs with a character limit | ✅ |
-| Chunking | [`services/plugins/chunker_fixed`](services/plugins/chunker_fixed): overlapping fixed-size windows | ✅ |
+| Document loading | [`services/plugins/loader_pdf`](services/plugins/loader_pdf): PDF text, with page, text and time limits; [`services/plugins/loader_docx`](services/plugins/loader_docx): Word paragraphs with a character limit | ✅ |
+| Chunking | [`services/plugins/chunker_fixed`](services/plugins/chunker_fixed): overlapping fixed-size windows (the default); [`services/plugins/chunker_recursive`](services/plugins/chunker_recursive): splits on paragraphs, then sentences, then words | ✅ |
 | Vector store | [`services/plugins/chroma`](services/plugins/chroma) | ✅ |
 | Retrieval-augmented generation | [`services/rag_service`](services/rag_service): retrieve, build a grounded prompt, answer with sources | ✅ |
 | Answer caching | [`services/rag_service`](services/rag_service): Redis, dropped whenever the documents change | ✅ |
@@ -259,7 +259,7 @@ Each layer of the system, where it lives, and how far along it is.
 | Model gateway and sovereign mode | [`services/model_gateway`](services/model_gateway): the only path to a model, with an audit trail | 🚧 |
 | Reranking | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/158) |
 | Evaluation of retrieval and citations | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/80) |
-| LLM tracing | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/16) |
+| LLM tracing and usage | OpenTelemetry traces and metrics, and an admin page of usage, requests and 👍/👎 feedback | 🚧 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/16) |
 | Guardrails and prompt-injection defence | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/49) |
 | Secure MCP tool permissions | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/103) |
 | Layout-aware parsing and OCR | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/69) |
@@ -317,6 +317,8 @@ Each layer of the system, where it lives, and how far along it is.
 - **Hardened by default.** Password sign-in and API key checks are rate
   limited, pages carry a strict Content-Security-Policy, uploads have page,
   text and time limits, and model options are bounded for every caller.
+- **No example secrets in production.** web refuses to start when
+  `AUTH_SECRET` is missing, too short, or a placeholder copied from the docs.
 
 ### Operations
 
@@ -324,8 +326,20 @@ Each layer of the system, where it lives, and how far along it is.
   Nginx gateway on `127.0.0.1:8080`; no other port is published.
 - **Scales out.** rag-service runs two replicas by default; add more with
   `--scale` and the gateway picks them up without a restart.
+- **One command to a first answer.** `make quickstart` checks your setup,
+  starts the stack, indexes a sample PDF and times a cited answer.
 - **Observable.** Structured JSON logs, one request id that follows a call
   across every service, and one error format everywhere.
+- **Fails over.** When a rag-service replica dies, the gateway moves its
+  traffic to another within seconds; CI kills one to prove it.
+- **Backups you can trust.** `make backup` and `make restore`, and CI restores
+  a backup into a second stack and compares the two.
+- **Safe upgrades.** Schema changes ship as committed Prisma migrations, applied
+  once before web starts.
+- **Bounded growth.** Container logs rotate, and opt-in retention deletes old
+  chats, expires share links and retires old API keys.
+- **Verifiable supply chain.** Hash-locked Python installs, and signed images
+  with SBOMs and build provenance.
 - **Gated, versioned releases.** CI lints, type-checks, tests, starts every
   image and smoke-tests the whole stack before anything is published. Versions
   and the changelog come from Conventional Commits.
@@ -646,7 +660,7 @@ web/                     Next.js app: chat, accounts, admin console, identity se
   src/server/services/     every database write and ownership check
 services/
   core/                    ldk_core: interfaces, plugin registry, auth, errors, logging
-  plugins/                 ollama, litellm, chroma, loader_pdf, loader_docx, chunker_fixed, tools, auth
+  plugins/                 ollama, litellm, chroma, loader_pdf, loader_docx, chunker_fixed, chunker_recursive, tools, auth
   llm_service/             model routing
   rag_service/             retrieval, grounded chat, /v1, ingestion, cache
   mcp_service/             MCP server
@@ -671,17 +685,18 @@ Makefile                 the same checks CI runs: make check, make e2e
 
 ## Project status
 
-**v1.1.1 is the current release** (2026-11-28). It is what `docker compose up`
+**v1.2.0 is the current release** (2026-12-05). It is what `docker compose up`
 runs: chat, grounded answers from your PDFs, accounts, roles, API keys, single
-sign-on and the admin console. Every release is listed in
-[the changelog](.github/CHANGELOG.md).
+sign-on, the admin console, a one-command quick start and tested backups. Every
+release is listed in [the changelog](.github/CHANGELOG.md).
 
 | Release | When | What |
 | --- | --- | --- |
 | [v1.0.0](https://github.com/sameeralam3127/llm-dev-kit/releases/tag/v1.0.0) | October 2026 | First release |
 | [v1.1.0](https://github.com/sameeralam3127/llm-dev-kit/releases/tag/v1.1.0) | November 2026 | Security and reliability: a setup code for the first admin, closed registration that covers GitHub and single sign-on, sign-in rate limits, PDF parsing limits, a Content-Security-Policy, bounded model options, and simultaneous sends that no longer lose messages |
 | [v1.1.1](https://github.com/sameeralam3127/llm-dev-kit/releases/tag/v1.1.1) | November 2026 | Large PDFs embedded in batches, cached answers on `/v1`, race-condition fixes, and a web image a quarter of the size |
-| 1.2.0 | Next | A guided quick start, backup and restore, and property-based and browser end-to-end tests |
+| [v1.2.0](https://github.com/sameeralam3127/llm-dev-kit/releases/tag/v1.2.0) | December 2026 | `make quickstart`, backup and restore with a tested restore, fast failover between rag-service replicas, signed images with SBOMs and provenance, hash-locked Python installs, and the new logo |
+| 1.3.0 | Next, on `main` now | A DOCX document loader plugin, a recursive, sentence-aware chunker plugin, container log rotation and opt-in data retention, committed Prisma migrations, and a refusal to start with a placeholder `AUTH_SECRET` |
 | 2.0.0 ("v3") | February 2027 | The secure core in Compose: Postgres, workspaces, sovereign mode. A major version because storage changes incompatibly |
 
 | | Area | |
@@ -689,8 +704,10 @@ sign-on and the admin console. Every release is listed in
 | ✅ | Core | Interfaces, plugin registry, contract tests, CI gate |
 | ✅ | Authentication | Tokens, API keys, roles, SSO. Breaking for `/v1`: see [MIGRATION.md](docs/v2/MIGRATION.md) |
 | ✅ | Admin console | Overview, users, API keys, documents, health and settings |
-| 🚧 | v3 secure core | Postgres schema, workspace API keys, ingestion queue, hybrid search and model-gateway are built and tested; the web app is moving onto them (Postgres, chat through core-api and a shared team workspace are done on the `v3` branch) |
-| ⏳ | Sovereign mode end to end | Already enforced in model-gateway; reaches Compose with v3 |
+| ✅ | Operations | Quick start, backup and restore, replica failover, migrations, log rotation and retention |
+| 🚧 | v3 secure core | Postgres schema, workspace API keys, ingestion queue, hybrid search and model-gateway are built and tested. On the `v3` branch the web app already runs on Postgres, chats through core-api, and keeps its documents in one shared team workspace; moving existing data across from SQLite is the last step |
+| 🚧 | v3 sign-in and observability | On the `v3` branch: SSO providers managed from the admin console with presets for Entra ID, Okta, GitLab and Auth0 (no bundled Keycloak), OpenTelemetry tracing, and an admin page of usage, requests and answer feedback |
+| ⏳ | Sovereign mode end to end | Enforced in model-gateway and on by default on the `v3` branch; reaches Compose with v3 |
 | ⏳ | Per-user documents | Personal workspaces, after v3; v3 keeps one shared team workspace, as today |
 | ⏳ | Distribution | Multi-arch images, Helm chart, any-cloud hosting, after v3 ships |
 
@@ -705,11 +722,12 @@ sign-on and the admin console. Every release is listed in
 - Known security problems are tracked in the open on the project's issue
   tracker.
 
-**Next:** 1.2.0 makes the stack easier to start and safer to run, with a
-guided quick start and tested backups. Alongside it, v3
-Milestone 1 ("secure core") moves the web app onto Postgres and core-api and
-brings model-gateway into Compose. Steps (a) to (e) are done on the `v3` branch,
-and step (f), moving the web app across, is under way.
+**Next:** 1.3.0 is merged on `main` and waiting for its release. Alongside it,
+v3 Milestone 1 ("secure core") moves the web app onto Postgres and core-api and
+brings model-gateway into Compose. Steps (a) to (e) are done on the `v3` branch.
+In step (f) the web app has moved across, and the last sub-step, a script that
+copies existing data from SQLite to Postgres, is under way. Step (g) then brings
+the v3 services into Compose, CI and the docs.
 Milestones and decisions are in [docs/v3/ROADMAP.md](docs/v3/ROADMAP.md).
 
 ## Troubleshooting

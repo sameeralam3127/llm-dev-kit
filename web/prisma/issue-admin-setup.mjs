@@ -1,7 +1,22 @@
 import { randomBytes } from 'node:crypto'
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { PrismaClient } from '@prisma/client'
 
 import { hashSetupCode, SETUP_CODE_MINUTES, SETUP_ID } from './setup-code.mjs'
+
+function resolveDatabaseUrl() {
+  if (process.env.DATABASE_URL) return process.env.DATABASE_URL
+  const filePath = process.env.DATABASE_URL_FILE
+  if (filePath && existsSync(filePath) && statSync(filePath).isFile()) {
+    return readFileSync(filePath, 'utf8').replace(/\r?\n$/, '')
+  }
+  const mounted = join(process.env.LDK_SECRETS_DIR || '/run/secrets', 'DATABASE_URL')
+  if (existsSync(mounted) && statSync(mounted).isFile()) {
+    return readFileSync(mounted, 'utf8').replace(/\r?\n$/, '')
+  }
+  return ''
+}
 
 if (!process.stdin.isTTY || !process.stdout.isTTY) {
   console.error('Run this command from an interactive terminal.')
@@ -15,12 +30,13 @@ if (process.argv.length !== 3 || !email || email.length > 254 || !emailPattern.t
   process.exit(1)
 }
 
-if (!process.env.DATABASE_URL) {
+const databaseUrl = resolveDatabaseUrl()
+if (!databaseUrl) {
   console.error('Set DATABASE_URL for the running web instance before issuing a setup code.')
   process.exit(1)
 }
 
-const db = new PrismaClient()
+const db = new PrismaClient({ datasourceUrl: databaseUrl })
 try {
   const code = randomBytes(24).toString('base64url')
   const hash = await hashSetupCode(code, email)

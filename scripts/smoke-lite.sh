@@ -7,6 +7,7 @@ set -euo pipefail
 
 BASE="${BASE:-http://127.0.0.1:8080}"
 COMPOSE="${COMPOSE:-docker compose -f compose.lite.yml}"
+WAIT_SECONDS="${WAIT_SECONDS:-60}"
 failures=0
 
 pass() { printf '  ok    %s\n' "$1"; }
@@ -24,6 +25,20 @@ expect() {
 }
 
 echo "Smoke test against lite stack at $BASE"
+
+# Wait for edge DNS cache (valid=10s) to pick up newly started web & core-api.
+ready() {
+  [[ "$(status GET /api/health)" == "200" ]] &&
+    [[ "$(status GET /v1/models)" == "401" ]]
+}
+deadline=$((SECONDS + WAIT_SECONDS))
+until ready; do
+  if ((SECONDS > deadline)); then
+    echo "  FAIL  the lite stack at $BASE was not ready within ${WAIT_SECONDS}s"
+    exit 1
+  fi
+  sleep 2
+done
 
 expect 307 "signed-out visitors redirect to sign-in" "$(status GET /)"
 expect 401 "/v1/models requires authentication" "$(status GET /v1/models)"

@@ -306,6 +306,9 @@ jobs:
       - name: Lite smoke and isolation checks
         run: COMPOSE="docker compose" scripts/smoke-lite.sh
 
+      - name: Lite end-to-end journey
+        run: COMPOSE="docker compose" E2E_BASE_URL=http://127.0.0.1:8080 python tests/e2e/run-lite-journey.py
+
       - name: Service logs
         if: failure()
         run: |

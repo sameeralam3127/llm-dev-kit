@@ -83,7 +83,9 @@ COPY --chown=nextjs:nextjs --from=build /app/docker-entrypoint.mjs ./docker-entr
 # own large and separately-versioned dependency tree.
 RUN --mount=type=cache,target=/root/.npm \
     PRISMA_VERSION=$(node -p "require('./package.json').devDependencies.prisma") && \
-    npm install --no-save --omit=dev --prefix /tmp/prisma-cli "prisma@$PRISMA_VERSION" && \
+    mkdir -p /tmp/prisma-cli && \
+    node -e "fs=require('node:fs'); fs.writeFileSync('/tmp/prisma-cli/package.json', JSON.stringify({private:true,dependencies:{prisma:process.argv[1]},overrides:{'deepmerge-ts':'>=8.0.0',effect:'>=3.22.1'}}))" "$PRISMA_VERSION" && \
+    npm install --no-save --no-package-lock --omit=dev --prefix /tmp/prisma-cli && \
     cp -a /tmp/prisma-cli/node_modules/. node_modules/ && \
     rm -rf /tmp/prisma-cli \
         /usr/local/lib/node_modules/npm \

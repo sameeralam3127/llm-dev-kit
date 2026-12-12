@@ -9,23 +9,91 @@ message that names every offending variable, instead of surfacing later as a
 
 from __future__ import annotations
 
-from typing import Literal
+import os
+from pathlib import Path
+from typing import Any, Literal
 
 from pydantic import Field, ValidationError
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic.fields import FieldInfo
+from pydantic_settings import (
+    BaseSettings,
+    PydanticBaseSettingsSource,
+    SecretsSettingsSource,
+    SettingsConfigDict,
+)
 
 LogLevel = Literal["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
 LogFormat = Literal["json", "console"]
+
+DEFAULT_SECRETS_DIR = Path("/run/secrets")
+
+
+class _FileEnvSecretsSource(PydanticBaseSettingsSource):
+    """Read ``<ENV_NAME>_FILE`` secret paths when present in the environment."""
+
+    def get_field_value(self, field: FieldInfo, field_name: str) -> tuple[Any, str, bool]:
+        candidates: list[str] = []
+        if isinstance(field.validation_alias, str):
+            candidates.append(field.validation_alias)
+        if field.alias:
+            candidates.append(field.alias)
+        candidates.append(field_name)
+
+        for name in candidates:
+            env_name = name.upper()
+            path_str = os.environ.get(f"{env_name}_FILE")
+            if not path_str:
+                continue
+            path = Path(path_str)
+            if not path.is_file():
+                raise SettingsError(f"Secret file for {env_name}_FILE not found: {path}")
+            return (
+                path.read_text(encoding="utf-8").rstrip("\r\n"),
+                field.alias or field_name,
+                False,
+            )
+        return None, field_name, False
+
+    def __call__(self) -> dict[str, Any]:
+        values: dict[str, Any] = {}
+        for field_name, field in self.settings_cls.model_fields.items():
+            value, key, _ = self.get_field_value(field, field_name)
+            if value is not None:
+                values[key] = value
+        return values
 
 
 class CoreSettings(BaseSettings):
     """Settings every service shares. Subclass to add service-specific ones.
 
-    Values come from the environment, then ``.env``. Each field reads the
-    upper-case variable of the same name (``LOG_LEVEL`` for ``log_level``).
+    Values come from the environment, ``<VAR>_FILE`` secret paths, Docker
+    secrets in ``/run/secrets`` (when present), and ``.env``. Each field reads
+    the upper-case variable of the same name (``LOG_LEVEL`` for ``log_level``).
     """
 
     model_config = SettingsConfigDict(env_file=".env", extra="ignore", frozen=True)
+
+    @classmethod
+    def settings_customise_sources(
+        cls,
+        settings_cls: type[BaseSettings],
+        init_settings: PydanticBaseSettingsSource,
+        env_settings: PydanticBaseSettingsSource,
+        dotenv_settings: PydanticBaseSettingsSource,
+        file_secret_settings: PydanticBaseSettingsSource,
+    ) -> tuple[PydanticBaseSettingsSource, ...]:
+        """Prioritize init, env, ``*_FILE``, Docker ``/run/secrets``, and ``.env``."""
+        del file_secret_settings
+        secrets_dir = Path(os.environ.get("LDK_SECRETS_DIR", str(DEFAULT_SECRETS_DIR)))
+        sources: list[PydanticBaseSettingsSource] = [
+            init_settings,
+            env_settings,
+            _FileEnvSecretsSource(settings_cls),
+        ]
+        if secrets_dir.is_dir():
+            sources.append(SecretsSettingsSource(settings_cls, secrets_dir=secrets_dir))
+        sources.append(dotenv_settings)
+        return tuple(sources)
 
     service_name: str = Field(
         default="llm-dev-kit",

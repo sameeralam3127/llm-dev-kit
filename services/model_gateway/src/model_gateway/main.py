@@ -19,6 +19,7 @@ from core_api.adapters.postgres import PostgresStore
 from core_api.adapters.privileges import refuse_owner_role
 from core_api.ports.stores import AuditSink
 from devkit_common.http import install_service
+from ldk_core.config import load_settings
 from ldk_core.observability import get_logger
 from ldk_core.plugins import EMBEDDER, LLM, PluginKind, PluginRegistry
 from ldk_core.plugins.discovery import ENTRY_POINT_GROUP
@@ -152,6 +153,5 @@ def create_app(
 
 
 def app_from_env() -> FastAPI:
-    """Create the gateway from process environment and the local dotenv file."""
-    # BaseSettings supplies the required fields from environment sources at runtime.
-    return create_app(Settings())  # type: ignore[call-arg]
+    """Create the gateway from process environment, secrets, and the local dotenv file."""
+    return create_app(load_settings(Settings))

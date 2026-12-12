@@ -4,6 +4,7 @@ psycopg[binary,pool]>=3.2
 alembic>=1.13
 pydantic-settings
 fastapi
+python-multipart
 uvicorn[standard]
 httpx
 # Transitive (httpx, fastapi): floors at the first releases without published

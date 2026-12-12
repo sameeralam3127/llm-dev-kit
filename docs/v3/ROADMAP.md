@@ -1,6 +1,6 @@
 # v3 Roadmap — a secure, sovereign AI chat kit
 
-> **Status: Milestone 1 in progress, steps (a) to (e) done; release planned for
+> **Status: Milestone 1 complete, steps (a) to (g) implemented; release planned for
 > February 2027.** The five decisions were settled on 2026-10-21 (see
 > [Decisions](#decisions)). The v2 line is finished: everything it built shipped
 > in v1.0.0, and its plan, [docs/v2/PLAN.md](../v2/PLAN.md), stays the record of
@@ -173,8 +173,8 @@ teaches.
 | c | Ingestion | `FOR UPDATE SKIP LOCKED`, idempotency, atomic replace in one transaction | ✅ |
 | d | Retrieval and chat | Hybrid search and Reciprocal Rank Fusion; citations | ✅ |
 | e | model-gateway sovereignty | Egress by construction, not by policy; audit trails | ✅ |
-| f | Web integration, in the sub-steps below | Moving Prisma from SQLite to Postgres; acting on a user's behalf. Also fixes #51 | In progress |
-| g | Compose, CI and docs | Docker secrets, read-only filesystems, image scanning, SBOMs. Also fixes #55 | |
+| f | Web integration, in the sub-steps below | Moving Prisma from SQLite to Postgres; acting on a user's behalf. Also fixes #51 | ✅ |
+| g | Compose, CI and docs | Docker secrets, read-only filesystems, image scanning, SBOMs. Also fixes #55 | ✅ |
 
 #### Step (f) sub-steps
 
@@ -187,7 +187,7 @@ SQLite path keeps working throughout.
 | f2 | Acting on a user's behalf: the chat provider calls core-api `/v1` with the user's session token and workspace when `CORE_API_URL` is set, and rag-service otherwise |
 | f3 | Prisma on Postgres: a Postgres variant of the schema in its own `app` schema, chosen at build time, so the `lite` web image uses Postgres and the default image stays on SQLite |
 | f4 | One shared team workspace, as in v1 (decided November 2026): core-api keeps every web user's role there in step through an internal call only the web app's service token can make (f4a). Then the admin documents page uploads to, lists from and removes from `/api/v1/documents` in it, and the health page checks core-api, its models and its plugins instead of the rag-service (f4b). Personal workspaces wait for Milestone 4 |
-| f5 | Migration: a script that copies users, accounts, chats, messages and API keys from SQLite to Postgres, idempotent and read-only on the SQLite side. v1 keeps only chunks, not the original PDFs, so documents are re-uploaded (or exported as text and re-ingested) |
+| f5 | Migration (`scripts/migrate_sqlite_to_pg.py`): a script that copies users, accounts, chats, messages and API keys from SQLite to Postgres, idempotent and read-only on the SQLite side. v1 keeps only chunks, not the original PDFs, so documents are re-uploaded (or exported as text and re-ingested) |
 
 ### Definition of done
 

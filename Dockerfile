@@ -13,6 +13,7 @@ COPY nginx/starting.html /usr/share/nginx/html/_starting.html
 
 # Non-root gateway for the v3 lite profile (read-only rootfs, port 8080).
 FROM gateway AS edge
+RUN apk upgrade --no-cache
 COPY nginx/nginx.lite.conf /etc/nginx/nginx.conf
 USER nginx
 EXPOSE 8080

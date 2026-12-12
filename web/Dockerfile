@@ -10,6 +10,7 @@ WORKDIR /app
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends openssl ca-certificates
 
 # --- deps -----------------------------------------------------------------
@@ -84,7 +85,12 @@ RUN --mount=type=cache,target=/root/.npm \
     PRISMA_VERSION=$(node -p "require('./package.json').devDependencies.prisma") && \
     npm install --no-save --omit=dev --prefix /tmp/prisma-cli "prisma@$PRISMA_VERSION" && \
     cp -a /tmp/prisma-cli/node_modules/. node_modules/ && \
-    rm -rf /tmp/prisma-cli && \
+    rm -rf /tmp/prisma-cli \
+        /usr/local/lib/node_modules/npm \
+        /usr/local/lib/node_modules/corepack \
+        /usr/local/bin/npm \
+        /usr/local/bin/npx \
+        /usr/local/bin/corepack && \
     chown -R nextjs:nextjs node_modules
 
 # SQLite lives here; mount a volume so history survives container replacement.

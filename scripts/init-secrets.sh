@@ -21,8 +21,11 @@ write_if_missing() {
   local path="$SECRETS_DIR/$name"
   if [[ ! -f "$path" ]]; then
     printf '%s' "$value" > "$path"
-    chmod 600 "$path"
   fi
+  # Host dir ./secrets stays 0700; individual bind-mounted files need 0644 so
+  # non-root container UIDs (postgres 999, appuser 1000, nextjs 1001) can read
+  # their own /run/secrets/* mounts on Linux.
+  chmod 644 "$path"
 }
 
 write_if_missing postgres_password "$(rand_hex)"

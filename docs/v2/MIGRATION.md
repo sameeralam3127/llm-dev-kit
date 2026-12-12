@@ -98,3 +98,37 @@ message on the sign-in page. Sign in with that account's password instead.
 realm. The settings are in the "Single sign-on" section of `.env.example`.
 Keycloak users get an account in the web app on first sign-in, with the
 `user` role.
+
+---
+
+## Migrating to v3 (`compose.lite.yml`)
+
+The v3 stack runs alongside v1 via `compose.lite.yml` using PostgreSQL 16 +
+pgvector, Docker secrets, `core-api`, `ingest-worker`, and `model-gateway`.
+
+1. **Generate Docker secrets** (never committed, stored under `./secrets/`):
+
+   ```bash
+   scripts/init-secrets.sh
+   ```
+
+2. **Start the v3 stack** (this pushes the `app` Prisma schema and runs `core-migrate` for the `core` Alembic schema):
+
+   ```bash
+   docker compose -f compose.lite.yml up -d --build --wait
+   ```
+
+3. **Copy existing SQLite state to Postgres** (accounts, OAuth links, sessions, SSO providers, personal API keys, folders, chats, messages, feedback, and audit history):
+
+   ```bash
+   python scripts/migrate_sqlite_to_pg.py \
+     --sqlite /path/to/web.db \
+     --pg-url "$(cat secrets/web_database_url)" \
+     --dry-run
+   ```
+
+   Re-run without `--dry-run` to apply. SQLite is opened read-only and left untouched, and re-running the script is idempotent.
+
+4. **Re-upload documents:** v1 Chroma vectors are not migrated; upload your PDFs in the `/admin/documents` console so `ingest-worker` indexes them into `core.chunks`.
+5. **Internal streaming protocol:** `core-api` streams `/v1/chat/completions` as Server-Sent Events (`text/event-stream`) rather than NDJSON.
+6. **External `/v1` scripts:** `core-api` rejects v2 personal API keys (`401`) and requires a workspace-scoped API key from `/api/v1/workspaces/{id}/api-keys`.

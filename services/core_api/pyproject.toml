@@ -13,7 +13,7 @@ dependencies = { file = ["requirements.txt"] }
 where = ["src"]
 
 [tool.setuptools.package-data]
-core_api = ["py.typed", "migrations/script.py.mako"]
+core_api = ["py.typed", "migrations/script.py.mako", "migrations/versions/*.py"]
 
 [build-system]
 requires = ["setuptools>=77"]

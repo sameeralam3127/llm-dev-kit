@@ -13,7 +13,7 @@ import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 COMPOSE_FILES = sorted(p for p in ROOT.glob("*compose*.y*ml") if p.is_file())
-GATEWAY = "nginx"
+GATEWAYS = {"nginx", "edge"}
 
 # ${VAR:-default}, ${VAR-default}, ${VAR}: resolved as if VAR were unset.
 _VARIABLE = re.compile(r"\$\{(\w+)(?::?-([^}]*))?\}")
@@ -48,7 +48,7 @@ def test_only_the_gateway_and_optional_grafana_publish_ports(path: Path) -> None
     publishing = {
         name: service["ports"]
         for name, service in _services(path).items()
-        if service.get("ports") and name not in {GATEWAY, "grafana"}
+        if service.get("ports") and name not in (GATEWAYS | {"grafana"})
     }
     assert publishing == {}, f"{path.name}: unexpected published ports {publishing}"
 
@@ -63,15 +63,58 @@ def test_grafana_only_publishes_on_loopback_with_observability_profile(path: Pat
 
 @pytest.mark.parametrize("path", COMPOSE_FILES, ids=lambda p: p.name)
 def test_gateway_binds_to_localhost_by_default(path: Path) -> None:
-    ports = _services(path).get(GATEWAY, {}).get("ports") or []
-    for port in ports:
-        assert _host_ip(port) == "127.0.0.1", (
-            f"{path.name}: {GATEWAY} port {port!r} must default to 127.0.0.1"
-        )
+    for gateway in GATEWAYS:
+        ports = _services(path).get(gateway, {}).get("ports") or []
+        for port in ports:
+            assert _host_ip(port) == "127.0.0.1", (
+                f"{path.name}: {gateway} port {port!r} must default to 127.0.0.1"
+            )
 
 
 def test_the_default_stack_publishes_the_gateway() -> None:
-    assert _services(ROOT / "docker-compose.yml")[GATEWAY].get("ports")
+    assert _services(ROOT / "docker-compose.yml")["nginx"].get("ports")
+
+
+def test_lite_stack_is_hardened_and_isolated() -> None:
+    """Every lite service is non-root, read-only, secret-backed and network-isolated."""
+    lite = yaml.safe_load((ROOT / "compose.lite.yml").read_text())
+    services = lite["services"]
+    assert lite["networks"]["lite-internal"]["internal"] is True
+
+    secret_env_keys = {
+        "AUTH_SECRET",
+        "API_KEY_PEPPER",
+        "DATABASE_URL",
+        "MIGRATION_DATABASE_URL",
+        "MODEL_GATEWAY_TOKEN",
+        "WEB_SERVICE_TOKEN",
+        "CORE_API_TOKEN",
+        "INGEST_WORKER_TOKEN",
+        "POSTGRES_PASSWORD",
+    }
+    for name, svc in services.items():
+        assert svc.get("read_only") is True, f"{name} must set read_only: true"
+        assert svc.get("user") and svc["user"] not in {"root", "0", "0:0"}, (
+            f"{name} must run as a non-root user"
+        )
+        assert "ALL" in (svc.get("cap_drop") or []), f"{name} must drop ALL capabilities"
+        assert "no-new-privileges:true" in (svc.get("security_opt") or []), (
+            f"{name} must set no-new-privileges:true"
+        )
+        if name != "core-migrate":
+            assert svc.get("healthcheck"), f"{name} must define a healthcheck"
+        env = svc.get("environment") or {}
+        assert not (set(env) & secret_env_keys), (
+            f"{name} must load secrets from Docker secrets, not environment"
+        )
+        nets = set(svc.get("networks") or [])
+        assert "lite-internal" in nets
+        if name == "edge":
+            assert nets <= {"lite-internal", "lite-edge"}
+        elif name == "model-gateway":
+            assert nets <= {"lite-internal", "lite-egress"}
+        else:
+            assert nets == {"lite-internal"}, f"{name} must not attach to non-internal networks"
 
 
 def test_the_default_stack_is_not_a_dev_stack() -> None:

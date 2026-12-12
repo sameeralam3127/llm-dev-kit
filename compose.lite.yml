@@ -1,0 +1,319 @@
+# v3 "secure core" Compose stack (Milestone 1, step g).
+#
+# Run `scripts/init-secrets.sh` once first to generate ./secrets/* (never
+# committed), then:
+#   docker compose -f compose.lite.yml up -d --build --wait
+#
+# Differences from the v1 default stack (docker-compose.yml):
+# - Postgres 16 + pgvector is the single system of record (schemas `core` and `app`).
+# - Every service runs non-root, on a read-only root filesystem, with dropped
+#   capabilities and Docker secrets mounted under /run/secrets.
+# - Every container except `edge` (inbound :8080) and `model-gateway` (outbound
+#   only when SOVEREIGN_MODE=false) sits on the `internal: true` network.
+
+x-python-healthcheck: &python-healthcheck
+  interval: 15s
+  timeout: 5s
+  retries: 10
+  start_period: 60s
+  start_interval: 1s
+
+x-hardened: &hardened
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  edge:
+    <<: *hardened
+    build:
+      context: .
+      target: edge
+    user: "101:101"
+    ports:
+      - "${GATEWAY_BIND:-127.0.0.1}:${LITE_PORT:-8080}:8080"
+    tmpfs:
+      - /tmp:uid=101,gid=101,mode=0700
+      - /var/cache/nginx:uid=101,gid=101,mode=0700
+    networks:
+      - lite-edge
+      - lite-internal
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/login"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+      start_period: 10s
+      start_interval: 1s
+    restart: unless-stopped
+
+  postgres:
+    <<: *hardened
+    image: pgvector/pgvector:0.8.1-pg16
+    user: "999:999"
+    environment:
+      POSTGRES_DB: llm_dev_kit
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/POSTGRES_PASSWORD
+      PGDATA: /var/lib/postgresql/data/pgdata
+    secrets:
+      - source: postgres_password
+        target: POSTGRES_PASSWORD
+    volumes:
+      - lite_postgres_data:/var/lib/postgresql/data
+    tmpfs:
+      - /var/run/postgresql:uid=999,gid=999,mode=0755
+      - /tmp:uid=999,gid=999,mode=0777
+    networks:
+      - lite-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d llm_dev_kit"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+
+  core-migrate:
+    <<: *hardened
+    build:
+      context: .
+      target: core-api
+    user: appuser
+    command: ["python", "-m", "core_api.bootstrap"]
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+    secrets:
+      - source: migration_database_url
+        target: MIGRATION_DATABASE_URL
+      - source: core_api_db_password
+        target: CORE_API_DB_PASSWORD
+      - source: ingest_worker_db_password
+        target: INGEST_WORKER_DB_PASSWORD
+      - source: model_gateway_db_password
+        target: MODEL_GATEWAY_DB_PASSWORD
+      - source: web_db_password
+        target: WEB_DB_PASSWORD
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    networks:
+      - lite-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: "no"
+
+  model-gateway:
+    <<: *hardened
+    build:
+      context: .
+      target: model-gateway
+    user: appuser
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://ollama:11434}
+      EMBED_MODEL: ${DEFAULT_EMBEDDING_MODEL:-nomic-embed-text}
+      EMBED_DIMENSION: ${EMBEDDING_DIMENSION:-768}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-}
+    secrets:
+      - source: model_gateway_database_url
+        target: DATABASE_URL
+      - source: core_api_token
+        target: CORE_API_TOKEN
+      - source: ingest_worker_token
+        target: INGEST_WORKER_TOKEN
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    networks:
+      - lite-internal
+      - lite-egress
+    depends_on:
+      core-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8010/health', timeout=3)"]
+      <<: *python-healthcheck
+    restart: unless-stopped
+
+  core-api:
+    <<: *hardened
+    build:
+      context: .
+      target: core-api
+    user: appuser
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      MODEL_GATEWAY_URL: http://model-gateway:8010
+      AUTH_JWKS_URL: http://web:3000/.well-known/jwks.json
+      AUTH_TOKEN_URL: http://web:3000/api/identity/token
+      DEFAULT_CHAT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
+      EMBED_MODEL: ${DEFAULT_EMBEDDING_MODEL:-nomic-embed-text}
+      EMBED_DIMENSION: ${EMBEDDING_DIMENSION:-768}
+    secrets:
+      - source: core_api_database_url
+        target: DATABASE_URL
+      - source: api_key_pepper
+        target: API_KEY_PEPPER
+      - source: core_api_token
+        target: MODEL_GATEWAY_TOKEN
+      - source: web_service_token
+        target: WEB_SERVICE_TOKEN
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    networks:
+      - lite-internal
+    depends_on:
+      core-migrate:
+        condition: service_completed_successfully
+      model-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8030/health', timeout=3)"]
+      <<: *python-healthcheck
+    restart: unless-stopped
+
+  ingest-worker:
+    <<: *hardened
+    build:
+      context: .
+      target: ingest-worker
+    user: appuser
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      MODEL_GATEWAY_URL: http://model-gateway:8010
+      EMBED_MODEL: ${DEFAULT_EMBEDDING_MODEL:-nomic-embed-text}
+      EMBED_DIMENSION: ${EMBEDDING_DIMENSION:-768}
+    secrets:
+      - source: ingest_worker_database_url
+        target: DATABASE_URL
+      - source: ingest_worker_token
+        target: MODEL_GATEWAY_TOKEN
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    networks:
+      - lite-internal
+    depends_on:
+      core-migrate:
+        condition: service_completed_successfully
+      model-gateway:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import pathlib, time; p = pathlib.Path('/tmp/ingest-worker-alive'); assert time.time() - p.stat().st_mtime < 30"]
+      <<: *python-healthcheck
+    restart: unless-stopped
+
+  web:
+    <<: *hardened
+    build:
+      context: ./web
+      args:
+        DATABASE_PROVIDER: postgresql
+    user: "1001:1001"
+    environment:
+      CORE_API_URL: http://core-api:8030
+      AUTH_URL: ${WEB_PUBLIC_URL:-http://localhost:8080}
+      AUTH_TRUST_HOST: "true"
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      AUTH_SSO_CREATE_USERS: ${AUTH_SSO_CREATE_USERS:-false}
+      DEFAULT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+    secrets:
+      - source: web_database_url
+        target: DATABASE_URL
+      - source: auth_secret
+        target: AUTH_SECRET
+      - source: web_service_token
+        target: WEB_SERVICE_TOKEN
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+      - /app/.next/cache:uid=1001,gid=1001,mode=0755
+    networks:
+      - lite-internal
+    depends_on:
+      core-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+
+  ollama:
+    <<: *hardened
+    image: ollama/ollama:0.32.14
+    user: "1000:1000"
+    environment:
+      HOME: /ollama
+      OLLAMA_MODELS: /ollama/models
+      OLLAMA_HOST: 0.0.0.0:11434
+    volumes:
+      - lite_ollama_data:/ollama
+    tmpfs:
+      - /tmp:size=64m,mode=1777
+    networks:
+      - lite-internal
+    healthcheck:
+      test: ["CMD", "ollama", "list"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+
+secrets:
+  postgres_password:
+    file: ./secrets/postgres_password
+  core_api_db_password:
+    file: ./secrets/core_api_db_password
+  ingest_worker_db_password:
+    file: ./secrets/ingest_worker_db_password
+  model_gateway_db_password:
+    file: ./secrets/model_gateway_db_password
+  web_db_password:
+    file: ./secrets/web_db_password
+  migration_database_url:
+    file: ./secrets/migration_database_url
+  core_api_database_url:
+    file: ./secrets/core_api_database_url
+  ingest_worker_database_url:
+    file: ./secrets/ingest_worker_database_url
+  model_gateway_database_url:
+    file: ./secrets/model_gateway_database_url
+  web_database_url:
+    file: ./secrets/web_database_url
+  auth_secret:
+    file: ./secrets/auth_secret
+  api_key_pepper:
+    file: ./secrets/api_key_pepper
+  core_api_token:
+    file: ./secrets/core_api_token
+  ingest_worker_token:
+    file: ./secrets/ingest_worker_token
+  web_service_token:
+    file: ./secrets/web_service_token
+
+volumes:
+  lite_postgres_data:
+  lite_ollama_data:
+
+networks:
+  lite-edge:
+    name: llm-dev-kit-lite-edge
+  lite-internal:
+    name: llm-dev-kit-lite-internal
+    internal: true
+  lite-egress:
+    name: llm-dev-kit-lite-egress

@@ -1,4 +1,34 @@
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { z } from 'zod'
+
+const SECRET_KEYS = [
+  'DATABASE_URL',
+  'AUTH_SECRET',
+  'AUTH_SECRET_PREVIOUS',
+  'WEB_SERVICE_TOKEN',
+  'AUTH_GITHUB_SECRET',
+  'AUTH_GOOGLE_SECRET',
+  'AUTH_KEYCLOAK_SECRET',
+] as const
+
+function readEnvWithSecrets(): Record<string, string | undefined> {
+  const merged: Record<string, string | undefined> = { ...process.env }
+  const secretsDir = merged.LDK_SECRETS_DIR || '/run/secrets'
+  for (const key of SECRET_KEYS) {
+    if (merged[key]) continue
+    const filePath = merged[`${key}_FILE`]
+    if (filePath && existsSync(filePath) && statSync(filePath).isFile()) {
+      merged[key] = readFileSync(filePath, 'utf8').replace(/\r?\n$/, '')
+      continue
+    }
+    const mounted = join(secretsDir, key)
+    if (existsSync(mounted) && statSync(mounted).isFile()) {
+      merged[key] = readFileSync(mounted, 'utf8').replace(/\r?\n$/, '')
+    }
+  }
+  return merged
+}
 
 /**
  * Fail fast on misconfiguration instead of surfacing it as a runtime 500 in the
@@ -111,7 +141,7 @@ const serverSchema = z.object({
 export type ServerEnv = z.infer<typeof serverSchema>
 
 function loadEnv(): ServerEnv {
-  const parsed = serverSchema.safeParse(process.env)
+  const parsed = serverSchema.safeParse(readEnvWithSecrets())
 
   if (!parsed.success) {
     const issues = parsed.error.issues

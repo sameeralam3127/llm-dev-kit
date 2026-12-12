@@ -9,6 +9,8 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import signal
+import tempfile
+from pathlib import Path
 from time import monotonic
 
 from psycopg_pool import AsyncConnectionPool
@@ -51,8 +53,10 @@ async def run(settings: Settings, stop: asyncio.Event) -> None:
         store = PostgresStore(pool)
         _log.info("worker started", worker=settings.worker_id)
         next_snapshot = 0.0
+        heartbeat = Path(tempfile.gettempdir()) / "ingest-worker-alive"
         try:
             while not stop.is_set():
+                heartbeat.touch()
                 if telemetry_enabled() and monotonic() >= next_snapshot:
                     next_snapshot = monotonic() + 30
                     await _sample_queue_depth(store)

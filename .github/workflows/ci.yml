@@ -124,6 +124,34 @@ jobs:
               -e DATABASE_URL=file:/data/ci.db
               -e AUTH_SECRET=ci-placeholder-not-a-real-credential-0123
               -e LLM_BASE_URL=http://127.0.0.1:9/v1
+          # v3 lite images: edge gateway, Postgres-backed web, core-api,
+          # model-gateway and ingest-worker.
+          - service: web-pg
+            context: web
+            target: runtime
+            build_args: DATABASE_PROVIDER=postgresql
+            port: ""
+            check: sh -c "test -f docker-entrypoint.mjs && test -f server.js"
+          - service: edge
+            context: .
+            target: edge
+            port: ""
+            check: nginx -t
+          - service: core-api
+            context: .
+            target: core-api
+            port: ""
+            check: python -c "import core_api.main, core_api.bootstrap"
+          - service: model-gateway
+            context: .
+            target: model-gateway
+            port: ""
+            check: python -c "import model_gateway.main"
+          - service: ingest-worker
+            context: .
+            target: ingest-worker
+            port: ""
+            check: python -c "import ingest_worker.main"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
@@ -131,10 +159,36 @@ jobs:
         with:
           context: ${{ matrix.context }}
           target: ${{ matrix.target || matrix.service }}
+          build-args: ${{ matrix.build_args || '' }}
           load: true
           push: false
           tags: ldk-ci/${{ matrix.service }}:test
           cache-from: type=gha,scope=${{ matrix.service }}
+
+      - name: Scan image with Trivy
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: ldk-ci/${{ matrix.service }}:test
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: CRITICAL,HIGH
+
+      - name: Generate SPDX SBOM with Syft
+        run: |
+          mkdir -p sbom
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock \
+            anchore/syft:v1.57.2 "docker:ldk-ci/${{ matrix.service }}:test" \
+            -o spdx-json > "sbom/${{ matrix.service }}.spdx.json"
+          test -s "sbom/${{ matrix.service }}.spdx.json"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom-${{ matrix.service }}
+          path: sbom/${{ matrix.service }}.spdx.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Start and wait for /health
         if: matrix.port != ''
@@ -147,9 +201,9 @@ jobs:
           docker logs svc
           exit 1
 
-      - name: Import check
+      - name: Image check
         if: matrix.port == ''
-        run: docker run --rm ldk-ci/${{ matrix.service }}:test python -c "import mcp_service.main"
+        run: docker run --rm ldk-ci/${{ matrix.service }}:test ${{ matrix.check || 'python -c "import mcp_service.main"' }}
 
   # Start the whole stack the way users run it (`docker compose up`) and
   # smoke-test it through the gateway with scripts/smoke.sh: health of every
@@ -221,6 +275,36 @@ jobs:
       # After the gateway check, because it briefly takes a replica down.
       - name: Replica failover check
         run: scripts/replica-failover-check.sh
+
+      - name: Service logs
+        if: failure()
+        run: |
+          docker compose ps
+          docker compose logs --no-color --tail 200
+
+      - name: Stop
+        if: always()
+        run: docker compose down -v
+
+  # Start the v3 lite stack (compose.lite.yml + fake-ollama), verify runtime
+  # role bootstrap, 401 auth on /v1 and /api/v1, sovereign egress isolation,
+  # and secret files instead of environment variables.
+  lite-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      COMPOSE_FILE: compose.lite.yml:tests/e2e/compose.lite.e2e.yml
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Generate Docker secrets
+        run: scripts/init-secrets.sh
+
+      - name: Start the lite stack
+        run: docker compose up -d --build --wait --wait-timeout 600
+
+      - name: Lite smoke and isolation checks
+        run: COMPOSE="docker compose" scripts/smoke-lite.sh
 
       - name: Service logs
         if: failure()

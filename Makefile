@@ -4,7 +4,7 @@
 PYTHON ?= python
 
 .DEFAULT_GOAL := help
-.PHONY: help install lint typecheck test test-python test-web build-web check up down smoke gateway-check replica-check e2e
+.PHONY: help install lint typecheck test test-python test-web build-web check up down smoke gateway-check replica-check e2e lite-secrets lite-up lite-down lite-smoke
 
 help: ## List the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-12s %s\n", $$1, $$2}'
@@ -51,3 +51,15 @@ replica-check: ## Kill one rag-service replica and check the gateway fails over 
 	scripts/replica-failover-check.sh
 
 e2e: up smoke ## Start the stack, then smoke-test it
+
+lite-secrets: ## Generate local Docker secret files under ./secrets/ (idempotent)
+	scripts/init-secrets.sh
+
+lite-up: lite-secrets ## Build and start the v3 lite stack (Postgres, core-api, model-gateway, ingest-worker, edge)
+	docker compose -p llm-dev-kit-lite -f compose.lite.yml up -d --build --wait
+
+lite-down: ## Stop the v3 lite stack (volumes and ./secrets are kept)
+	docker compose -p llm-dev-kit-lite -f compose.lite.yml down --remove-orphans
+
+lite-smoke: ## Smoke test the running v3 lite stack (auth, 401s, sovereign egress, secrets)
+	COMPOSE="docker compose -p llm-dev-kit-lite -f compose.lite.yml" scripts/smoke-lite.sh

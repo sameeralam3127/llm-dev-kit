@@ -16,6 +16,8 @@ README.md
 docs
 tests
 data
+secrets
+backups
 # nginx.conf itself is bind-mounted at runtime, not baked in — only the
 # static "starting up" fallback page needs to reach the build context.
 nginx/nginx.conf

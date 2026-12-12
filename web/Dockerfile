@@ -72,6 +72,7 @@ COPY --chown=nextjs:nextjs --from=build /app/.next/standalone ./
 COPY --chown=nextjs:nextjs --from=build /app/.next/static ./.next/static
 COPY --chown=nextjs:nextjs --from=build /app/public ./public
 COPY --chown=nextjs:nextjs --from=build /app/prisma ./prisma
+COPY --chown=nextjs:nextjs --from=build /app/docker-entrypoint.mjs ./docker-entrypoint.mjs
 
 # The Prisma CLI itself is not traced: `prisma db push` runs as a shell
 # command at startup, never imported by server code, and it is a
@@ -91,7 +92,7 @@ RUN --mount=type=cache,target=/root/.npm \
 # instead, since `chown -R` over content already in a lower image layer makes
 # the overlay filesystem copy every file into a new layer just to relabel it,
 # roughly doubling the image.
-RUN mkdir -p /data && chown nextjs:nextjs /data
+RUN mkdir -p /data /app/.next/cache && chown nextjs:nextjs /data /app/.next/cache
 VOLUME /data
 
 USER nextjs
@@ -102,6 +103,6 @@ HEALTHCHECK --interval=15s --timeout=5s --retries=10 --start-period=20s \
 
 # Push the schema on boot so a fresh volume is usable without a manual step.
 # Duplicate message positions from older versions are renumbered first, or the
-# push could not add their unique index. `server.js` is standalone's own
-# entry point, the same server `next start` ran, reading the same PORT.
-CMD ["sh", "-c", "node prisma/before-push.mjs && node node_modules/prisma/build/index.js db push --skip-generate && node server.js"]
+# push could not add their unique index. `docker-entrypoint.mjs` loads Docker
+# secrets (when present), runs the schema push, and starts standalone server.js.
+CMD ["node", "docker-entrypoint.mjs"]

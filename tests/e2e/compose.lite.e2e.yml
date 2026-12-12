@@ -1,0 +1,37 @@
+# Test-only overlay for the v3 lite stack: swaps Ollama for the lightweight
+# fake model server so CI and local tests verify the full flow without weights.
+services:
+  ollama:
+    profiles: [disabled]
+
+  fake-ollama:
+    build:
+      context: .
+      target: base
+    user: appuser
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    command: ["python", "/e2e/fake_ollama_server.py"]
+    volumes:
+      - ./tests/e2e/fake_ollama_server.py:/e2e/fake_ollama_server.py:ro
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    networks:
+      - lite-internal
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:11434/api/tags', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+
+  model-gateway:
+    environment:
+      OLLAMA_HOST: http://fake-ollama:11434
+    depends_on:
+      fake-ollama:
+        condition: service_healthy

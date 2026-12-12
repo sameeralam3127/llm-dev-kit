@@ -82,6 +82,10 @@ next-env.d.ts
 # Local debugging override for host access to Redis/Chroma (docs/setup.md)
 compose.debug-ports.yml
 
+# Local Docker secrets and backups (never commit)
+secrets/
+backups/
+
 # Playwright output (web/)
 test-results/
 playwright-report/

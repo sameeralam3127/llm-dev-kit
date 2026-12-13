@@ -4,7 +4,7 @@
 # openssl is required by Prisma's query engine. Shared by every stage below
 # so the apt install (and its network fetch of the package index) happens
 # once per build instead of three times.
-FROM node:22-slim@sha256:e9f565d32859f0cbfb52125eafe8be39390f24dac302dc3cdf566e8ba3ab21ee AS base
+FROM node:22-slim@sha256:be979e5523c76fa4d5ca4ebd3099078f220aa47ec39c48ad5b5df9314debd6eb AS base
 WORKDIR /app
 
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
@@ -56,6 +56,9 @@ RUN useradd --system --uid 1001 --create-home nextjs
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV DO_NOT_TRACK=1
+# The Prisma CLI (run by prisma/migrate.mjs) otherwise asks checkpoint.prisma.io
+# for updates on every run.
+ENV CHECKPOINT_DISABLE=1
 ENV PORT=3000
 # Standalone's server.js binds to $HOSTNAME, and Docker sets that to the
 # container ID by default, so the server would listen there instead of on a
@@ -75,8 +78,8 @@ COPY --chown=nextjs:nextjs --from=build /app/public ./public
 COPY --chown=nextjs:nextjs --from=build /app/prisma ./prisma
 COPY --chown=nextjs:nextjs --from=build /app/docker-entrypoint.mjs ./docker-entrypoint.mjs
 
-# The Prisma CLI itself is not traced: `prisma db push` runs as a shell
-# command at startup, never imported by server code, and it is a
+# The Prisma CLI itself is not traced: prisma/migrate.mjs runs it from Compose's
+# one-off web-migrate service, never from server code, and it is a
 # devDependency besides. Installed on its own, pinned to the version this
 # image built the client with (read from package.json, which standalone
 # output keeps a full copy of), rather than copying node_modules/prisma's
@@ -109,8 +112,9 @@ EXPOSE 3000
 HEALTHCHECK --interval=15s --timeout=5s --retries=10 --start-period=20s \
   CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
-# Push the schema on boot so a fresh volume is usable without a manual step.
-# Duplicate message positions from older versions are renumbered first, or the
-# push could not add their unique index. `docker-entrypoint.mjs` loads Docker
-# secrets (when present), runs the schema push, and starts standalone server.js.
-CMD ["node", "docker-entrypoint.mjs"]
+# The server only serves. Schema changes are committed migrations
+# (prisma/migrations), applied once before it starts by `node prisma/migrate.mjs`
+# from this same image: Compose's web-migrate service. `compose.lite.yml` overrides
+# CMD with `node docker-entrypoint.mjs` to load Docker secrets and push the
+# Postgres `app` schema. `server.js` is standalone's own entry point.
+CMD ["node", "server.js"]

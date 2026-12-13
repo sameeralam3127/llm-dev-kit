@@ -6,6 +6,32 @@ release, `feat:` a minor one, and a breaking change a major one. Entries are
 written by [release-please](https://github.com/googleapis/release-please) from
 the [Conventional Commits](https://www.conventionalcommits.org) on `main`.
 
+## [1.2.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.1.1...v1.2.0) (2026-12-05)
+
+
+### Features
+
+* make backup and make restore, and persist Chroma's index in its volume ([#194](https://github.com/sameeralam3127/llm-dev-kit/issues/194)) ([73b86d9](https://github.com/sameeralam3127/llm-dev-kit/commit/73b86d9cb939b958e8843a0a295e5dde4010add8))
+* make quickstart, one command from a fresh clone to a timed, cited answer ([#196](https://github.com/sameeralam3127/llm-dev-kit/issues/196)) ([0d444a8](https://github.com/sameeralam3127/llm-dev-kit/commit/0d444a8c6332a163b7bf840ac0c6753792cd5fae))
+* **web:** use the bracketed-spark logo for the favicon and brand mark ([#183](https://github.com/sameeralam3127/llm-dev-kit/issues/183)) ([#184](https://github.com/sameeralam3127/llm-dev-kit/issues/184)) ([2bc9854](https://github.com/sameeralam3127/llm-dev-kit/commit/2bc98544fa1506071115a444e32226c26029de44))
+
+
+### Bug fixes
+
+* **deps:** bump cross-spawn to 7.1.2 in the web lockfile ([#200](https://github.com/sameeralam3127/llm-dev-kit/issues/200)) ([58a72ab](https://github.com/sameeralam3127/llm-dev-kit/commit/58a72abc2ecb93c968d572811b7d1d1d60e4e3b5))
+* **deps:** bump node from `e9f565d` to `be979e5` in /web in the base-images group across 1 directory ([#187](https://github.com/sameeralam3127/llm-dev-kit/issues/187)) ([1ebd468](https://github.com/sameeralam3127/llm-dev-kit/commit/1ebd468e9e3720436662c2aa1289b4dbbfa10428))
+* **deps:** bump the web-minor-and-patch group in /web with 5 updates ([#189](https://github.com/sameeralam3127/llm-dev-kit/issues/189)) ([fe38cd3](https://github.com/sameeralam3127/llm-dev-kit/commit/fe38cd3368fb4711e08a6cdf0c8f300edffe5954))
+* **deps:** update litellm requirement from &lt;1.111.0,&gt;=1.106.3 to &gt;=1.106.3,&lt;1.112.0 in /services/plugins/litellm ([#190](https://github.com/sameeralam3127/llm-dev-kit/issues/190)) ([37ac633](https://github.com/sameeralam3127/llm-dev-kit/commit/37ac6339bc9cfc6f44210bc51348f0ec6d88f5f6))
+* **gateway:** fail over quickly when a rag-service replica dies ([#179](https://github.com/sameeralam3127/llm-dev-kit/issues/179)) ([e778483](https://github.com/sameeralam3127/llm-dev-kit/commit/e778483691cc0cbd5f01ad48df18857fe7b7c58d))
+
+
+### Documentation
+
+* explain the RAG pipeline from upload to answer ([#191](https://github.com/sameeralam3127/llm-dev-kit/issues/191)) ([b8d7b59](https://github.com/sameeralam3127/llm-dev-kit/commit/b8d7b594a00021d6571045a211e3799596471354))
+* list v1.1.0 and v1.1.1 in the README's project status ([#174](https://github.com/sameeralam3127/llm-dev-kit/issues/174)) ([77d92c2](https://github.com/sameeralam3127/llm-dev-kit/commit/77d92c2c4a2c497a3a3e7519d915dc50db18e943))
+* retake the README screenshots with the new logo ([#186](https://github.com/sameeralam3127/llm-dev-kit/issues/186)) ([243b24c](https://github.com/sameeralam3127/llm-dev-kit/commit/243b24c117662feeb4b6eb370a134ce4c95ce9e4))
+* say the RAG cache key includes the conversation history ([#199](https://github.com/sameeralam3127/llm-dev-kit/issues/199)) ([7805ba4](https://github.com/sameeralam3127/llm-dev-kit/commit/7805ba4fd01ee5456f96125a4a10ade0d1f019c4))
+
 ## [1.1.1](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.1.0...v1.1.1) (2026-11-28)
 
 

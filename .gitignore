@@ -82,7 +82,7 @@ next-env.d.ts
 # Local debugging override for host access to Redis/Chroma (docs/setup.md)
 compose.debug-ports.yml
 
-# Local Docker secrets and backups (never commit)
+# Local Docker secrets and backups (never commit; backups hold personal data)
 secrets/
 backups/
 

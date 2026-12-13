@@ -24,6 +24,15 @@ x-observability-network-env: &observability-network-env
   NO_PROXY: "*"
   no_proxy: "*"
 
+# Rotates every container's log, so a long-running host never fills its disk:
+# Docker's default json-file driver keeps logs forever. At most LOG_MAX_FILE
+# files of LOG_MAX_SIZE each per container (30 MB by default).
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+
 services:
   # ----------------------------------------------------------------- gateway
   # The default deployment's only published port. Routes /v1/, /api/rag/, /api/llm/ to the Python
@@ -31,6 +40,7 @@ services:
   # GATEWAY_BIND says otherwise: the APIs behind it have no authentication
   # until Phase 4, so LAN access is an explicit opt-in (see .env.example).
   nginx:
+    logging: *default-logging
     build:
       context: .
       target: gateway
@@ -54,7 +64,26 @@ services:
 
   # ---------------------------------------------------------------- frontend
   # Next.js chat app: accounts, persistent history, folders, sharing.
+  # Applies the web database's committed migrations (web/prisma/migrations),
+  # then exits. web starts only once it has succeeded, so the server itself
+  # never changes the schema, and a refused migration (one that would lose
+  # data) stops the stack instead of starting web on a stale schema. Same image
+  # as web; `docker compose logs web-migrate` shows what it did.
+  web-migrate:
+    build:
+      context: ./web
+    command: ["node", "prisma/migrate.mjs"]
+    environment:
+      DATABASE_URL: file:/data/web.db
+    volumes:
+      - web_data:/data
+    healthcheck:
+      disable: true
+    logging: *default-logging
+    restart: "no"
+
   web:
+    logging: *default-logging
     build:
       context: ./web
     environment:
@@ -88,6 +117,10 @@ services:
       AUTH_SSO_CREATE_USERS: ${AUTH_SSO_CREATE_USERS:-false}
       AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID:-}
       AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
+      # Retention, in days. Unset or 0 keeps data forever.
+      RETENTION_CHAT_DAYS: ${RETENTION_CHAT_DAYS:-}
+      SHARE_LINK_TTL_DAYS: ${SHARE_LINK_TTL_DAYS:-}
+      API_KEY_MAX_AGE_DAYS: ${API_KEY_MAX_AGE_DAYS:-}
       # Legacy single sign-on from .env, for an identity provider you run
       # yourself; Admin -> Sign-in providers is the usual way. Registered only
       # when id, secret and issuer are all set. The internal issuer is how this
@@ -107,9 +140,12 @@ services:
         limits:
           cpus: "1.0"
           memory: 768M
-    # No depends_on: the web app never calls rag-service at boot, only when
-    # someone chats, so it starts at once and the sign-in page shows while the
-    # backend is still starting.
+    # Only the schema step: the web app never calls rag-service at boot, only
+    # when someone chats, so it starts at once and the sign-in page shows while
+    # the backend is still starting.
+    depends_on:
+      web-migrate:
+        condition: service_completed_successfully
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 15s
@@ -123,6 +159,7 @@ services:
   # The images carry their own source and run without --reload. For hot
   # reload, layer compose.dev.yml on top (see its header).
   llm-service:
+    logging: *default-logging
     build:
       context: .
       target: llm-service
@@ -167,6 +204,7 @@ services:
     restart: unless-stopped
 
   rag-service:
+    logging: *default-logging
     build:
       context: .
       target: rag-service
@@ -207,6 +245,7 @@ services:
     restart: unless-stopped
 
   mcp:
+    logging: *default-logging
     build:
       context: .
       target: mcp-service
@@ -238,6 +277,7 @@ services:
   # host access while debugging, see docs/setup.md ("Reaching Redis or Chroma
   # from the host").
   redis:
+    logging: *default-logging
     image: redis:7.4.11-alpine
     command: redis-server --save "" --appendonly no
     deploy:
@@ -258,9 +298,13 @@ services:
     restart: unless-stopped
 
   chroma:
+    logging: *default-logging
     image: chromadb/chroma:1.5.9
     volumes:
-      - chroma_data:/chroma/chroma
+      # Chroma 1.x persists to /data (persist_path in the image's
+      # /config.yaml), not 0.x's /chroma/chroma. Mounted anywhere else, the
+      # index lives in the container and is lost when it is recreated.
+      - chroma_data:/data
     environment:
       IS_PERSISTENT: "TRUE"
       ANONYMIZED_TELEMETRY: "FALSE"
@@ -278,6 +322,7 @@ services:
   # `docker compose --profile ollama up` and set OLLAMA_HOST=http://ollama:11434
   # in .env. Note: on macOS this runs CPU-only; host Ollama is faster.
   ollama:
+    logging: *default-logging
     image: ollama/ollama:0.32.14
     volumes:
       - ollama_data:/root/.ollama
@@ -297,6 +342,7 @@ services:
   # Exporters reach the collector on the private observability network. The
   # platform has no startup dependency on telemetry or the profile.
   otel-collector:
+    logging: *default-logging
     profiles: [observability]
     build:
       context: ./deploy/observability
@@ -321,6 +367,7 @@ services:
     restart: unless-stopped
 
   prometheus:
+    logging: *default-logging
     profiles: [observability]
     build:
       context: ./deploy/observability
@@ -351,6 +398,7 @@ services:
     restart: unless-stopped
 
   tempo:
+    logging: *default-logging
     profiles: [observability]
     build:
       context: ./deploy/observability
@@ -375,6 +423,7 @@ services:
     restart: unless-stopped
 
   loki:
+    logging: *default-logging
     profiles: [observability]
     build:
       context: ./deploy/observability
@@ -399,6 +448,7 @@ services:
     restart: unless-stopped
 
   grafana:
+    logging: *default-logging
     profiles: [observability]
     image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
     # Reject missing credentials only when this service is started. Compose

@@ -3,15 +3,24 @@
 import io
 import random
 import string
+import tomllib
+from importlib.metadata import EntryPoint
+from pathlib import Path
 
 import pytest
+from docx import Document
 from pdfs import make_pdf
 from pypdf import PdfReader
 
 from ldk_core.errors import ErrorCode, ServiceError
+from ldk_core.plugins import ENTRY_POINT_GROUP, PluginKind, PluginRegistry
 from ldk_core.ports import LoadedDocument, Page
 from ldk_core.testing.contracts import ChunkerContract, DocumentLoaderContract
 from ldk_plugin_chunker_fixed import FixedWindowChunker, split_text
+from ldk_plugin_chunker_recursive import RecursiveChunker
+from ldk_plugin_chunker_recursive import split_text as recursive_split_text
+from ldk_plugin_loader_docx import DocxLoader
+from ldk_plugin_loader_docx import plugin as docx_plugin
 from ldk_plugin_loader_pdf import PdfLoader
 from rag_service.pdf import chunk_text, load_pdf
 
@@ -52,10 +61,136 @@ class TestPdfLoaderContract(DocumentLoaderContract):
         return b"%PDF-1.4\nthis is not really a pdf"
 
 
+class TestDocxLoaderContract(DocumentLoaderContract):
+    @pytest.fixture
+    def loader(self) -> DocxLoader:
+        return DocxLoader()
+
+    @pytest.fixture
+    def sample(self) -> bytes:
+        document = Document()
+        document.add_paragraph("First paragraph about AI.")
+        document.add_paragraph("Second paragraph about retrieval.")
+        stream = io.BytesIO()
+        document.save(stream)
+        return stream.getvalue()
+
+    @pytest.fixture
+    def expected_text(self) -> str:
+        return "First paragraph about AI."
+
+    @pytest.fixture
+    def malformed(self) -> bytes:
+        return b"not a valid DOCX file"
+
+    def test_preserves_paragraph_order(self, loader: DocxLoader, sample: bytes) -> None:
+        result = loader.load(sample)
+
+        assert result.pages[0].text == (
+            "First paragraph about AI.\nSecond paragraph about retrieval."
+        )
+
+    def test_returns_exactly_one_page(self, loader: DocxLoader, sample: bytes) -> None:
+        result = loader.load(sample)
+
+        assert len(result.pages) == 1
+        assert result.pages[0].number == 1
+
+    def test_rejects_text_over_character_limit(self, sample: bytes) -> None:
+        loader = DocxLoader(max_chars=10)
+
+        with pytest.raises(ServiceError) as exc_info:
+            loader.load(sample)
+
+        assert exc_info.value.code == ErrorCode.INVALID_REQUEST
+
+
+def _docx_entry_points() -> list[EntryPoint]:
+    """The entry points loader_docx declares, as an install would register them."""
+    pyproject = Path(__file__).parents[2] / "services/plugins/loader_docx/pyproject.toml"
+    declared = tomllib.loads(pyproject.read_text())["project"]["entry-points"][ENTRY_POINT_GROUP]
+    return [EntryPoint(name, value, ENTRY_POINT_GROUP) for name, value in declared.items()]
+
+
+def test_docx_entry_point_registers_a_loader() -> None:
+    registry = PluginRegistry()
+    result = registry.load_entry_points(eps=_docx_entry_points())
+
+    assert result.failures == []
+    assert [(p.manifest.kind, p.manifest.name) for p in result.plugins] == [
+        (PluginKind.LOADER, "docx")
+    ]
+
+
+def test_docx_plugin_applies_its_config() -> None:
+    assert docx_plugin.factory({"max_chars": 10}).max_chars == 10
+    assert docx_plugin.factory({}).max_chars == DocxLoader().max_chars
+
+
 class TestFixedWindowChunkerContract(ChunkerContract):
     @pytest.fixture
     def chunker(self) -> FixedWindowChunker:
         return FixedWindowChunker()
+
+
+class TestRecursiveChunkerContract(ChunkerContract):
+    @pytest.fixture
+    def chunker(self) -> RecursiveChunker:
+        return RecursiveChunker()
+
+
+def test_recursive_prefers_paragraph_breaks() -> None:
+    text = "Para one is here.\n\nPara two is here."
+    assert recursive_split_text(text, chunk_size=20, overlap=0) == [
+        "Para one is here.",
+        "Para two is here.",
+    ]
+
+
+def test_recursive_keeps_sentences_whole() -> None:
+    text = "One two three. Four five six. Seven eight nine."
+    assert recursive_split_text(text, chunk_size=32, overlap=0) == [
+        "One two three. Four five six.",
+        "Seven eight nine.",
+    ]
+
+
+def test_recursive_splits_a_long_sentence_on_spaces() -> None:
+    assert recursive_split_text("aaaa bbbb cccc dddd", chunk_size=10, overlap=0) == [
+        "aaaa bbbb",
+        "cccc dddd",
+    ]
+
+
+def test_recursive_cuts_only_a_word_longer_than_the_limit() -> None:
+    chunks = recursive_split_text("x" * 25, chunk_size=10, overlap=0)
+    assert [len(chunk) for chunk in chunks] == [10, 10, 5]
+
+
+def test_recursive_overlap_repeats_trailing_sentences() -> None:
+    text = "One two three. Four five six. Seven eight nine. Ten eleven twelve."
+    chunks = recursive_split_text(text, chunk_size=35, overlap=20)
+    assert chunks[0] == "One two three. Four five six."
+    assert chunks[1].startswith("Four five six.")
+    assert all(len(chunk) <= 35 for chunk in chunks)
+
+
+def test_recursive_chunks_are_attributed_to_the_page_they_start_on() -> None:
+    document = LoadedDocument(
+        pages=[Page(1, "Para one is here."), Page(2, ""), Page(3, "Para two is here.")]
+    )
+    chunks = RecursiveChunker(size=20, overlap=0).chunk(document)
+    assert [(c.text, c.page) for c in chunks] == [
+        ("Para one is here.", 1),
+        ("Para two is here.", 3),
+    ]
+
+
+def test_recursive_invalid_settings_are_rejected() -> None:
+    with pytest.raises(ValueError, match="overlap"):
+        RecursiveChunker(size=10, overlap=10)
+    with pytest.raises(ValueError, match="positive"):
+        recursive_split_text("abc", 0, 0)
 
 
 def test_loader_text_matches_the_old_function() -> None:

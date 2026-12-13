@@ -90,6 +90,33 @@ stack fit together. If that is what you want too, come and build it with me.
 You need [Docker](https://docs.docker.com/get-docker/) with Compose v2 and
 [Ollama](https://ollama.com/download) running on the host.
 
+### One command
+
+```bash
+git clone https://github.com/sameeralam3127/llm-dev-kit.git
+cd llm-dev-kit
+make quickstart        # or: QUICKSTART_PULL=1 make quickstart, to pull missing models
+```
+
+It checks Docker, Ollama and the two models, and names the fix for anything
+missing. It writes `.env` with a generated `AUTH_SECRET` if you have none (an
+existing `.env` is left alone), and starts the stack. Then it uploads a
+one-page sample PDF ([`samples/quickstart.pdf`](samples/quickstart.pdf)) as a
+throwaway account and asks a question only that PDF answers. It prints the
+answer with its sources and how long each step took. Run it on a new instance:
+it leaves that account and the sample in it.
+
+**Measured time to first cited answer: 27 seconds** with the models already
+pulled and the images built before, on an Apple M4 with 16 GB, macOS 27,
+Docker 29.9 and Ollama 0.40, on 2026-12-04. That broke down as 16 s to start
+the stack, 2 s to index the PDF and 8 s to answer, including loading llama3.1
+into memory. Run again on the same stack, it took 8 s. A first run also builds
+the images (a few minutes) and, if the models are missing, downloads about 5 GB.
+That download depends on your connection and is timed separately when the
+script pulls.
+
+### Step by step
+
 **1. Pull the models** (once, about 5 GB):
 
 ```bash
@@ -224,8 +251,8 @@ Each layer of the system, where it lives, and how far along it is.
 | Local inference | Ollama, through [`services/plugins/ollama`](services/plugins/ollama) | ✅ |
 | Model routing | [`services/llm_service`](services/llm_service): local models, plus cloud models through LiteLLM | ✅ |
 | Embeddings | [`services/plugins/ollama`](services/plugins/ollama) (`nomic-embed-text` by default) | ✅ |
-| Document loading | [`services/plugins/loader_pdf`](services/plugins/loader_pdf): PDF text, with page, text and time limits | ✅ |
-| Chunking | [`services/plugins/chunker_fixed`](services/plugins/chunker_fixed): overlapping fixed-size windows | ✅ |
+| Document loading | [`services/plugins/loader_pdf`](services/plugins/loader_pdf): PDF text, with page, text and time limits; [`services/plugins/loader_docx`](services/plugins/loader_docx): Word paragraphs with a character limit | ✅ |
+| Chunking | [`services/plugins/chunker_fixed`](services/plugins/chunker_fixed): overlapping fixed-size windows (the default); [`services/plugins/chunker_recursive`](services/plugins/chunker_recursive): splits on paragraphs, then sentences, then words | ✅ |
 | Vector store | [`services/plugins/chroma`](services/plugins/chroma) | ✅ |
 | Retrieval-augmented generation | [`services/rag_service`](services/rag_service): retrieve, build a grounded prompt, answer with sources | ✅ |
 | Answer caching | [`services/rag_service`](services/rag_service): Redis, dropped whenever the documents change | ✅ |
@@ -239,7 +266,7 @@ Each layer of the system, where it lives, and how far along it is.
 | Model gateway and sovereign mode | [`services/model_gateway`](services/model_gateway): the only path to a model, with an audit trail | 🚧 |
 | Reranking | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/158) |
 | Evaluation of retrieval and citations | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/80) |
-| LLM tracing | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/16) |
+| LLM tracing and usage | OpenTelemetry traces and metrics, and an admin page of usage, requests and 👍/👎 feedback | 🚧 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/16) |
 | Guardrails and prompt-injection defence | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/49) |
 | Secure MCP tool permissions | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/103) |
 | Layout-aware parsing and OCR | — | 🧭 [issue](https://github.com/sameeralam3127/llm-dev-kit/issues/69) |
@@ -302,6 +329,8 @@ Each layer of the system, where it lives, and how far along it is.
 - **Hardened by default.** Password sign-in and API key checks are rate
   limited, pages carry a strict Content-Security-Policy, uploads have page,
   text and time limits, and model options are bounded for every caller.
+- **No example secrets in production.** web refuses to start when
+  `AUTH_SECRET` is missing, too short, or a placeholder copied from the docs.
 
 ### Operations
 
@@ -309,8 +338,20 @@ Each layer of the system, where it lives, and how far along it is.
   Nginx gateway on `127.0.0.1:8080`; no other port is published.
 - **Scales out.** rag-service runs two replicas by default; add more with
   `--scale` and the gateway picks them up without a restart.
+- **One command to a first answer.** `make quickstart` checks your setup,
+  starts the stack, indexes a sample PDF and times a cited answer.
 - **Observable.** Structured JSON logs, one request id that follows a call
   across every service, and one error format everywhere.
+- **Fails over.** When a rag-service replica dies, the gateway moves its
+  traffic to another within seconds; CI kills one to prove it.
+- **Backups you can trust.** `make backup` and `make restore`, and CI restores
+  a backup into a second stack and compares the two.
+- **Safe upgrades.** Schema changes ship as committed Prisma migrations, applied
+  once before web starts.
+- **Bounded growth.** Container logs rotate, and opt-in retention deletes old
+  chats, expires share links and retires old API keys.
+- **Verifiable supply chain.** Hash-locked Python installs, and signed images
+  with SBOMs and build provenance.
 - **Gated, versioned releases.** CI lints, type-checks, tests, starts every
   image and smoke-tests the whole stack before anything is published. Versions
   and the changelog come from Conventional Commits.
@@ -477,6 +518,10 @@ The ones you are most likely to change:
 | `ALLOW_REGISTRATION` | `true` | Set `false` once the admin exists. Covers password sign-up and a first GitHub, Google or single sign-on sign-in |
 | `AUTH_SECRET_PREVIOUS` | unset | Only while rotating `AUTH_SECRET`: the old value, so saved sign-in provider secrets are re-encrypted, not lost |
 | `AUTH_SSO_CREATE_USERS` | `false` | With registration closed, still create an account on a first single sign-on sign-in. Applies to every OpenID Connect provider, so only use it with identity providers you control |
+| `RETENTION_CHAT_DAYS` | unset (keep forever) | Delete chats nobody has touched for this many days, with their messages |
+| `SHARE_LINK_TTL_DAYS` | unset (keep forever) | Shared links stop working this many days after they were published |
+| `API_KEY_MAX_AGE_DAYS` | unset (keep forever) | API keys are refused this many days after they were created; the keys list shows the date |
+| `LOG_MAX_SIZE`, `LOG_MAX_FILE` | `10m`, `3` | Container log rotation: each container keeps at most this many files of this size |
 | `DEFAULT_CHAT_MODEL` | `llama3.1` | Any model you have pulled in Ollama |
 | `SOVEREIGN_MODE` | `true` | No model call leaves the machine: cloud providers and Ollama's cloud models are refused. Set `false` to allow them |
 | `OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY` | unset | With `SOVEREIGN_MODE=false`, enable those providers' models for everyone |
@@ -527,7 +572,7 @@ what they do, but that is disclosure, not a sandbox.
 
 ```bash
 python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt       # ldk_core and every plugin, editable
+make install                              # hash-locked deps, then ldk_core and every plugin, editable
 ruff check services tests && ruff format --check services tests
 mypy
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python -m pytest
@@ -555,17 +600,23 @@ npm run dev                               # http://localhost:3000
 | `make e2e` | Starts the whole stack with `docker compose up --wait`, then smoke-tests it |
 | `make smoke` | Smoke-tests a stack that is already running: health of every service, sign-in redirects, 401s on every API, security headers. Read-only, so it is safe against an instance you use |
 | `make gateway-check` | Stops the web container briefly on a running stack and checks what the gateway answers: a real `502`, `503` or `504` on the web app's API routes, the starting page on page navigations. Restarts web when done, so not for an instance in use |
+| `make backup` | Backs up a running stack into one dated archive in `backups/`: the web database, copied consistently while it runs, and the document index, with Chroma stopped for a few seconds. Never includes `.env`. See [docs/backup.md](docs/backup.md) |
+| `make restore ARCHIVE=…` | Restores an archive into a fresh stack, and refuses to overwrite one that already has data |
+| `make restore-check` | Backs up the running stack, restores the archive into a throwaway second stack, and checks that an account signs in and the user, chat and chunk counts match |
+| `make lock` / `make lock-check` | Regenerates the Python hash locks after you change a `requirements*.txt` file, or checks they still match. Needs [uv](https://docs.astral.sh/uv/) |
+| `make audit-deps` | Checks every Python lock for known vulnerabilities with pip-audit |
 | `make replica-check` | Kills one `rag-service` replica on a running stack and checks the gateway fails over: requests reach both replicas, keep succeeding within seconds with one gone, and reach it again once it restarts. Starts it again when done, so not for an instance in use |
 
-CI runs four jobs on every pull request and push, and again before images are
+CI runs these jobs on every pull request and push, and again before images are
 published from `main`:
 
 | Job | Checks |
 | --- | --- |
-| `python` | ruff, mypy, pytest against a real Chroma and a real Postgres with pgvector |
+| `python` | Installs from the hash lock, fails if a lock no longer matches its requirements files, then ruff, mypy, pytest against a real Chroma and a real Postgres with pgvector |
+| `dependency-audit` | pip-audit over every Python lock |
 | `web` | typecheck, lint, Vitest, production build |
 | `images` | Builds every image and proves each one starts |
-| `stack` | Starts the full Compose stack and runs `scripts/smoke.sh` against it, including a real sign-up, then `scripts/gateway-failure-check.sh`, which stops web and checks the gateway reports it honestly, and `scripts/replica-failover-check.sh`, which kills a `rag-service` replica and checks the gateway fails over to the other |
+| `stack` | Starts the full Compose stack and runs `scripts/smoke.sh` against it, including a real sign-up, then `scripts/gateway-failure-check.sh`, which stops web and checks the gateway reports it honestly, `scripts/replica-failover-check.sh`, which kills a `rag-service` replica and checks the gateway fails over to the other, and `scripts/restore-check.sh`, which restores a backup into a second stack and compares the two |
 
 ### Releases and versions
 
@@ -586,6 +637,37 @@ from [Conventional Commits](https://www.conventionalcommits.org/) by
 - **"v3" is the name of the current plan, not a version.** It changes storage
   incompatibly, so it ships as 2.0.0.
 
+### Dependencies and supply chain
+
+- **Python dependencies are hash-locked.** The `requirements*.txt` files say what
+  a service needs; `requirements-dev.lock` and each service's
+  `requirements.lock` pin every package, with hashes, and the images and CI
+  install only from them. After changing a requirements file, run `make lock`
+  and commit the locks with it; CI fails when they disagree. To move a pin,
+  run `scripts/lock-python.sh --upgrade-package <name>`.
+- **Every published image is signed and documented.** Each image in
+  `ghcr.io/sameeralam3127/llm-dev-kit-<service>` carries an SPDX SBOM, SLSA
+  build provenance and a keyless [cosign](https://docs.sigstore.dev/) signature
+  from this repository's release workflow. Each GitHub release also lists the
+  image digests, the SBOMs and a `SHA256SUMS` file.
+
+To check an image before you run it:
+
+```bash
+IMAGE=ghcr.io/sameeralam3127/llm-dev-kit-rag-service:latest
+
+# Signed by this repository's publish workflow, and logged in Sigstore's transparency log
+cosign verify "$IMAGE" \
+  --certificate-identity-regexp '^https://github.com/sameeralam3127/llm-dev-kit/\.github/workflows/publish\.yml@' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+
+# Built by this repository's workflow, from a commit in it
+gh attestation verify "oci://$IMAGE" --repo sameeralam3127/llm-dev-kit
+
+# The packages inside it
+docker buildx imagetools inspect "$IMAGE" --format '{{ json .SBOM.SPDX }}'
+```
+
 <details>
 <summary><b>Project layout</b></summary>
 
@@ -595,7 +677,7 @@ web/                     Next.js app: chat, accounts, admin console, identity se
   src/server/services/     every database write and ownership check
 services/
   core/                    ldk_core: interfaces, plugin registry, auth, errors, logging
-  plugins/                 ollama, litellm, chroma, loader_pdf, chunker_fixed, tools, auth
+  plugins/                 ollama, litellm, chroma, loader_pdf, loader_docx, chunker_fixed, chunker_recursive, tools, auth
   llm_service/             model routing
   rag_service/             retrieval, grounded chat, /v1, ingestion, cache
   mcp_service/             MCP server
@@ -605,9 +687,13 @@ services/
 nginx/nginx.conf         the gateway
 docs/                    setup, usage, the v2 plan and migration notes, the v3 roadmap
 tests/                   Python unit, contract and service tests
+samples/                 the quick start's PDF and the script that generates it
+scripts/quickstart.sh    one command to a cited answer, timed (make quickstart)
 scripts/smoke.sh         smoke test of a running stack (make smoke, CI's stack job)
 scripts/gateway-failure-check.sh  what the gateway says with web down (make gateway-check)
 scripts/replica-failover-check.sh  failover across rag-service replicas (make replica-check)
+scripts/backup.sh, restore.sh, restore-check.sh  backups and a tested restore (make backup, restore, restore-check)
+scripts/lock-python.sh   the Python hash locks: write, --check, --audit (make lock)
 Makefile                 the same checks CI runs: make check, make e2e
 ```
 
@@ -615,46 +701,48 @@ Makefile                 the same checks CI runs: make check, make e2e
 
 ## Project status
 
-**v1.1.1 is the current release** (2026-11-28). It is what `docker compose up`
-runs: chat, grounded answers from your PDFs, accounts, roles, API keys, single
-sign-on and the admin console. Every release is listed in
-[the changelog](.github/CHANGELOG.md).
+**v1.3.0 ("v3" Milestone 1) is landing on `main`** (2026-12-13). The default
+`docker compose up` keeps the v1 stack running with SQLite and Chroma, while
+`compose.lite.yml` (`make lite-up`) runs the hardened v3 secure core on Postgres
+16 + pgvector, `core-api`, `model-gateway`, `ingest-worker`, and `edge`, with
+`scripts/migrate_sqlite_to_pg.py` to copy existing accounts and chats across.
+Every release is listed in [the changelog](.github/CHANGELOG.md).
 
 | Release | When | What |
 | --- | --- | --- |
 | [v1.0.0](https://github.com/sameeralam3127/llm-dev-kit/releases/tag/v1.0.0) | October 2026 | First release |
 | [v1.1.0](https://github.com/sameeralam3127/llm-dev-kit/releases/tag/v1.1.0) | November 2026 | Security and reliability: a setup code for the first admin, closed registration that covers GitHub and single sign-on, sign-in rate limits, PDF parsing limits, a Content-Security-Policy, bounded model options, and simultaneous sends that no longer lose messages |
 | [v1.1.1](https://github.com/sameeralam3127/llm-dev-kit/releases/tag/v1.1.1) | November 2026 | Large PDFs embedded in batches, cached answers on `/v1`, race-condition fixes, and a web image a quarter of the size |
-| 1.2.0 | Next | A guided quick start, backup and restore, and property-based and browser end-to-end tests |
-| 2.0.0 ("v3") | February 2027 | The secure core in Compose: Postgres, workspaces, sovereign mode. A major version because storage changes incompatibly |
+| [v1.2.0](https://github.com/sameeralam3127/llm-dev-kit/releases/tag/v1.2.0) | December 2026 | `make quickstart`, backup and restore with a tested restore, fast failover between rag-service replicas, signed images with SBOMs and provenance, hash-locked Python installs, and the new logo |
+| 1.3.0 | December 2026 | v3 Milestone 1 ("secure core"): Postgres + pgvector (`compose.lite.yml`), `core-api`, `model-gateway` with sovereign mode by default, `ingest-worker`, hardened `edge` gateway, SQLite-to-Postgres migration, admin-managed SSO presets (no bundled Keycloak), OpenTelemetry + in-app observability, DOCX loader, recursive chunker, log rotation & retention, committed Prisma migrations, and placeholder `AUTH_SECRET` rejection |
 
 | | Area | |
 | :---: | --- | --- |
 | ✅ | Core | Interfaces, plugin registry, contract tests, CI gate |
-| ✅ | Authentication | Tokens, API keys, roles, SSO. Breaking for `/v1`: see [MIGRATION.md](docs/v2/MIGRATION.md) |
-| ✅ | Admin console | Overview, users, API keys, documents, health and settings |
-| 🚧 | v3 secure core | Postgres schema, workspace API keys, ingestion queue, hybrid search and model-gateway are built and tested; the web app is moving onto them (Postgres, chat through core-api and a shared team workspace are done on the `v3` branch) |
-| ⏳ | Sovereign mode end to end | Already enforced in model-gateway; reaches Compose with v3 |
-| ⏳ | Per-user documents | Personal workspaces, after v3; v3 keeps one shared team workspace, as today |
-| ⏳ | Distribution | Multi-arch images, Helm chart, any-cloud hosting, after v3 ships |
+| ✅ | Authentication | Tokens, API keys, roles, admin-managed SSO presets, and multi-issuer OIDC. Breaking for `/v1`: see [MIGRATION.md](docs/v2/MIGRATION.md) |
+| ✅ | Admin console | Overview, users, API keys, documents, sign-in providers, observability, feedback, health and settings |
+| ✅ | Operations | Quick start, backup and restore, replica failover, migrations, log rotation and retention |
+| ✅ | v3 secure core | Milestone 1 steps (a)–(g) complete: Postgres + pgvector schema, workspace API keys, ingestion queue, hybrid search, `model-gateway`, `compose.lite.yml`, and `scripts/migrate_sqlite_to_pg.py` |
+| ✅ | v3 sign-in and observability | SSO providers managed from the admin console with presets for Entra ID, Okta, GitLab and Auth0 (no bundled Keycloak), OpenTelemetry tracing, and an admin page of usage, requests and answer feedback |
+| ✅ | Sovereign mode end to end | Enforced by default in `llm-service`, `model-gateway`, and `compose.lite.yml` (`internal: true` network isolation) |
+| ⏳ | Per-user documents | Personal workspaces, after v3; v3 keeps one shared team workspace |
+| ⏳ | Distribution | Multi-arch images, Helm chart, any-cloud hosting (later milestones) |
 
 **Good to know today:**
 
-- Documents are shared by every user. v3 keeps it that way, in one team
-  workspace; personal workspaces come later.
+- Documents are shared by every user in one shared team workspace; personal
+  workspaces come in a later milestone.
 - Models whose names end in `-cloud` run on ollama.com, not on your machine;
-  the admin console lists them separately.
-- The v3 services (`core_api`, `ingest_worker`, `model_gateway`) are in the
-  repository and fully tested, but Compose does not start them yet.
+  the admin console lists them separately and sovereign mode refuses them by default.
+- Run the v3 secure core locally with `make lite-up` (`compose.lite.yml`), or
+  keep using the default `docker compose up` stack and migrate data later with
+  `scripts/migrate_sqlite_to_pg.py`.
 - Known security problems are tracked in the open on the project's issue
   tracker.
 
-**Next:** 1.2.0 makes the stack easier to start and safer to run, with a
-guided quick start and tested backups. Alongside it, v3
-Milestone 1 ("secure core") moves the web app onto Postgres and core-api and
-brings model-gateway into Compose. Steps (a) to (e) are done on the `v3` branch,
-and step (f), moving the web app across, is under way.
-Milestones and decisions are in [docs/v3/ROADMAP.md](docs/v3/ROADMAP.md).
+**Next:** Milestone 1 ("secure core") is complete and merged to `main` for
+1.3.0. Later milestones (layout-aware Docling parsing, object storage, personal
+workspaces) are outlined in [docs/v3/ROADMAP.md](docs/v3/ROADMAP.md).
 
 ## Troubleshooting
 
@@ -677,11 +765,13 @@ More in [docs/setup.md](docs/setup.md#troubleshooting).
 | --- | --- |
 | [docs/setup.md](docs/setup.md) | Install step by step and fix common problems |
 | [docs/usage.md](docs/usage.md) | Add documents, chat, and bring in your team |
+| [docs/backup.md](docs/backup.md) | Back up an instance, restore it, and prove the restore works |
 | [CHANGELOG.md](.github/CHANGELOG.md) | See what changed in each release |
 | [SECURITY.md](.github/SECURITY.md) | Report a vulnerability privately |
 | [CONTRIBUTING.md](.github/CONTRIBUTING.md) | Set up, run the checks and open a pull request |
 | [docs/v2/MIGRATION.md](docs/v2/MIGRATION.md) | Upgrade clients to API keys |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Understand request flows and the Docker build |
+| [docs/concepts/rag.md](docs/concepts/rag.md) | Follow a PDF and a question through the RAG pipeline |
 | [docs/v2/PLAN.md](docs/v2/PLAN.md) | See how the v1 features were planned and built |
 | [Observability](docs/v3/OBSERVABILITY.md) | Run the optional OpenTelemetry stack and verify v3 traces and dashboards |
 | [docs/v3/ROADMAP.md](docs/v3/ROADMAP.md) | See where the project is going next |

@@ -19,6 +19,7 @@ import { ApiError, notFound } from '@/server/http'
 import { getSsoProviders } from '@/server/identity/sso-providers'
 import { mintAccessToken } from '@/server/identity/tokens'
 import { internalTraceHeaders, observabilityState } from '@/server/observability'
+import { retentionPolicy } from '@/server/retention'
 import type {
   ActivityDay,
   AdminApiKey,
@@ -795,6 +796,7 @@ export function getConfig(): AdminConfig {
       { name: 'Invalid API keys', ...rateLimitView(RATE_LIMITS.tokenExchange) },
     ],
     dashboardUrl: dashboardLink(env.GRAFANA_URL),
+    retention: retentionPolicy(),
   }
 }
 

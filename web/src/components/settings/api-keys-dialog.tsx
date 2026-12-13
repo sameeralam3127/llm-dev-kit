@@ -121,6 +121,10 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
                         {key.lastUsedAt
                           ? `last used ${format(new Date(key.lastUsedAt), 'd MMM yyyy')}`
                           : 'never used'}
+                        {key.expiresAt &&
+                          (new Date(key.expiresAt) <= new Date()
+                            ? ' · expired'
+                            : ` · expires ${format(new Date(key.expiresAt), 'd MMM yyyy')}`)}
                       </p>
                     </div>
                     <Button

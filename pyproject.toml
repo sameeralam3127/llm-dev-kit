@@ -1,6 +1,6 @@
 [project]
 name = "llm-dev-kit"
-version = "1.1.1"
+version = "1.2.0"
 description = "Local-first microservices LLM development kit: offline Ollama plus cloud providers via LiteLLM, RAG, Next.js chat UI, and an Nginx gateway."
 readme = "README.md"
 requires-python = ">=3.12"
@@ -17,7 +17,9 @@ src = [
     "services/plugins/litellm/src",
     "services/plugins/chroma/src",
     "services/plugins/loader_pdf/src",
+    "services/plugins/loader_docx/src",
     "services/plugins/chunker_fixed/src",
+    "services/plugins/chunker_recursive/src",
     "services/plugins/tools/src",
     "services/plugins/auth/src",
     "services/core_api/src",
@@ -71,7 +73,9 @@ mypy_path = [
     "services/plugins/litellm/src",
     "services/plugins/chroma/src",
     "services/plugins/loader_pdf/src",
+    "services/plugins/loader_docx/src",
     "services/plugins/chunker_fixed/src",
+    "services/plugins/chunker_recursive/src",
     "services/plugins/tools/src",
     "services/plugins/auth/src",
     "services/core_api/src",
@@ -89,7 +93,9 @@ packages = [
     "ldk_plugin_litellm",
     "ldk_plugin_chroma",
     "ldk_plugin_loader_pdf",
+    "ldk_plugin_loader_docx",
     "ldk_plugin_chunker_fixed",
+    "ldk_plugin_chunker_recursive",
     "ldk_plugin_tools",
     "ldk_plugin_auth",
     "core_api",
@@ -120,8 +126,12 @@ module = [
     "ldk_plugin_chroma.*",
     "ldk_plugin_loader_pdf",
     "ldk_plugin_loader_pdf.*",
+    "ldk_plugin_loader_docx",
+    "ldk_plugin_loader_docx.*",
     "ldk_plugin_chunker_fixed",
     "ldk_plugin_chunker_fixed.*",
+    "ldk_plugin_chunker_recursive",
+    "ldk_plugin_chunker_recursive.*",
     "ldk_plugin_tools",
     "ldk_plugin_tools.*",
     "ldk_plugin_auth",
@@ -152,7 +162,9 @@ pythonpath = [
     "services/plugins/litellm/src",
     "services/plugins/chroma/src",
     "services/plugins/loader_pdf/src",
+    "services/plugins/loader_docx/src",
     "services/plugins/chunker_fixed/src",
+    "services/plugins/chunker_recursive/src",
     "services/plugins/tools/src",
     "services/plugins/auth/src",
     "services/core_api/src",

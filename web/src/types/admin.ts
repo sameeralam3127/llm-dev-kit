@@ -129,6 +129,8 @@ export interface AdminConfig {
   rateLimits: { name: string; limit: number; windowSeconds: number; per: string }[]
   /** Link to an external dashboard such as Grafana, when GRAFANA_URL is set. */
   dashboardUrl: string | null
+  /** Data retention in days; 0 keeps data forever. */
+  retention: { chatDays: number; shareLinkDays: number; apiKeyDays: number }
 }
 
 export interface AuditEventDTO {

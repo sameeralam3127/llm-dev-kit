@@ -216,6 +216,7 @@ services:
       context: ./web
       args:
         DATABASE_PROVIDER: postgresql
+    command: ["node", "docker-entrypoint.mjs"]
     user: "1001:1001"
     environment:
       CORE_API_URL: http://core-api:8030

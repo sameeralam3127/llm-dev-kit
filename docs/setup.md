@@ -175,12 +175,37 @@ container in the stack at once (nginx included) without anything restarting
 them. If `localhost:8080` stops responding, that's the first thing to check
 — see [Troubleshooting](#troubleshooting).
 
+## Data retention and logs
+
+Nothing is deleted unless you ask. Three settings in `.env`, each a number of
+days, turn retention on; leave one empty or `0` to keep that data forever.
+
+| Setting | What happens when it is set |
+| --- | --- |
+| `RETENTION_CHAT_DAYS` | Chats nobody has updated for this long are deleted, with their messages and edit history. |
+| `SHARE_LINK_TTL_DAYS` | A shared link stops working this long after it was published, and the cleanup job unpublishes it. Links shared before share dates were recorded count as expired. |
+| `API_KEY_MAX_AGE_DAYS` | A key is refused this long after it was created. It is not deleted: the API keys dialog shows it as expired, so you can see what to replace. |
+
+The web service runs the cleanup a minute after it starts and then every six
+hours. It logs only how many chats and links it removed, never their content.
+Running several web replicas is safe: each run deletes the same rows, and a
+second pass finds nothing left. Admins see the active policy on the
+**Admin → System** page.
+
+Restart the web service after changing a setting:
+`docker compose up -d web`.
+
+Every container's log rotates too. Docker keeps at most `LOG_MAX_FILE` files
+of `LOG_MAX_SIZE` each per container (3 × 10 MB by default), so a host left
+running does not fill its disk. Change them in `.env` and recreate the stack
+with `docker compose up -d`.
+
 ## Local development (outside Docker)
 
 ```bash
-python3 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-pip install -e services/devkit_common -e services/llm_service -e services/rag_service
+python3.12 -m venv .venv && source .venv/bin/activate
+make install          # the hash-locked dev dependencies, then the first-party packages
+pip install --no-deps --no-build-isolation -e services/devkit_common -e services/llm_service -e services/rag_service
 uvicorn llm_service.main:app --reload --port 8010
 uvicorn rag_service.main:app --reload --port 8020
 ```
@@ -190,7 +215,7 @@ Use `.env.example` as a starting point and set `LLM_SERVICE_URL=http://localhost
 ## Running tests
 
 ```bash
-pip install -r requirements-dev.txt
+make install
 ruff check services tests && ruff format --check services tests
 mypy
 PYTEST_DISABLE_PLUGIN_AUTOLOAD=1 python3 -m pytest
@@ -252,6 +277,12 @@ traffic without a restart.
   running (Docker Desktop restart, host sleep, or a manual `down`/`stop` are
   the usual causes) — bring it back with `docker compose up -d` and re-check
   `docker compose ps` for `healthy` status.
+- **`web` never starts, or `up` reports that `web-migrate` failed** — the
+  one-off `web-migrate` service applies the web database's migrations before
+  `web` starts; `docker compose logs web-migrate` says why it stopped. It
+  refuses any change that would drop data, for example when the database was
+  last used by a newer build with tables this one does not have: back it up
+  (`make backup`) before deciding what to do.
 - **"no local models found" in the model picker** — check Ollama is running
   (`ollama list`) and reachable from Docker. Compose defaults to
   `http://host.docker.internal:11434`. A `.env` with `OLLAMA_HOST=http://localhost:11434`

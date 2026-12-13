@@ -148,3 +148,42 @@ def test_the_dev_overlay_is_opt_in() -> None:
 )
 def test_host_ip_parsing(entry: str | int | dict[str, Any], host_ip: str) -> None:
     assert _host_ip(entry) == host_ip
+
+
+def test_chroma_persists_to_its_volume() -> None:
+    """Chroma 1.x writes its index to /data; a volume mounted elsewhere leaves
+    the index in the container, lost on recreation and missing from backups."""
+    chroma = _services(ROOT / "docker-compose.yml")["chroma"]
+    assert chroma["image"].startswith("chromadb/chroma:1.")
+    assert "chroma_data:/data" in chroma["volumes"]
+
+
+def test_every_service_rotates_its_logs() -> None:
+    """Docker's default json-file driver keeps logs forever and fills the disk
+    of a long-running host (#44). Every service, profile ones included, uses
+    the shared x-logging anchor; a new service without it fails here."""
+    services = _services(ROOT / "docker-compose.yml")
+    assert services
+    for name, service in services.items():
+        logging = service.get("logging") or {}
+        options = logging.get("options") or {}
+        assert logging.get("driver") == "json-file", f"{name}: no log rotation"
+        assert _default(str(options.get("max-size", ""))) == "10m", name
+        assert _default(str(options.get("max-file", ""))) == "3", name
+
+
+def test_web_waits_for_its_schema_step() -> None:
+    """Migrations run once, in web-migrate, before web: never at web start, so
+    replicas never race on the schema and a refused migration stops the stack."""
+    services = _services(ROOT / "docker-compose.yml")
+    migrate, web = services["web-migrate"], services["web"]
+    assert migrate["command"] == ["node", "prisma/migrate.mjs"]
+    assert migrate["build"] == web["build"]
+    assert migrate["environment"]["DATABASE_URL"] == web["environment"]["DATABASE_URL"]
+    assert "web_data:/data" in migrate["volumes"]
+    assert migrate["restart"] == "no"
+    assert web["depends_on"]["web-migrate"]["condition"] == "service_completed_successfully"
+    # The image's own command only serves.
+    dockerfile = (ROOT / "web/Dockerfile").read_text()
+    assert 'CMD ["node", "server.js"]' in dockerfile
+    assert "db push" not in dockerfile.split("FROM base AS runtime")[1].split("CMD")[-1]

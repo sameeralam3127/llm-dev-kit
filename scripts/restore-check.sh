@@ -122,9 +122,13 @@ if [[ $SEED == 1 ]]; then
   $COMPOSE exec -T rag-service python -c '
 import os, sys, chromadb
 client = chromadb.HttpClient(host=os.environ.get("CHROMA_HOST", "chroma"), port=int(os.environ.get("CHROMA_PORT", "8000")))
-client.get_or_create_collection("documents").upsert(
+col = client.get_or_create_collection("documents")
+sample = col.peek(limit=1)
+embs = sample.get("embeddings") if sample else None
+dim = len(embs[0]) if embs is not None and len(embs) > 0 else 3
+col.upsert(
     ids=["restore-check-" + sys.argv[1]],
-    embeddings=[[0.1, 0.2, 0.3]],
+    embeddings=[[0.1] * dim],
     documents=["A chunk the restore check indexed."],
     metadatas=[{"document_id": "restore-check", "source": "restore-check"}],
 )' "$suffix" || die "could not index the seed chunk"

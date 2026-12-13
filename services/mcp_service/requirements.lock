@@ -233,6 +233,10 @@ mcp==1.30.0 \
     --hash=sha256:445414625fce5c295faa505bb11bacece661ab6f4028d57c935db57820b7a3e4 \
     --hash=sha256:666edb5009503e1047c9d60346a756f94b261f05cc2625f23d41c728ffc484d0
     # via -r services/mcp_service/requirements.txt
+opentelemetry-api==1.45.3 \
+    --hash=sha256:3b8b2769fffe5118a310c93639da9c02cbbcfde488866c721b0e7bc0d67a4ab5 \
+    --hash=sha256:7b9fcabfdfda5167446caa86641f085915fc1eb7ea9cbd23038c861f6a3c02bf
+    # via ldk-core
 pycparser==3.12 ; implementation_name != 'PyPy' and platform_python_implementation != 'PyPy' \
     --hash=sha256:a076f3f489b39b43ed13563a1dafe42447445bec2e294154ec5c57fcdda4c85e \
     --hash=sha256:f03387877eab82ce01bbdfd0ba7252ee55a90b1c708d5129e2ce915475cf1db6
@@ -589,6 +593,7 @@ typing-extensions==4.16.0 \
     # via
     #   anyio
     #   mcp
+    #   opentelemetry-api
     #   pydantic
     #   pydantic-core
     #   pydantic-settings

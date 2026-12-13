@@ -1,4 +1,34 @@
+import { existsSync, readFileSync, statSync } from 'node:fs'
+import { join } from 'node:path'
 import { z } from 'zod'
+
+const SECRET_KEYS = [
+  'DATABASE_URL',
+  'AUTH_SECRET',
+  'AUTH_SECRET_PREVIOUS',
+  'WEB_SERVICE_TOKEN',
+  'AUTH_GITHUB_SECRET',
+  'AUTH_GOOGLE_SECRET',
+  'AUTH_KEYCLOAK_SECRET',
+] as const
+
+function readEnvWithSecrets(): Record<string, string | undefined> {
+  const merged: Record<string, string | undefined> = { ...process.env }
+  const secretsDir = merged.LDK_SECRETS_DIR || '/run/secrets'
+  for (const key of SECRET_KEYS) {
+    if (merged[key]) continue
+    const filePath = merged[`${key}_FILE`]
+    if (filePath && existsSync(filePath) && statSync(filePath).isFile()) {
+      merged[key] = readFileSync(filePath, 'utf8').replace(/\r?\n$/, '')
+      continue
+    }
+    const mounted = join(secretsDir, key)
+    if (existsSync(mounted) && statSync(mounted).isFile()) {
+      merged[key] = readFileSync(mounted, 'utf8').replace(/\r?\n$/, '')
+    }
+  }
+  return merged
+}
 
 /**
  * Fail fast on misconfiguration instead of surfacing it as a runtime 500 in the
@@ -27,18 +57,31 @@ const serverSchema = z.object({
       (value) => !/^(replace|change)[-_ ]?me/i.test(value),
       'AUTH_SECRET is a placeholder; generate a real one with openssl rand -base64 32',
     ),
+  /**
+   * The AUTH_SECRET before a rotation. SSO client secrets saved in the admin
+   * console are encrypted under AUTH_SECRET; with this set, the ones sealed
+   * under the old value are re-encrypted under the new one at startup. Remove
+   * it once the web app has restarted with it.
+   */
+  AUTH_SECRET_PREVIOUS: z
+    .union([z.string().min(32), z.literal('')])
+    .optional()
+    .transform((value) => value || undefined),
   AUTH_URL: z.string().url().optional(),
   AUTH_TRUST_HOST: z.coerce.boolean().default(true),
 
   // Optional OAuth — providers are registered only when both halves are present.
   AUTH_GITHUB_ID: z.string().optional(),
   AUTH_GITHUB_SECRET: z.string().optional(),
+  AUTH_GOOGLE_ID: z.string().optional(),
+  AUTH_GOOGLE_SECRET: z.string().optional(),
 
-  // Optional SSO through Keycloak (or any OIDC issuer at the same paths).
+  // Legacy SSO from the environment: one OIDC issuer, shown as "Internal SSO".
+  // Admin -> Sign-in providers is the usual way to add one.
   // Registered only when id, secret and issuer are all set.
   AUTH_KEYCLOAK_ID: z.string().optional(),
   AUTH_KEYCLOAK_SECRET: z.string().optional(),
-  /** The issuer as browsers and tokens name it, e.g. http://localhost:8080/sso/realms/llm-dev-kit. */
+  /** The issuer as browsers and tokens name it, e.g. https://sso.example.com/realms/company. */
   AUTH_KEYCLOAK_ISSUER: z.union([z.string().url(), z.literal('')]).optional(),
   /**
    * How this server reaches the same issuer when the public URL does not
@@ -52,6 +95,23 @@ const serverSchema = z.object({
    */
   LLM_BASE_URL: z.string().url().default('http://localhost:8080/api/rag/v1'),
   /**
+   * core-api's base URL (the lite profile). When set, chat goes to its /v1 in
+   * the user's personal workspace instead of LLM_BASE_URL.
+   */
+  CORE_API_URL: z
+    .union([z.string().url(), z.literal('')])
+    .optional()
+    .transform((value) => value || undefined),
+  /**
+   * The web app's credential for core-api's internal calls (keeping the shared
+   * team workspace in step with users' roles). Must equal core-api's
+   * WEB_SERVICE_TOKEN. Needed whenever CORE_API_URL is set.
+   */
+  WEB_SERVICE_TOKEN: z
+    .union([z.string().min(32), z.literal('')])
+    .optional()
+    .transform((value) => value || undefined),
+  /**
    * Only for a backend that is not this repo's rag-service (raw Ollama, a
    * hosted API). Unset, or a `sk-local*` placeholder, means "rag-service":
    * each request then carries the signed-in user's own access token.
@@ -62,10 +122,14 @@ const serverSchema = z.object({
     .transform((value) => (value && !value.startsWith('sk-local') ? value : undefined)),
   DEFAULT_MODEL: z.string().default('llama3.1'),
   LLM_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(120_000),
+  /** Answers slower than this are flagged "slow" on the admin observability pages. */
+  OBS_SLOW_MS: z.coerce.number().int().positive().default(20_000),
 
   /** Base URLs the admin health page checks. */
   RAG_SERVICE_URL: z.string().url().default('http://localhost:8020'),
   LLM_SERVICE_URL: z.string().url().default('http://localhost:8010'),
+  /** Optional: a Grafana (or other dashboard) link shown on the admin health page. */
+  GRAFANA_URL: z.union([z.string().url(), z.literal('')]).optional(),
 
   /** `iss` and `aud` of the access tokens; must match the Python services. */
   IDENTITY_ISSUER: z.string().min(1).default('llm-dev-kit-web'),
@@ -73,7 +137,7 @@ const serverSchema = z.object({
 
   /**
    * Set false to lock the instance to existing users. Covers every way in:
-   * password sign-up, and a first GitHub or SSO sign-in.
+   * password sign-up, and a first external sign-in.
    */
   ALLOW_REGISTRATION: z
     .enum(['true', 'false'])
@@ -102,7 +166,7 @@ const serverSchema = z.object({
 export type ServerEnv = z.infer<typeof serverSchema>
 
 function loadEnv(): ServerEnv {
-  const parsed = serverSchema.safeParse(process.env)
+  const parsed = serverSchema.safeParse(readEnvWithSecrets())
 
   if (!parsed.success) {
     const issues = parsed.error.issues

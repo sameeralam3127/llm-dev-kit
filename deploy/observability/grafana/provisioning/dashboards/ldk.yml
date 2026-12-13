@@ -1,0 +1,10 @@
+apiVersion: 1
+
+providers:
+  - name: LLM Dev Kit
+    folder: LLM Dev Kit
+    type: file
+    updateIntervalSeconds: 30
+    allowUiUpdates: false
+    options:
+      path: /etc/grafana/dashboards

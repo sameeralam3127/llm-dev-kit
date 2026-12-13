@@ -39,10 +39,6 @@ class ApiKeyService:
         _require(access, "manage")
         if not scopes <= access.scopes:
             raise forbidden(",".join(sorted(scopes - access.scopes)))
-        if len(await self._keys.keys_of_workspace(access.workspace_id)) >= MAX_KEYS_PER_WORKSPACE:
-            raise ServiceError(
-                ErrorCode.CONFLICT, "This workspace already has the maximum number of keys"
-            )
 
         new = api_keys.generate(self._pepper)
         record = await self._keys.insert_key(
@@ -53,7 +49,12 @@ class ApiKeyService:
             digest=new.digest,
             scopes=scopes,
             expires_at=expires_at,
+            max_active=MAX_KEYS_PER_WORKSPACE,
         )
+        if record is None:
+            raise ServiceError(
+                ErrorCode.CONFLICT, "This workspace already has the maximum number of keys"
+            )
         await self._audit.record(
             AuditEvent(
                 actor=access.user_id,

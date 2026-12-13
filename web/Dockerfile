@@ -10,6 +10,7 @@ WORKDIR /app
 RUN --mount=type=cache,target=/var/cache/apt,sharing=locked \
     --mount=type=cache,target=/var/lib/apt/lists,sharing=locked \
     apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
  && apt-get install -y --no-install-recommends openssl ca-certificates
 
 # --- deps -----------------------------------------------------------------
@@ -28,6 +29,13 @@ COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV DO_NOT_TRACK=1
+
+# sqlite (default) or postgresql, for the v3 lite profile. `npm run build`
+# regenerates the Prisma client from the switched schema, and the runtime stage
+# copies that schema for `prisma db push`.
+ARG DATABASE_PROVIDER=sqlite
+RUN node prisma/use-provider.mjs "$DATABASE_PROVIDER"
 
 # Config is validated at startup, but `next build` still evaluates it while
 # prerendering the few static pages, so placeholders have to exist here.
@@ -47,6 +55,7 @@ RUN useradd --system --uid 1001 --create-home nextjs
 
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
+ENV DO_NOT_TRACK=1
 # The Prisma CLI (run by prisma/migrate.mjs) otherwise asks checkpoint.prisma.io
 # for updates on every run.
 ENV CHECKPOINT_DISABLE=1
@@ -67,6 +76,7 @@ COPY --chown=nextjs:nextjs --from=build /app/.next/standalone ./
 COPY --chown=nextjs:nextjs --from=build /app/.next/static ./.next/static
 COPY --chown=nextjs:nextjs --from=build /app/public ./public
 COPY --chown=nextjs:nextjs --from=build /app/prisma ./prisma
+COPY --chown=nextjs:nextjs --from=build /app/docker-entrypoint.mjs ./docker-entrypoint.mjs
 
 # The Prisma CLI itself is not traced: prisma/migrate.mjs runs it from Compose's
 # one-off web-migrate service, never from server code, and it is a
@@ -76,9 +86,16 @@ COPY --chown=nextjs:nextjs --from=build /app/prisma ./prisma
 # own large and separately-versioned dependency tree.
 RUN --mount=type=cache,target=/root/.npm \
     PRISMA_VERSION=$(node -p "require('./package.json').devDependencies.prisma") && \
-    npm install --no-save --omit=dev --prefix /tmp/prisma-cli "prisma@$PRISMA_VERSION" && \
+    mkdir -p /tmp/prisma-cli && \
+    node -e "fs=require('node:fs'); fs.writeFileSync('/tmp/prisma-cli/package.json', JSON.stringify({private:true,dependencies:{prisma:process.argv[1]},overrides:{'deepmerge-ts':'^8.0.0',effect:'^3.22.1'}}))" "$PRISMA_VERSION" && \
+    npm install --no-save --no-package-lock --omit=dev --prefix /tmp/prisma-cli && \
     cp -a /tmp/prisma-cli/node_modules/. node_modules/ && \
-    rm -rf /tmp/prisma-cli && \
+    rm -rf /tmp/prisma-cli \
+        /usr/local/lib/node_modules/npm \
+        /usr/local/lib/node_modules/corepack \
+        /usr/local/bin/npm \
+        /usr/local/bin/npx \
+        /usr/local/bin/corepack && \
     chown -R nextjs:nextjs node_modules
 
 # SQLite lives here; mount a volume so history survives container replacement.
@@ -86,18 +103,18 @@ RUN --mount=type=cache,target=/root/.npm \
 # instead, since `chown -R` over content already in a lower image layer makes
 # the overlay filesystem copy every file into a new layer just to relabel it,
 # roughly doubling the image.
-RUN mkdir -p /data && chown nextjs:nextjs /data
+RUN mkdir -p /data /app/.next/cache && chown nextjs:nextjs /data /app/.next/cache
 VOLUME /data
 
 USER nextjs
 EXPOSE 3000
 
 HEALTHCHECK --interval=15s --timeout=5s --retries=10 --start-period=20s \
-  CMD node -e "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
+  CMD node -e "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"
 
 # The server only serves. Schema changes are committed migrations
 # (prisma/migrations), applied once before it starts by `node prisma/migrate.mjs`
-# from this same image: Compose's web-migrate service. `server.js` is
-# standalone's own entry point, the same server `next start` ran, reading the
-# same PORT.
+# from this same image: Compose's web-migrate service. `compose.lite.yml` overrides
+# CMD with `node docker-entrypoint.mjs` to load Docker secrets and push the
+# Postgres `app` schema. `server.js` is standalone's own entry point.
 CMD ["node", "server.js"]

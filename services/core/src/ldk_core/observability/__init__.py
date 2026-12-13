@@ -1,4 +1,4 @@
-"""Logging and request correlation. Tracing and audit arrive in Phase 6."""
+"""Shared logging, request correlation and opt-in telemetry."""
 
 from ldk_core.observability.correlation import (
     CorrelationIdMiddleware,

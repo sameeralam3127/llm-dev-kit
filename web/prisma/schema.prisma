@@ -1,5 +1,6 @@
-// Portable schema: no enums, no Json, no scalar lists — switching `provider`
-// to "postgresql" / "mysql" is a one-word change with no other edits required.
+// Portable schema: no enums, no Json, no scalar lists. It stays on SQLite here;
+// the web image built with DATABASE_PROVIDER=postgresql switches the provider
+// (prisma/use-provider.mjs) for the v3 lite profile.
 
 generator client {
   provider = "prisma-client-js"
@@ -28,11 +29,12 @@ model User {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
 
-  accounts Account[]
-  sessions Session[]
-  chats    Chat[]
-  folders  Folder[]
-  apiKeys  ApiKey[]
+  accounts        Account[]
+  sessions        Session[]
+  chats           Chat[]
+  folders         Folder[]
+  apiKeys         ApiKey[]
+  messageFeedback MessageFeedback[]
 
   @@index([email])
 }
@@ -76,6 +78,22 @@ model VerificationToken {
   @@unique([identifier, token])
 }
 
+/// Admin-managed overrides for external sign-in. An absent row uses the
+/// environment configuration. A disabled row takes precedence over it.
+model SsoProvider {
+  /// "github", "google", "oidc", or "oidc-" followed by the provider's slug.
+  id                     String  @id
+  name                   String?
+  enabled                Boolean @default(false)
+  clientId               String?
+  /// AES-256-GCM encrypted with a key derived from AUTH_SECRET.
+  clientSecretCiphertext String?
+  issuer                 String?
+  internalIssuer         String?
+  /// Keeps existing Keycloak links when the original issuer is unchanged.
+  legacyKeycloak         Boolean @default(false)
+}
+
 // ---------------------------------------------------------------------------
 // Identity: the web app signs the access tokens the Python services verify
 // ---------------------------------------------------------------------------
@@ -115,12 +133,13 @@ model SigningKey {
 }
 
 /// The one-time code that makes the first admin (server/identity/admin.ts).
-/// `hash` is null while no code is pending. A row existing at all marks a
-/// database that has been through roles.
+/// The digest binds the code to an email. A null expiry rejects older codes
+/// that were issued before this field existed.
 model SetupCode {
-  id        String   @id
+  id        String    @id
   hash      String?
-  createdAt DateTime @default(now())
+  expiresAt DateTime?
+  createdAt DateTime  @default(now())
 }
 
 // ---------------------------------------------------------------------------
@@ -144,20 +163,20 @@ model Folder {
 }
 
 model Chat {
-  id           String   @id @default(cuid())
-  title        String   @default("New chat")
+  id           String    @id @default(cuid())
+  title        String    @default("New chat")
   /// Model id as understood by the provider, e.g. "llama3.1" or "openai/gpt-4o".
   model        String
   systemPrompt String?
-  pinned       Boolean  @default(false)
-  archived     Boolean  @default(false)
+  pinned       Boolean   @default(false)
+  archived     Boolean   @default(false)
   /// Public share slug; null when the chat is private.
-  shareId      String?  @unique
+  shareId      String?   @unique
   sharedAt     DateTime?
   userId       String
   folderId     String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   folder   Folder?   @relation(fields: [folderId], references: [id], onDelete: SetNull)
@@ -168,30 +187,67 @@ model Chat {
 }
 
 model Message {
-  id     String @id @default(cuid())
-  chatId String
+  id               String    @id @default(cuid())
+  chatId           String
   /// "user" | "assistant" | "system" — validated by MessageRoleSchema.
-  role   String
-  content String
+  role             String
+  content          String
   /// Monotonic ordering within a chat; gaps are allowed.
-  position Int
+  position         Int
   /// Model that produced an assistant message.
-  model    String?
+  model            String?
   /// Set when generation failed, so the UI can offer a retry.
-  error    String?
+  error            String?
   /// Streaming was cut short (user stop / disconnect).
-  truncated Boolean @default(false)
-  editedAt DateTime?
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  truncated        Boolean   @default(false)
+  /// JSON array of the passages an assistant answer drew on, in citation
+  /// order. Text rather than Json so the column is the same on SQLite and
+  /// PostgreSQL; read through toMessageDTO.
+  sources          String?
+  editedAt         DateTime?
+  /// Answer metrics for the latest generation of an assistant message, set
+  /// when it is finalized. Null when the backend did not report usage, and
+  /// on rows written before these were recorded. Regenerate resets them.
+  promptTokens     Int?
+  completionTokens Int?
+  /// Request start to the end of the stream, in milliseconds.
+  latencyMs        Int?
+  /// Request start to the first non-empty piece of text, in milliseconds.
+  firstTokenMs     Int?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
-  chat     Chat             @relation(fields: [chatId], references: [id], onDelete: Cascade)
+  chat     Chat              @relation(fields: [chatId], references: [id], onDelete: Cascade)
   versions MessageVersion[]
+  feedback MessageFeedback[]
 
   /// Unique: two messages at one position meant a lost turn. Existing
   /// duplicates are renumbered before the schema is pushed
   /// (prisma/before-push.mjs).
   @@unique([chatId, position])
+  /// The admin observability pages list and aggregate answers by time.
+  @@index([role, createdAt])
+}
+
+/// A user's thumbs up or down on an assistant answer. Only the chat's owner
+/// can rate, so there is at most one row per message in practice. Removed
+/// when the answer is regenerated, because the rated text no longer exists.
+model MessageFeedback {
+  id        String   @id @default(cuid())
+  messageId String
+  userId    String
+  /// "up" | "down" — validated by feedbackSchema.
+  rating    String
+  /// Optional note on a rating, at most 1000 characters.
+  comment   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
+  user    User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, userId])
+  @@index([rating, createdAt])
 }
 
 /// Previous contents of an assistant message, so the UI can page through
@@ -207,4 +263,42 @@ model MessageVersion {
   message Message @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
   @@index([messageId, position])
+}
+
+/// Who did what, for admin actions. Append-only: nothing updates or deletes a
+/// row (SQLite triggers installed at startup enforce it; see instrumentation.ts).
+/// No foreign keys, so the history outlives the accounts it mentions. `detail`
+/// is JSON text and must never hold a secret: names and prefixes only.
+model AuditEvent {
+  id         String   @id @default(cuid())
+  at         DateTime @default(now())
+  actorId    String?
+  /// A snapshot, so the entry still reads correctly after an email changes.
+  actorEmail String?
+  /// `user.role_changed`, `api_key.revoked`, `document.uploaded`, ...
+  action     String
+  /// `user:<id>`, `api_key:<id>`, a filename, ...
+  target     String?
+  detail     String?
+
+  @@index([at])
+  @@index([action, at])
+}
+
+/// One upload from the admin console, from start to finish. Files sent straight
+/// to the API (curl) bypass the web app and are not recorded here.
+model IngestionJob {
+  id         String    @id @default(cuid())
+  /// The uploader's email, as a snapshot.
+  uploadedBy String?
+  filename   String
+  sizeBytes  Int
+  /// "running" | "succeeded" | "failed"
+  status     String
+  chunks     Int?
+  error      String?
+  startedAt  DateTime  @default(now())
+  finishedAt DateTime?
+
+  @@index([startedAt])
 }

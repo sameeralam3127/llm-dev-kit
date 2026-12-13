@@ -68,9 +68,14 @@ Verify everything is healthy:
 
 ```bash
 docker compose ps
+curl http://localhost:8080/api/health
 curl http://localhost:8080/api/rag/health
 curl http://localhost:8080/api/llm/health
 ```
+
+The first endpoint checks the web container and its database connection. The
+service endpoints check the Python services; a non-`200` response from any of
+them means that component is not ready yet.
 
 `nginx` is the **only** published port, and it listens on `127.0.0.1` by default.
 To reach the stack from other machines on your network, set `GATEWAY_BIND=0.0.0.0`
@@ -123,11 +128,18 @@ chunks and a 400 response.
 
 ## 6. Cloud models (optional)
 
-Cloud calls are routed through LiteLLM. Set `OPENAI_API_KEY`,
-`GEMINI_API_KEY` and/or `ANTHROPIC_API_KEY` in `.env` to make those models
-available to everyone in the model picker, or pass `api_key` per request to
-`/api/rag/chat`. The chat app has no field for a personal cloud key. See the
-README's [Configuration section](../README.md#configuration) for details.
+The stack starts in **sovereign mode** (`SOVEREIGN_MODE=true`): no model call
+leaves your machine. llm-service loads no cloud provider. It hides Ollama's
+cloud models (names ending in `:cloud` or `-cloud`, which Ollama runs on
+ollama.com) from the model picker and refuses them with `403`.
+
+To use cloud models, set `SOVEREIGN_MODE=false` and one or more of
+`OPENAI_API_KEY`, `GEMINI_API_KEY` and `ANTHROPIC_API_KEY` in `.env`. Calls
+are routed through LiteLLM, and each provider with a key appears in the model
+picker for everyone. API callers can also send their own key as `api_key` in
+the body of `/api/rag/chat`, but only once an admin sets
+`ALLOW_REQUEST_API_KEYS=true`. The chat app has no field for a personal cloud
+key. See the README's [Configuration section](../README.md#configuration).
 
 ## Reaching Redis or Chroma from the host
 
@@ -283,8 +295,11 @@ traffic without a restart.
   was revoked: send `Authorization: Bearer sk-ldk-...` (account menu → API
   keys). `403` means the key's role cannot do that (only `user` and `admin`
   ingest; only `admin` clears). See [MIGRATION.md](v2/MIGRATION.md).
-- **Cloud model errors** — `401` with a message about the provider means its
-  key is missing or invalid: set it in `.env` or pass `api_key` per request.
+- **Cloud model errors** — `403` mentioning `SOVEREIGN_MODE` means sovereign
+  mode is on, so cloud and Ollama cloud models are refused; `403` mentioning
+  `ALLOW_REQUEST_API_KEYS` means callers' own keys are off. `401` with a
+  message about the provider means its key is missing or invalid: set it in
+  `.env`.
 - **PDF retrieval returns nothing** — the PDF must contain selectable text,
   not scanned images; confirm chunks were actually indexed with the admin
   key: `curl http://localhost:8080/api/rag/documents/stats -H "Authorization: Bearer $KEY"`.

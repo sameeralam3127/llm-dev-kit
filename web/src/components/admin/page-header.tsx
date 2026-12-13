@@ -30,14 +30,16 @@ export function Panel({
   actions,
   children,
   className,
+  headingId,
 }: {
   title?: string
   description?: React.ReactNode
   actions?: React.ReactNode
   children: React.ReactNode
   className?: string
+  headingId?: string
 }) {
-  const id = title ? `panel-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : undefined
+  const id = headingId ?? (title ? `panel-${title.toLowerCase().replace(/[^a-z0-9]+/g, '-')}` : undefined)
   return (
     <section aria-labelledby={id} className={cn('rounded-lg border bg-card', className)}>
       {title && (

@@ -1,9 +1,33 @@
 from functools import lru_cache
+from typing import Literal
 
-from pydantic import Field
+from pydantic import BaseModel, ConfigDict, Field
 from pydantic_settings import SettingsConfigDict
 
 from ldk_core.config import CoreSettings, load_settings
+
+
+class OidcIssuer(BaseModel):
+    """One entry of AUTH_OIDC_ISSUERS: an issuer whose access tokens are accepted.
+
+    Example::
+
+        AUTH_OIDC_ISSUERS='[
+          {"issuer": "https://login.microsoftonline.com/<tenant-id>/v2.0",
+           "audience": "api://llm-dev-kit", "roles_claim": "roles"},
+          {"issuer": "https://company.okta.com/oauth2/default",
+           "roles_claim": "groups"}
+        ]'
+    """
+
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    issuer: str = Field(min_length=1)
+    audience: str | None = Field(default=None, min_length=1)
+    discovery_url: str | None = Field(default=None, min_length=1)
+    roles_claim: str | None = Field(default=None, min_length=1)
+    #: Role for a verified token that names none; null means no access.
+    default_role: Literal["viewer", "user", "admin"] | None = "viewer"
 
 
 class Settings(CoreSettings):
@@ -36,7 +60,17 @@ class Settings(CoreSettings):
     embedding_dimension: int | None = Field(default=None, gt=0, alias="EMBEDDING_DIMENSION")
     request_timeout_seconds: int = Field(default=120, gt=0, alias="REQUEST_TIMEOUT_SECONDS")
 
-    # Cloud providers (optional — the stack is fully functional offline without them)
+    #: On by default: no model call leaves the machine. llm-service then loads
+    #: no cloud provider and refuses cloud and Ollama cloud models. An admin
+    #: turns it off to allow them.
+    sovereign_mode: bool = Field(default=True, alias="SOVEREIGN_MODE")
+    #: Whether a caller may send its own cloud API key with a request. Off by
+    #: default, so only keys an admin configured here can reach a cloud
+    #: provider. Has no effect in sovereign mode, where no cloud call is made.
+    allow_request_api_keys: bool = Field(default=False, alias="ALLOW_REQUEST_API_KEYS")
+
+    # Cloud providers (optional — the stack is fully functional offline without them).
+    # Read only when SOVEREIGN_MODE=false.
     openai_api_key: str | None = Field(default=None, alias="OPENAI_API_KEY", repr=False)
     openai_base_url: str = Field(default="https://api.openai.com/v1", alias="OPENAI_BASE_URL")
     gemini_api_key: str | None = Field(default=None, alias="GEMINI_API_KEY", repr=False)
@@ -62,16 +96,15 @@ class Settings(CoreSettings):
     )
     auth_issuer: str = Field(default="llm-dev-kit-web", alias="AUTH_ISSUER")
     auth_audience: str = Field(default="llm-dev-kit", alias="AUTH_AUDIENCE")
-    # Optional: also accept tokens from an OIDC issuer directly (e.g. Keycloak).
+    # Optional: also accept access tokens straight from OIDC issuers. One with
+    # AUTH_OIDC_ISSUER (and AUTH_OIDC_DISCOVERY_URL), more with
+    # AUTH_OIDC_ISSUERS, a JSON list; both can be set. The audience and roles
+    # claim below apply to every issuer that does not set its own.
     auth_oidc_issuer: str | None = Field(default=None, alias="AUTH_OIDC_ISSUER")
     auth_oidc_discovery_url: str | None = Field(default=None, alias="AUTH_OIDC_DISCOVERY_URL")
+    auth_oidc_issuers: list[OidcIssuer] = Field(default_factory=list, alias="AUTH_OIDC_ISSUERS")
     auth_oidc_audience: str = Field(default="llm-dev-kit", alias="AUTH_OIDC_AUDIENCE")
     auth_oidc_roles_claim: str = Field(default="realm_access.roles", alias="AUTH_OIDC_ROLES_CLAIM")
-    # Pre-v2 behaviour: no credential means full access. Removed in 2.0.0, and
-    # refused at startup unless the gateway listens on loopback only.
-    allow_legacy_anonymous: bool = Field(default=False, alias="ALLOW_LEGACY_ANONYMOUS")
-    # The interface the gateway publishes on, as docker compose sets it.
-    gateway_bind: str = Field(default="127.0.0.1", alias="GATEWAY_BIND")
     # mcp-service's own credential, a personal API key (sk-ldk-...).
     ldk_api_key: str | None = Field(default=None, alias="LDK_API_KEY", repr=False)
 

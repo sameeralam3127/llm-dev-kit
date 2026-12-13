@@ -1,10 +1,12 @@
 'use client'
 
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 
 import { api, queryKeys } from '@/lib/api-client'
 import type { Role } from '@/lib/roles'
+import type { ObsRange, RequestFilter } from '@/types/observability'
+import type { SsoProviderSettings } from '@/types/sso'
 
 export function useAdminUsers() {
   return useQuery({
@@ -21,6 +23,7 @@ export function useSetRole() {
       api.admin.setRole(userId, role),
     onSuccess: (user) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.adminUsers() })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
       toast.success(`${user.name ?? user.email} is now ${user.role === 'admin' ? 'an' : 'a'} ${user.role}`)
     },
     onError: (error: Error) => {
@@ -45,6 +48,33 @@ export function useAdminOverview() {
   })
 }
 
+export function useAdminSsoProviders() {
+  return useQuery({
+    queryKey: queryKeys.adminSso(),
+    queryFn: ({ signal }) => api.admin.ssoProviders(signal),
+  })
+}
+
+export function useUpdateSsoProvider() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: api.admin.updateSsoProvider,
+    // Mutation variables may include a new client secret.
+    gcTime: 0,
+    onSuccess: (provider) => {
+      queryClient.setQueryData<SsoProviderSettings[]>(queryKeys.adminSso(), (current) =>
+        current?.some((entry) => entry.id === provider.id)
+          ? current.map((entry) => (entry.id === provider.id ? provider : entry))
+          : [...(current ?? []), provider],
+      )
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminSso() })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
+      toast.success('Sign-in provider settings saved')
+    },
+  })
+}
+
 export function useAdminApiKeys() {
   return useQuery({
     queryKey: queryKeys.adminApiKeys(),
@@ -59,6 +89,7 @@ export function useRevokeAnyApiKey() {
     mutationFn: (key: { id: string; name: string }) => api.admin.revokeApiKey(key.id),
     onSuccess: (_, key) => {
       void queryClient.invalidateQueries({ queryKey: queryKeys.adminApiKeys() })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
       void queryClient.invalidateQueries({ queryKey: queryKeys.adminOverview() })
       void queryClient.invalidateQueries({ queryKey: queryKeys.adminUsers() })
       toast.success(`Revoked “${key.name}”`, { description: 'It stops working within a minute.' })
@@ -69,10 +100,15 @@ export function useRevokeAnyApiKey() {
   })
 }
 
+/** In the lite profile, polls while core-api's worker is still indexing a document. */
 export function useAdminDocuments() {
   return useQuery({
     queryKey: queryKeys.adminDocuments(),
     queryFn: ({ signal }) => api.admin.documents(signal),
+    refetchInterval: (query) =>
+      query.state.data?.documents?.some((d) => d.status === 'pending' || d.status === 'indexing')
+        ? 3_000
+        : false,
   })
 }
 
@@ -82,6 +118,8 @@ function useRefreshDocuments() {
   return () => {
     void queryClient.invalidateQueries({ queryKey: queryKeys.adminDocuments() })
     void queryClient.invalidateQueries({ queryKey: queryKeys.adminHealth() })
+    void queryClient.invalidateQueries({ queryKey: queryKeys.adminJobs() })
+    void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
   }
 }
 
@@ -92,12 +130,39 @@ export function useUploadDocument() {
     mutationFn: (file: File) => api.admin.uploadDocument(file),
     onSuccess: (result) => {
       refresh()
-      toast.success(`Indexed ${result.filename}`, {
-        description: `${result.chunks} chunk${result.chunks === 1 ? '' : 's'} added; cached answers cleared.`,
-      })
+      if (result.status === 'queued') {
+        toast.success(`Uploaded ${result.filename}`, {
+          description: 'It is being indexed in the background; the list below shows when it is ready.',
+        })
+      } else if (result.status === 'duplicate') {
+        toast.info(`${result.filename} is already uploaded`, {
+          description: 'The same file is in the workspace, so nothing new was queued.',
+        })
+      } else {
+        const chunks = result.chunks ?? 0
+        toast.success(`Indexed ${result.filename}`, {
+          description: `${chunks} chunk${chunks === 1 ? '' : 's'} added; cached answers cleared.`,
+        })
+      }
     },
     onError: (error: Error, file) => {
-      toast.error(`Could not index ${file.name}`, { description: error.message })
+      toast.error(`Could not upload ${file.name}`, { description: error.message })
+    },
+  })
+}
+
+/** core-api (the lite profile): remove one document and every passage indexed from it. */
+export function useRemoveDocument() {
+  const refresh = useRefreshDocuments()
+
+  return useMutation({
+    mutationFn: ({ id }: { id: string; title: string }) => api.admin.removeDocument(id),
+    onSuccess: (_result, { title }) => {
+      refresh()
+      toast.success(`Removed ${title}`, { description: 'Answers no longer draw on it.' })
+    },
+    onError: (error: Error, { title }) => {
+      toast.error(`Could not remove ${title}`, { description: error.message })
     },
   })
 }
@@ -129,5 +194,63 @@ export function useClearCache() {
     onError: (error: Error) => {
       toast.error('Could not clear the cache', { description: error.message })
     },
+  })
+}
+
+/** Recent console uploads. Polls while one is still running so it flips to done by itself. */
+export function useIngestionJobs() {
+  return useQuery({
+    queryKey: queryKeys.adminJobs(),
+    queryFn: ({ signal }) => api.admin.ingestionJobs(signal),
+    refetchInterval: (query) =>
+      query.state.data?.some((job) => job.status === 'running') ? 3_000 : false,
+  })
+}
+
+export function usePluginInventory() {
+  return useQuery({
+    queryKey: queryKeys.adminPlugins(),
+    queryFn: ({ signal }) => api.admin.plugins(signal),
+  })
+}
+
+/** The audit log, newest first, one page at a time. `prefix` is an action family such as `user.`. */
+export function useAuditLog(prefix: string) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.adminAudit(prefix),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      api.admin.audit({ ...(prefix ? { prefix } : {}), ...(pageParam ? { before: pageParam } : {}) }, signal),
+    getNextPageParam: (last) => last.nextBefore ?? undefined,
+  })
+}
+
+export function useObsUsage(range: ObsRange) {
+  return useQuery({
+    queryKey: queryKeys.adminObsUsage(range),
+    queryFn: ({ signal }) => api.admin.obsUsage(range, signal),
+    refetchInterval: 60_000,
+  })
+}
+
+/** Pages of answer metadata, newest first; `fetchNextPage` continues from the last cursor. */
+export function useObsRequests(filter: Omit<RequestFilter, 'cursor'>) {
+  return useInfiniteQuery({
+    queryKey: queryKeys.adminObsRequests(filter),
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam, signal }) =>
+      api.admin.obsRequests({ ...filter, ...(pageParam ? { cursor: pageParam } : {}) }, signal),
+    getNextPageParam: (last) => last.nextCursor ?? undefined,
+  })
+}
+
+/** One answer's text. Each fetch is audited, so it is never refetched in the background. */
+export function useObsRequest(id: string | null) {
+  return useQuery({
+    queryKey: queryKeys.adminObsRequest(id ?? ''),
+    queryFn: ({ signal }) => api.admin.obsRequest(id ?? '', signal),
+    enabled: id !== null,
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
   })
 }

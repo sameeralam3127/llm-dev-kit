@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { resolveApiKey } from '@/server/identity/api-keys'
 import { checkApiKey } from '@/server/identity/token-exchange'
 import { mintAccessToken } from '@/server/identity/tokens'
+import { observeRoute, recordRateRejection } from '@/server/observability'
 import { clientKey } from '@/server/rate-limit'
 
 export const runtime = 'nodejs'
@@ -16,12 +17,17 @@ export const dynamic = 'force-dynamic'
  * minute per service, not one per request. Only invalid keys are rate
  * limited (server/identity/token-exchange.ts).
  */
-export async function POST(request: Request) {
+export function POST(request: Request) {
+  return observeRoute(request, '/api/identity/token', 'POST', () => exchange(request))
+}
+
+async function exchange(request: Request) {
   const header = request.headers.get('authorization') ?? ''
   const key = header.toLowerCase().startsWith('bearer ') ? header.slice(7).trim() : ''
 
   const check = await checkApiKey(key, clientKey(request, 'token-exchange'), resolveApiKey)
   if (!check.ok && check.reason === 'rate_limited') {
+    recordRateRejection('token-exchange')
     return NextResponse.json(
       { error: { code: 'rate_limited', message: 'Too many invalid API keys' } },
       { status: 429, headers: { 'Retry-After': String(check.retryAfterSeconds) } },

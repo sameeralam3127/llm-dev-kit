@@ -5,21 +5,18 @@ import { getEnv, type ServerEnv } from '@/lib/env'
 /** The `?error=` code the sign-in page explains when a sign-up is refused. */
 export const REGISTRATION_CLOSED = 'RegistrationClosed'
 
-/** The Auth.js provider id of the bundled single sign-on (Keycloak). */
-const SSO_PROVIDER = 'keycloak'
-
 type RegistrationEnv = Pick<ServerEnv, 'ALLOW_REGISTRATION' | 'AUTH_SSO_CREATE_USERS'>
 
 /**
  * Whether a first sign-in through `provider` may create a user.
  *
- * `ALLOW_REGISTRATION` covers every way in: password, GitHub and SSO. Single
- * sign-on is the one exception an operator can opt into, because its users are
- * already vetted by the identity provider: `AUTH_SSO_CREATE_USERS=true`.
+ * `ALLOW_REGISTRATION` covers password and external sign-up.
+ * `AUTH_SSO_CREATE_USERS=true` lets internal identity providers provision users.
  */
 export function mayCreateUser(provider: string, env: RegistrationEnv): boolean {
   if (env.ALLOW_REGISTRATION) return true
-  return provider === SSO_PROVIDER && env.AUTH_SSO_CREATE_USERS
+  const internal = provider === 'keycloak' || provider === 'oidc' || provider.startsWith('oidc-')
+  return internal && env.AUTH_SSO_CREATE_USERS
 }
 
 interface SignInAccount {

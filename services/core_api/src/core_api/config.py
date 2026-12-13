@@ -13,7 +13,8 @@ class Settings(CoreSettings):
         env_file=".env", extra="ignore", frozen=True, env_ignore_empty=True
     )
 
-    #: libpq URL, e.g. postgresql://core_api:...@postgres:5432/llm_dev_kit
+    #: libpq URL as the runtime role, e.g. postgresql://ldk_core_api:...@postgres:5432/llm_dev_kit.
+    #: Never the schema owner: startup refuses it (migration 0009).
     database_url: str = Field(alias="DATABASE_URL")
     #: Server-side secret mixed into every API-key hash. Never stored in the database.
     api_key_pepper: SecretStr = Field(alias="API_KEY_PEPPER", min_length=32)
@@ -32,6 +33,11 @@ class Settings(CoreSettings):
     model_gateway_url: str = Field(default="http://model-gateway:8010", alias="MODEL_GATEWAY_URL")
     #: core-api's own service credential for model-gateway.
     model_gateway_token: SecretStr = Field(alias="MODEL_GATEWAY_TOKEN")
+    #: The web app's service credential, for keeping the shared team workspace
+    #: in step with its users' roles (api/internal.py). Unset: those calls are 401.
+    web_service_token: SecretStr | None = Field(
+        default=None, alias="WEB_SERVICE_TOKEN", min_length=32
+    )
     default_chat_model: str = Field(default="llama3.1", alias="DEFAULT_CHAT_MODEL")
     embed_model: str = Field(default="nomic-embed-text", alias="EMBED_MODEL")
     embed_dimension: int = Field(default=768, alias="EMBED_DIMENSION")

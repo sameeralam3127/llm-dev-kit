@@ -9,11 +9,16 @@ dependencies = [
     "jsonschema>=4.18",
     "pydantic-settings>=2.3",
     "structlog>=24.1",
+    # W3C context and no-op instrumentation without an installed SDK.
+    "opentelemetry-api>=1.45.2,<1.46",
 ]
 
 [project.optional-dependencies]
 # Contract suites for plugin authors: ldk_core.testing.
 testing = ["pytest>=8"]
+# The SDK supplies background processors and the gRPC exporter sends all signals.
+# Match FastAPI 0.165's OpenTelemetry API compatibility range.
+telemetry = ["opentelemetry-exporter-otlp-proto-grpc>=1.45.2,<1.46"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

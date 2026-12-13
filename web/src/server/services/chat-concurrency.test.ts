@@ -39,7 +39,8 @@ import { prepareTurn } from './chat-service'
 let userId = ''
 
 beforeAll(() => {
-  execFileSync('npx', ['prisma', 'db', 'push', '--skip-generate'], {
+  // Use the same SQLite initialization as application startup.
+  execFileSync('npm', ['run', 'db:push', '--', '--skip-generate'], {
     env: { ...process.env },
     stdio: 'ignore',
   })

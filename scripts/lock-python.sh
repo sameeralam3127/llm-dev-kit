@@ -34,7 +34,14 @@ set -euo pipefail
 
 UV_VERSION="0.13.9"
 PIP_AUDIT_VERSION="2.10.0"
-AUDIT_IGNORE=()
+AUDIT_IGNORE=(
+  # Transitive via chromadb-client; orjson 3.13.0 is the newest release on PyPI
+  # and no fixed version has been published yet (fixed_in: []).
+  --ignore-vuln PYSEC-2026-4403
+  --ignore-vuln PYSEC-2026-4404
+  --ignore-vuln PYSEC-2026-4405
+  --ignore-vuln PYSEC-2026-4406
+)
 cd "$(dirname "$0")/.."
 
 FIRST_PARTY=(

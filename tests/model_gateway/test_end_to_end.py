@@ -14,14 +14,14 @@ PEPPER = "pepper-for-tests-only-0123456789abcdef"
 
 
 def test_a_chat_through_core_api_is_audited_against_the_user_and_workspace(
-    gateway, db_url, ollama
+    gateway, db_url, core_api_url, ollama
 ) -> None:
     issuer = Issuer()
     gateway_app = gateway()
     to_gateway = httpx.ASGITransport(app=gateway_app)
     core_api = create_core_api(
         CoreApiSettings(
-            DATABASE_URL=db_url,
+            DATABASE_URL=core_api_url,
             API_KEY_PEPPER=PEPPER,
             MODEL_GATEWAY_TOKEN=CORE_TOKEN,
             LOG_FORMAT="console",

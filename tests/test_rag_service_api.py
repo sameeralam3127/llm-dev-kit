@@ -124,12 +124,12 @@ def issuer() -> Issuer:
     return Issuer()
 
 
-def _patch(monkeypatch: pytest.MonkeyPatch, store: MemoryVectorStore, issuer: Issuer, **auth):
+def _patch(monkeypatch: pytest.MonkeyPatch, store: MemoryVectorStore, issuer: Issuer):
     monkeypatch.setattr(main, "build_registry", lambda settings: _registry(store))
     monkeypatch.setattr(main, "LLMServiceClient", FakeLLMClient)
     monkeypatch.setattr(main, "ChatCache", NoCache)
     monkeypatch.setattr(
-        main, "build_authenticator", lambda registry, settings: issuer.authenticator(**auth)
+        main, "build_authenticator", lambda registry, settings: issuer.authenticator()
     )
 
 
@@ -138,14 +138,6 @@ def client(monkeypatch: pytest.MonkeyPatch, store: MemoryVectorStore, issuer: Is
     """Every request carries an admin token unless the test says otherwise."""
     _patch(monkeypatch, store, issuer)
     with TestClient(main.app, headers=issuer.bearer("admin")) as client:
-        yield client
-
-
-@pytest.fixture
-def legacy_client(monkeypatch: pytest.MonkeyPatch, store: MemoryVectorStore, issuer: Issuer):
-    """ALLOW_LEGACY_ANONYMOUS=true, and no default credential."""
-    _patch(monkeypatch, store, issuer, allow_anonymous=True)
-    with TestClient(main.app) as client:
         yield client
 
 
@@ -344,6 +336,19 @@ def test_a_viewer_can_chat_but_not_ingest(client, issuer: Issuer) -> None:
     assert res.json()["error"]["code"] == "forbidden"
 
 
+def test_plugin_inventory_is_admin_only_and_lists_no_configuration(client, issuer: Issuer) -> None:
+    assert client.get("/plugins", headers=issuer.bearer("user")).status_code == 403
+
+    res = client.get("/plugins")  # the fixture's default token is an admin's
+    assert res.status_code == 200
+    rows = {(p["kind"], p["name"]): p for p in res.json()}
+    assert {("loader", "pdf"), ("chunker", "fixed"), ("vector_store", "chroma")} & set(rows)
+    assert all(
+        set(row) == {"kind", "name", "version", "enabled", "description", "permissions"}
+        for row in rows.values()
+    )
+
+
 def test_a_user_can_ingest_but_only_an_admin_can_clear(client, issuer: Issuer) -> None:
     user = issuer.bearer("user")
     res = client.post(
@@ -379,28 +384,27 @@ def test_the_callers_token_reaches_llm_service_while_streaming(client, issuer: I
     assert client.app.state.llm.forwarded == [f"Bearer {token}"]
 
 
-def test_legacy_anonymous_keeps_the_old_v1_contract(legacy_client) -> None:
+def test_a_cloud_key_as_the_bearer_is_refused_not_forwarded(client) -> None:
+    """Before v2 a Bearer that was not an identity was a cloud key passed on to
+    llm-service. Now it is just an unknown credential."""
     body = {"model": "openai/gpt-4o", "messages": [{"role": "user", "content": "hi"}]}
-    assert legacy_client.post("/v1/chat/completions", json=body).status_code == 200
-    legacy_client.post(
-        "/v1/chat/completions", json=body, headers={"Authorization": "Bearer sk-openai-real"}
+    for bearer in ("sk-openai-real", "sk-local-x"):
+        res = client.post(
+            "/v1/chat/completions", json=body, headers={"Authorization": f"Bearer {bearer}"}
+        )
+        assert res.status_code == 401, bearer
+    assert client.app.state.llm.api_keys == []
+
+
+def test_one_requests_identity_does_not_leak_into_the_next(client, issuer: Issuer) -> None:
+    assert (
+        client.post("/chat", json={"message": "a"}, headers=issuer.bearer("user")).status_code
+        == 200
     )
-    legacy_client.post(
-        "/v1/chat/completions", json=body, headers={"Authorization": "Bearer sk-local-x"}
-    )
-
-    llm = legacy_client.app.state.llm
-    # No key, a cloud key forwarded as before, a placeholder ignored as before.
-    assert llm.api_keys == [None, "sk-openai-real", None]
-    assert llm.forwarded == [None, None, None]
-
-
-def test_one_requests_identity_does_not_leak_into_the_next(legacy_client, issuer: Issuer) -> None:
-    legacy_client.post("/chat", json={"message": "a"}, headers=issuer.bearer("user"))
-    legacy_client.post("/chat", json={"message": "b"})
-    forwarded = legacy_client.app.state.llm.forwarded
-    assert forwarded[0] and forwarded[0].startswith("Bearer ")
-    assert forwarded[1] is None
+    res = client.post("/chat", json={"message": "b"}, headers=NO_CREDENTIAL)
+    assert res.status_code == 401
+    forwarded = client.app.state.llm.forwarded
+    assert len(forwarded) == 1 and forwarded[0].startswith("Bearer ")
 
 
 def test_a_document_over_the_chunk_cap_is_refused_before_embedding(
@@ -463,6 +467,19 @@ def test_a_successful_stream_is_unchanged(client) -> None:
         {"index": 0, "delta": {}, "finish_reason": "stop"},
     ]
     assert frames[-1] == "[DONE]"
+
+
+def test_the_final_stream_chunk_lists_the_retrieved_passages(client) -> None:
+    assert _upload(client, make_pdf(["Sovereign mode keeps every byte local."])).status_code == 200
+    frames = _frames(client.post("/v1/chat/completions", json=STREAM_BODY).text)
+    final = frames[-2]
+    assert final["choices"][0]["finish_reason"] == "stop"
+    citations = final["citations"]
+    assert citations, "a grounded answer names its passages"
+    assert [c["index"] for c in citations] == list(range(1, len(citations) + 1))
+    assert any("Sovereign mode" in c["snippet"] for c in citations)
+    # Only the last chunk carries them; token chunks stay plain OpenAI.
+    assert all("citations" not in f for f in frames[:-2])
 
 
 def test_the_official_openai_sdk_raises_on_both_kinds_of_failure(client, issuer) -> None:

@@ -10,13 +10,14 @@ import { ROUTES } from '@/lib/constants'
 import { getEnv } from '@/lib/env'
 
 export const metadata: Metadata = { title: 'Create an account' }
+export const dynamic = 'force-dynamic'
 
-export default function RegisterPage() {
+export default async function RegisterPage() {
   if (!getEnv().ALLOW_REGISTRATION) {
     redirect(ROUTES.login)
   }
 
-  const { github, sso } = oauthProvidersEnabled()
+  const providers = await oauthProvidersEnabled()
 
   return (
     <AuthCard
@@ -34,7 +35,7 @@ export default function RegisterPage() {
         </>
       }
     >
-      <OAuthButtons github={github} sso={sso} callbackUrl={ROUTES.home} />
+      <OAuthButtons providers={providers} callbackUrl={ROUTES.home} />
       <RegisterForm callbackUrl={ROUTES.home} />
     </AuthCard>
   )

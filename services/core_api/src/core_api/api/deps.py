@@ -9,13 +9,15 @@ from fastapi import Depends, Request
 
 from core_api.domain.access import Access, Caller
 from core_api.services.auth import AccessResolver
+from core_api.services.rag_telemetry import rag_stage
 from ldk_core.observability import get_correlation_id
 
 
 async def authenticated(request: Request) -> Caller:
     """Authenticate the caller, or answer 401 before any other work."""
     resolver: AccessResolver = request.app.state.resolver
-    caller = await resolver.caller(request.headers.get("authorization"))
+    with rag_stage("authentication"):
+        caller = await resolver.caller(request.headers.get("authorization"))
     request.state.caller = caller
     return caller
 
@@ -33,7 +35,8 @@ async def current_workspace(
 ) -> Access:
     """Resolve the caller against the request's workspace (see ``access_for_request``)."""
     resolver: AccessResolver = request.app.state.resolver
-    return await resolver.access_for_request(caller, request.headers.get("x-workspace-id"))
+    with rag_stage("authorization"):
+        return await resolver.access_for_request(caller, request.headers.get("x-workspace-id"))
 
 
 def request_id() -> str | None:

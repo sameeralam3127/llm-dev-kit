@@ -1,0 +1,27 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+otlp:
+  translation_strategy: UnderscoreEscapingWithSuffixes
+  promote_resource_attributes: [service.name]
+
+storage:
+  tsdb:
+    out_of_order_time_window: 30s
+  exemplars:
+    max_exemplars: 10000
+
+scrape_configs:
+  - job_name: prometheus
+    static_configs:
+      - targets: [prometheus:9090]
+  - job_name: otel-collector
+    static_configs:
+      - targets: [otel-collector:8888]
+  - job_name: tempo
+    static_configs:
+      - targets: [tempo:3200]
+  - job_name: loki
+    static_configs:
+      - targets: [loki:3100]

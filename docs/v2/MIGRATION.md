@@ -71,21 +71,18 @@ the earliest account is promoted when the web app starts. Everyone else is a
 Revoking a key takes effect within a minute: each service caches a verified
 key for at most 60 seconds.
 
-### The escape hatch: `ALLOW_LEGACY_ANONYMOUS`
+### The escape hatch: `ALLOW_LEGACY_ANONYMOUS` (removed in 2.0.0)
 
-If you cannot update every client at once, set
-`ALLOW_LEGACY_ANONYMOUS=true` in `.env` and run `docker compose up -d`. Until
-**2.0.0** the old behaviour comes back:
+The 1.x releases kept `ALLOW_LEGACY_ANONYMOUS=true` for clients that could not
+move to API keys at once: a call without a credential got full admin access,
+and a Bearer that was not a key or token was forwarded as a cloud provider key
+on `/v1`.
 
-- a call without a credential gets full access, as before;
-- a Bearer that is not a personal key or an access token is treated as a
-  cloud provider key on `/v1`, as before;
-- a credential that *is* a key or token must still be valid.
-
-Every anonymous request is logged as a warning. Because an anonymous caller is
-an administrator, the services refuse to start with the setting on unless
-`GATEWAY_BIND` is loopback (`127.0.0.1`, the default): it never faces a
-network. The setting is **removed in 2.0.0**; plan to be off it by then.
+**2.0.0 removes it.** The setting is ignored, every call without a valid
+credential gets `401` (only `/health` is public), and a caller's Bearer is never
+forwarded as a cloud key: cloud models use the keys llm-service is configured
+with. Before upgrading, give every client a personal API key and delete the
+line from `.env`.
 
 ### Accounts are no longer linked by email
 
@@ -101,3 +98,37 @@ message on the sign-in page. Sign in with that account's password instead.
 realm. The settings are in the "Single sign-on" section of `.env.example`.
 Keycloak users get an account in the web app on first sign-in, with the
 `user` role.
+
+---
+
+## Migrating to v3 (`compose.lite.yml`)
+
+The v3 stack runs alongside v1 via `compose.lite.yml` using PostgreSQL 16 +
+pgvector, Docker secrets, `core-api`, `ingest-worker`, and `model-gateway`.
+
+1. **Generate Docker secrets** (never committed, stored under `./secrets/`):
+
+   ```bash
+   scripts/init-secrets.sh
+   ```
+
+2. **Start the v3 stack** (this pushes the `app` Prisma schema and runs `core-migrate` for the `core` Alembic schema):
+
+   ```bash
+   docker compose -f compose.lite.yml up -d --build --wait
+   ```
+
+3. **Copy existing SQLite state to Postgres** (accounts, OAuth links, sessions, SSO providers, personal API keys, folders, chats, messages, feedback, and audit history):
+
+   ```bash
+   python scripts/migrate_sqlite_to_pg.py \
+     --sqlite /path/to/web.db \
+     --pg-url "$(cat secrets/web_database_url)" \
+     --dry-run
+   ```
+
+   Re-run without `--dry-run` to apply. SQLite is opened read-only and left untouched, and re-running the script is idempotent.
+
+4. **Re-upload documents:** v1 Chroma vectors are not migrated; upload your PDFs in the `/admin/documents` console so `ingest-worker` indexes them into `core.chunks`.
+5. **Internal streaming protocol:** `core-api` streams `/v1/chat/completions` as Server-Sent Events (`text/event-stream`) rather than NDJSON.
+6. **External `/v1` scripts:** `core-api` rejects v2 personal API keys (`401`) and requires a workspace-scoped API key from `/api/v1/workspaces/{id}/api-keys`.

@@ -80,6 +80,36 @@ curl -X POST -H "Authorization: Bearer $KEY" http://localhost:8080/api/rag/docum
 
 There is no way to remove a single document.
 
+### Watch usage and answer quality
+
+**Admin** → **Observability** shows how the chat is used and which answers
+went wrong. It reads the app's own database and needs no extra services.
+
+- **Usage:** answers, tokens, response time (p50 and p95), time to the first
+  word, error rate and ratings for the last 24 hours, 7 days or 30 days. It
+  breaks them down by day, by model and by the heaviest users. Token counts
+  appear only when the model backend reports them (core-api, Ollama and most
+  OpenAI-compatible servers do). Otherwise the page shows "—".
+- **Requests:** every answer, newest first, with its tokens, timing, flags and
+  rating. Open one to read the question, the answer and its sources. **Each
+  opening is written to the audit log**, so admins cannot read conversations
+  without leaving a record.
+- **Feedback:** answers someone rated 👎, and answers the app flagged by
+  itself.
+
+The app flags an answer, without asking a model, when it:
+
+| Flag | Meaning |
+| --- | --- |
+| Error | The model backend failed. |
+| Cut off | The answer stopped early. |
+| No sources | Answering from documents, but nothing relevant was found. |
+| No citations | Passages were found, but the answer cites none of them. |
+| Slow | It took longer than `OBS_SLOW_MS` (default `20000`, in milliseconds). |
+
+Only chats in this app are counted. Requests sent straight to the API with a
+key are not.
+
 ### Roles
 
 | Role | Can |
@@ -96,11 +126,12 @@ The admin console has its own navigation, separate from the chat:
 
 | Page | What it is for |
 | --- | --- |
-| **Overview** | Totals, questions per day for the last two weeks, service status, newest accounts |
+| **Overview** | Totals, questions per day for the last two weeks, the 50 heaviest user-and-model pairs by messages, service status, newest accounts |
 | **Users** | Search people, filter by role, change roles |
 | **API keys** | Every user's keys, with when each was last used; revoke a lost one |
-| **Documents** | Upload PDFs, see indexed chunks and cached answers, clear the cache or the index |
-| **Health & settings** | Each service's status, the configuration read from `.env`, and the models on offer, grouped by where they run |
+| **Documents** | Upload PDFs, see indexed chunks and cached answers, clear the cache or the index, and review recent uploads (status, chunks, time taken, any error) |
+| **Audit log** | Who changed what: role changes, API key revocations, document uploads and clears. Newest first, filterable, and append-only |
+| **Health & settings** | Each service's status, the configuration read from `.env` (including the rate limits in force), the models on offer grouped by where they run, the plugins each service has installed, and a link to Grafana when `GRAFANA_URL` is set |
 
 ### Let other people in
 
@@ -129,9 +160,58 @@ your models or touch the index. Two things still need care:
 
 - **Anyone who registers can add documents**, and documents are shared. Keep
   registration open only as long as it takes your team to sign up.
-- **Prefer single sign-on for a team.** With the `sso` profile, people sign in
-  with a Keycloak account you create, so there is no open registration at all.
-  The settings are in the "Single sign-on" section of `.env.example`.
+- **Single sign-on for a team.** Enable your team's identity provider in
+  **Admin → Sign-in providers**. With registration closed, `AUTH_SSO_CREATE_USERS=true`
+  lets an internal identity provider create accounts on first sign-in. It
+  applies to every OpenID Connect provider you add, so anyone who can sign in
+  to one of them gets an account: use it only with identity providers you
+  control.
+
+### Set up an internal OpenID Connect provider
+
+1. As an admin, open **Admin → Sign-in providers** and choose the internal
+   OpenID Connect card. Use **Add OpenID Connect provider** for another issuer.
+2. Create a confidential web client at your identity provider and register
+   the callback URL shown in the card. For example, a new provider named
+   **Team SSO** with the ID suffix `team` on `https://chat.example.com` uses
+   `https://chat.example.com/api/auth/callback/oidc-team`.
+3. Enter the issuer URL, for example `https://login.example.com/realms/team`,
+   and paste the client ID and secret. If the app reaches the same identity
+   provider through a private network address, enter that server-side issuer
+   URL too.
+4. Enable the provider and save. Its named button appears on the sign-in page.
+   GitHub and Google use the same setup flow with their own callback URLs
+   and built-in issuers.
+
+You can add as many providers as you need; each gets its own button.
+
+### Microsoft Entra ID, Okta, GitLab or Auth0
+
+In **Add OpenID Connect provider**, pick the service under **Provider type**.
+It asks for one value, shows the issuer it makes, and fills in a display name
+and provider ID you can change:
+
+| Provider type | You enter | Issuer |
+| --- | --- | --- |
+| Microsoft Entra ID | Directory (tenant) ID, a GUID from the app registration's Overview | `https://login.microsoftonline.com/<tenant-id>/v2.0` |
+| Okta | Okta domain, such as `company.okta.com` | `https://company.okta.com` |
+| GitLab | `https://gitlab.com` (the default) or your GitLab's address | `https://gitlab.com` |
+| Auth0 | Domain, such as `company.us.auth0.com` | `https://company.us.auth0.com/` |
+
+For example, to add Microsoft Entra ID:
+
+1. In the Entra admin center, register an application (web platform) and add
+   the redirect URI shown in the dialog, such as
+   `https://chat.example.com/api/auth/callback/oidc-entra`. Create a client
+   secret.
+2. In **Add OpenID Connect provider**, choose **Microsoft Entra ID**, paste the
+   directory (tenant) ID, then the application (client) ID and the secret.
+3. Enable the provider and click **Add provider**.
+
+Entra ID needs the tenant ID itself: a domain name or `common` does not work,
+because the issuer the tenant reports would not match. For an Okta custom
+authorization server, choose **Custom** and enter its issuer, such as
+`https://company.okta.com/oauth2/default`.
 
 ## For everyone: chatting
 
@@ -156,6 +236,8 @@ Useful while chatting:
 - **Organise:** pin chats, or put them in folders from the sidebar.
 - **Share:** the share button publishes a read-only copy of a chat. Anyone with
   the link can read it without signing in, until you turn sharing off.
+- **Rate:** 👍 or 👎 under an answer tells the host how it went. A 👎 asks,
+  optionally, what was wrong. Regenerating an answer clears its rating.
 
 ### What to expect from answers
 
@@ -177,7 +259,8 @@ Useful while chatting:
   can appear in anyone's answer. Per-user documents arrive in Phase 5
   ([#15](https://github.com/sameeralam3127/llm-dev-kit/issues/15)).
 - **The host can read everything.** Chats are stored in a database on the
-  host's machine.
+  host's machine. Admins can open any answer from **Admin** → **Observability**,
+  and each time they do, it is recorded in the audit log.
 
 ## Other ways to ask questions
 

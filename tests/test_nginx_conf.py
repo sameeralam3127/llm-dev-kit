@@ -15,7 +15,10 @@ from pathlib import Path
 
 import pytest
 
-CONF = Path(__file__).resolve().parents[1] / "nginx" / "nginx.conf"
+CONFS = [
+    Path(__file__).resolve().parents[1] / "nginx" / "nginx.conf",
+    Path(__file__).resolve().parents[1] / "nginx" / "nginx.lite.conf",
+]
 
 CLIENT_HEADERS = {
     "X-Real-IP": "$remote_addr",
@@ -42,23 +45,27 @@ def _headers(body: str) -> dict[str, str]:
     return dict(re.findall(r"^\s*proxy_set_header\s+(\S+)\s+([^;]+);", body, re.MULTILINE))
 
 
-def _proxied_locations() -> list[tuple[str, str]]:
-    (_, server), *_ = _blocks(CONF.read_text(), "server")
+def _proxied_locations(conf: Path) -> list[tuple[str, str]]:
+    (_, server), *_ = _blocks(conf.read_text(), "server")
     return [(name, body) for name, body in _blocks(server, "location") if "proxy_pass" in body]
 
 
-def test_the_server_block_sets_the_client_headers() -> None:
-    (_, server), *_ = _blocks(CONF.read_text(), "server")
+@pytest.mark.parametrize("conf", CONFS, ids=lambda p: p.name)
+def test_the_server_block_sets_the_client_headers(conf: Path) -> None:
+    (_, server), *_ = _blocks(conf.read_text(), "server")
     top_level = re.sub(r"location\b[^{]*\{(?:[^{}]|\{[^{}]*\})*\}", "", server)
     assert _headers(top_level).items() >= CLIENT_HEADERS.items()
 
 
 @pytest.mark.parametrize(
-    "name,body",
-    _proxied_locations(),
-    ids=lambda v: v if v.startswith("/") or v.startswith("=") else "",
+    "conf,name,body",
+    [(conf, name, body) for conf in CONFS for name, body in _proxied_locations(conf)],
+    ids=lambda v: (
+        v.name if isinstance(v, Path) else (v if v.startswith("/") or v.startswith("=") else "")
+    ),
 )
-def test_every_proxied_location_sends_the_client_address(name: str, body: str) -> None:
+def test_every_proxied_location_sends_the_client_address(conf: Path, name: str, body: str) -> None:
+    del conf
     own = _headers(body)
     if not own:
         return  # inherits the server-level headers, which the test above checks
@@ -69,14 +76,15 @@ def test_every_proxied_location_sends_the_client_address(name: str, body: str) -
     )
 
 
-def test_server_header_hides_the_nginx_version() -> None:
-    conf = CONF.read_text()
-    assert re.search(r"^\s*server_tokens\s+off;", conf, re.MULTILINE)
+@pytest.mark.parametrize("conf", CONFS, ids=lambda p: p.name)
+def test_server_header_hides_the_nginx_version(conf: Path) -> None:
+    text = conf.read_text()
+    assert re.search(r"^\s*server_tokens\s+off;", text, re.MULTILINE)
 
 
 @pytest.mark.parametrize(
     "name",
-    [name for name, body in _proxied_locations() if "http://rag_service" in body],
+    [name for name, body in _proxied_locations(CONFS[0]) if "http://rag_service" in body],
 )
 def test_replicated_upstream_fails_over_quickly(name: str) -> None:
     """A dead rag-service replica must not hang requests for the 60s default.
@@ -85,7 +93,7 @@ def test_replicated_upstream_fails_over_quickly(name: str) -> None:
     only a short connect timeout lets nginx move the request to another
     replica. scripts/replica-failover-check.sh proves this against a stack.
     """
-    body = dict(_proxied_locations())[name]
+    body = dict(_proxied_locations(CONFS[0]))[name]
     match = re.search(r"^\s*proxy_connect_timeout\s+(\d+)s;", body, re.MULTILINE)
     assert match, f"location {name} needs a short proxy_connect_timeout"
     assert int(match.group(1)) <= 5

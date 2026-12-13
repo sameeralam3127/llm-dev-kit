@@ -55,9 +55,12 @@ make smoke            # read-only checks of the running stack
 make down             # stop it (data volumes are kept)
 ```
 
-The stack is at <http://localhost:8080>. On first start the web container
-prints a setup code (`docker compose logs web`); sign up with it to become the
-admin.
+The stack is at <http://localhost:8080>. To become the admin, issue a setup
+code for your email from an interactive terminal, then sign up with both:
+
+```bash
+docker compose exec web node prisma/issue-admin-setup.mjs you@example.com
+```
 
 For hot reload of the Python services while you work:
 
@@ -83,6 +86,58 @@ For the web app on its own, `cd web && npm run dev` serves it at
 
 Run `make check` before you open a pull request. CI runs the same checks, plus
 image builds and a full-stack smoke test.
+
+### Property-based tests
+
+Some pure functions have a test that states an invariant for every input and
+lets a library search for a counterexample: the chunker, RRF fusion, ingestion
+backoff and model-gateway egress in
+[`tests/test_properties.py`](../tests/test_properties.py) (hypothesis), and
+`safeCallback` in
+[`safe-callback.property.test.ts`](../web/src/lib/safe-callback.property.test.ts)
+(fast-check). They run with the other tests. Both use a fixed seed, so CI and
+your laptop try the same inputs. To search further:
+
+```bash
+HYPOTHESIS_PROFILE=explore pytest tests/test_properties.py
+```
+
+For fast-check, change the seed or raise `numRuns` in the test file locally.
+
+### Browser journey
+
+[`web/e2e/journey.spec.ts`](../web/e2e/journey.spec.ts) drives Chromium
+through a fresh stack: it registers the first admin with a setup code, signs
+in, opens the admin console, uploads a PDF, asks a question and checks that the
+answer cites the PDF. CI runs it in the `stack` job.
+
+The stack runs with
+[`tests/e2e/compose.e2e.yml`](../tests/e2e/compose.e2e.yml), which puts a
+fake model server (test-only, never deployed) where Ollama would be. Answers
+then need no model weights, and every service runs its real code. The journey
+registers an account, so never point it at a stack you use. The throwaway
+stack below also takes port 8080 and the `llm-dev-kit-network` network, so stop
+your own stack first (`make down`):
+
+```bash
+docker compose -p ldk-journey -f docker-compose.yml -f tests/e2e/compose.e2e.yml up -d --build --wait
+(cd web && npx playwright install chromium)
+COMPOSE_PROJECT_NAME=ldk-journey COMPOSE_FILE=docker-compose.yml:tests/e2e/compose.e2e.yml \
+  E2E_BASE_URL=http://127.0.0.1:8080 tests/e2e/run-journey.sh
+docker compose -p ldk-journey -f docker-compose.yml -f tests/e2e/compose.e2e.yml down -v
+```
+
+On failure, Playwright keeps a trace and screenshots in `web/test-results/`;
+open a trace with `npx playwright show-trace <file>`. CI uploads them as the
+`playwright-journey` artifact.
+
+Test-only dependencies, and why each is there:
+
+| Package | Why |
+| --- | --- |
+| `hypothesis` (Python) | Property-based tests: checks an invariant over generated inputs instead of a few examples. |
+| `fast-check` (web) | The same for TypeScript, run by Vitest. |
+| `@playwright/test` (web) | Drives a real browser through the stack for the end-to-end journey. |
 
 ## Commit messages and pull request titles
 

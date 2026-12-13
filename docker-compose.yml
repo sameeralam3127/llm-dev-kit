@@ -18,6 +18,12 @@ x-high-connection-ulimits: &high-connection-ulimits
     soft: 65536
     hard: 65536
 
+# Docker clients can inject proxy settings into containers. Keep traffic
+# between observability components on the local Compose networks.
+x-observability-network-env: &observability-network-env
+  NO_PROXY: "*"
+  no_proxy: "*"
+
 # Rotates every container's log, so a long-running host never fills its disk:
 # Docker's default json-file driver keeps logs forever. At most LOG_MAX_FILE
 # files of LOG_MAX_SIZE each per container (30 MB by default).
@@ -29,7 +35,7 @@ x-logging: &default-logging
 
 services:
   # ----------------------------------------------------------------- gateway
-  # The only published port. Routes /v1/, /api/rag/, /api/llm/ to the Python
+  # The default deployment's only published port. Routes /v1/, /api/rag/, /api/llm/ to the Python
   # services and everything else to the web app. Bound to 127.0.0.1 unless
   # GATEWAY_BIND says otherwise: the APIs behind it have no authentication
   # until Phase 4, so LAN access is an explicit opt-in (see .env.example).
@@ -87,27 +93,43 @@ services:
       # Checked by the admin health page.
       RAG_SERVICE_URL: http://rag-service:8020
       LLM_SERVICE_URL: http://llm-service:8010
+      GRAFANA_URL: ${GRAFANA_URL:-}
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      OTEL_SERVICE_NAME: ${OTEL_SERVICE_NAME:-web}
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: ${OTEL_EXPORTER_OTLP_PROTOCOL:-http/protobuf}
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
+      OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-15000}
       DEFAULT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
       DATABASE_URL: file:/data/web.db
       # No default on purpose — a shipped signing key would let anyone forge a
       # session. Generate one: openssl rand -base64 32
       AUTH_SECRET: "${AUTH_SECRET:?set AUTH_SECRET in .env - run openssl rand -base64 32}"
+      # Only while rotating AUTH_SECRET; see .env.example.
+      AUTH_SECRET_PREVIOUS: ${AUTH_SECRET_PREVIOUS:-}
       AUTH_URL: ${WEB_PUBLIC_URL:-http://localhost:8080}
       AUTH_TRUST_HOST: "true"
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
       # With registration closed, still create users on a first SSO sign-in.
       AUTH_SSO_CREATE_USERS: ${AUTH_SSO_CREATE_USERS:-false}
+      AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID:-}
+      AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
       # Retention, in days. Unset or 0 keeps data forever.
       RETENTION_CHAT_DAYS: ${RETENTION_CHAT_DAYS:-}
       SHARE_LINK_TTL_DAYS: ${SHARE_LINK_TTL_DAYS:-}
       API_KEY_MAX_AGE_DAYS: ${API_KEY_MAX_AGE_DAYS:-}
-      # SSO (sso profile). Registered only when all three are set.
+      # Legacy single sign-on from .env, for an identity provider you run
+      # yourself; Admin -> Sign-in providers is the usual way. Registered only
+      # when id, secret and issuer are all set. The internal issuer is how this
+      # container reaches the same issuer when its public URL does not resolve
+      # here.
       AUTH_KEYCLOAK_ID: ${AUTH_KEYCLOAK_ID:-}
       AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_SECRET:-}
       AUTH_KEYCLOAK_ISSUER: ${AUTH_KEYCLOAK_ISSUER:-}
-      # How this container reaches the same issuer: through the network, not
-      # the public URL, which inside a container points back at itself.
-      AUTH_KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/sso/realms/llm-dev-kit
+      AUTH_KEYCLOAK_INTERNAL_ISSUER: ${AUTH_KEYCLOAK_INTERNAL_ISSUER:-}
     volumes:
       - web_data:/data
     deploy:
@@ -148,6 +170,9 @@ services:
       OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
       DEFAULT_CHAT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
       DEFAULT_EMBEDDING_MODEL: ${DEFAULT_EMBEDDING_MODEL:-nomic-embed-text}
+      # On by default: no model call leaves the machine (see .env.example).
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      ALLOW_REQUEST_API_KEYS: ${ALLOW_REQUEST_API_KEYS:-false}
       OPENAI_API_KEY: ${OPENAI_API_KEY:-}
       OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -155,12 +180,13 @@ services:
       ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}
       # Callers are verified against the web app's keys (AUTH_JWKS_URL defaults
       # to http://web:3000/.well-known/jwks.json); see docs/v2/MIGRATION.md.
-      ALLOW_LEGACY_ANONYMOUS: ${ALLOW_LEGACY_ANONYMOUS:-false}
-      # Refused unless this is loopback; see .env.example.
-      GATEWAY_BIND: ${GATEWAY_BIND:-127.0.0.1}
-      # Optional: also accept access tokens straight from an OIDC issuer.
+      # Optional: also accept access tokens straight from OIDC issuers, one
+      # (AUTH_OIDC_ISSUER) or a JSON list (AUTH_OIDC_ISSUERS); see .env.example.
       AUTH_OIDC_ISSUER: ${AUTH_OIDC_ISSUER:-}
       AUTH_OIDC_DISCOVERY_URL: ${AUTH_OIDC_DISCOVERY_URL:-}
+      AUTH_OIDC_ISSUERS: ${AUTH_OIDC_ISSUERS:-}
+      AUTH_OIDC_AUDIENCE: ${AUTH_OIDC_AUDIENCE:-llm-dev-kit}
+      AUTH_OIDC_ROLES_CLAIM: ${AUTH_OIDC_ROLES_CLAIM:-realm_access.roles}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ulimits: *high-connection-ulimits
@@ -200,11 +226,11 @@ services:
       CHROMA_PORT: 8000
       DEFAULT_CHAT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
       CACHE_TTL: ${CACHE_TTL:-3600}
-      ALLOW_LEGACY_ANONYMOUS: ${ALLOW_LEGACY_ANONYMOUS:-false}
-      # Refused unless this is loopback; see .env.example.
-      GATEWAY_BIND: ${GATEWAY_BIND:-127.0.0.1}
       AUTH_OIDC_ISSUER: ${AUTH_OIDC_ISSUER:-}
       AUTH_OIDC_DISCOVERY_URL: ${AUTH_OIDC_DISCOVERY_URL:-}
+      AUTH_OIDC_ISSUERS: ${AUTH_OIDC_ISSUERS:-}
+      AUTH_OIDC_AUDIENCE: ${AUTH_OIDC_AUDIENCE:-llm-dev-kit}
+      AUTH_OIDC_ROLES_CLAIM: ${AUTH_OIDC_ROLES_CLAIM:-realm_access.roles}
     ulimits: *high-connection-ulimits
     depends_on:
       llm-service:
@@ -312,50 +338,171 @@ services:
       - ollama
     restart: unless-stopped
 
-  # Optional: single sign-on with Keycloak. Enable with
-  # `docker compose --profile sso up` after setting KEYCLOAK_ADMIN_PASSWORD,
-  # AUTH_KEYCLOAK_ID and AUTH_KEYCLOAK_SECRET in .env (see .env.example). It
-  # imports a ready llm-dev-kit realm and is served by the gateway at /sso.
-  # Runs in Keycloak's dev mode on its own file database: fine for a team on
-  # one machine, not a substitute for a production Keycloak.
-  keycloak:
+  # ------------------------------------------------------------- observability
+  # Exporters reach the collector on the private observability network. The
+  # platform has no startup dependency on telemetry or the profile.
+  otel-collector:
     logging: *default-logging
-    image: quay.io/keycloak/keycloak:26.4.0
-    command: ["start-dev", "--import-realm"]
+    profiles: [observability]
+    build:
+      context: ./deploy/observability
+      target: collector
+    command: ["--config=/etc/otelcol-contrib/config.yaml"]
     environment:
-      KC_HTTP_RELATIVE_PATH: /sso
-      # The public URL; issuer and browser redirects use it. Calls from other
-      # containers arrive as keycloak:8080 and get internal URLs back.
-      KC_HOSTNAME: ${WEB_PUBLIC_URL:-http://localhost:8080}/sso
-      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
-      KC_PROXY_HEADERS: xforwarded
-      KC_HEALTH_ENABLED: "true"
-      KC_BOOTSTRAP_ADMIN_USERNAME: admin
-      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-}
-      # Substituted into the realm file on import.
-      AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_SECRET:-}
-      WEB_PUBLIC_URL: ${WEB_PUBLIC_URL:-http://localhost:8080}
+      <<: *observability-network-env
+      GOMEMLIMIT: 160MiB
     volumes:
-      - keycloak_data:/opt/keycloak/data
-      - ./deploy/keycloak/llm-dev-kit-realm.json:/opt/keycloak/data/import/llm-dev-kit-realm.json:ro
-    deploy:
-      resources:
-        reservations:
-          cpus: "0.25"
-          memory: 512M
-        limits:
-          cpus: "2.0"
-          memory: 1024M
-    profiles:
-      - sso
+      - ./deploy/observability/collector.yml:/etc/otelcol-contrib/config.yaml:ro
+    networks: [observability]
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:13133/"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    mem_limit: 256m
+    cpus: 0.75
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  prometheus:
+    logging: *default-logging
+    profiles: [observability]
+    build:
+      context: ./deploy/observability
+      target: prometheus
+    environment: *observability-network-env
+    command:
+      - --config.file=/etc/prometheus/prometheus.yml
+      - --storage.tsdb.path=/prometheus
+      - --storage.tsdb.retention.time=7d
+      - --storage.tsdb.retention.size=3GB
+      - --web.enable-otlp-receiver
+      - --web.enable-remote-write-receiver
+      - --enable-feature=exemplar-storage
+    volumes:
+      - ./deploy/observability/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    networks: [observability]
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9090/-/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 6
+    mem_limit: 512m
+    cpus: 1
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  tempo:
+    logging: *default-logging
+    profiles: [observability]
+    build:
+      context: ./deploy/observability
+      target: tempo
+    environment: *observability-network-env
+    command: ["-config.file=/etc/tempo.yml"]
+    volumes:
+      - ./deploy/observability/tempo.yml:/etc/tempo.yml:ro
+      - tempo_data:/var/tempo
+    networks: [observability]
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3200/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    mem_limit: 512m
+    cpus: 1
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  loki:
+    logging: *default-logging
+    profiles: [observability]
+    build:
+      context: ./deploy/observability
+      target: loki
+    environment: *observability-network-env
+    command: ["-config.file=/etc/loki/config.yml"]
+    volumes:
+      - ./deploy/observability/loki.yml:/etc/loki/config.yml:ro
+      - loki_data:/loki
+    networks: [observability]
+    healthcheck:
+      test: ["CMD", "/bin/busybox", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3100/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    mem_limit: 768m
+    cpus: 1
+    read_only: true
+    tmpfs: ["/tmp:size=32m,mode=1777"]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    restart: unless-stopped
+
+  grafana:
+    logging: *default-logging
+    profiles: [observability]
+    image: grafana/grafana:13.3.2@sha256:81556409ba48b2b922e0adb69a2511337d8ba7578f11962eefa6149a2d815101
+    # Reject missing credentials only when this service is started. Compose
+    # interpolates the file even when the profile is off.
+    entrypoint: ["/bin/sh", "-ec"]
+    command:
+      - |
+        if [ "$${#GF_SECURITY_ADMIN_PASSWORD}" -lt 16 ]; then
+          echo 'Set GRAFANA_ADMIN_PASSWORD to a password of at least 16 characters.' >&2
+          exit 1
+        fi
+        exec /run.sh
+    environment:
+      <<: *observability-network-env
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+      GF_SECURITY_DISABLE_GRAVATAR: "true"
+      GF_SECURITY_DATA_SOURCE_PROXY_WHITELIST: "prometheus:9090 tempo:3200 loki:3100"
+      GF_AUTH_ANONYMOUS_ENABLED: "false"
+      GF_USERS_ALLOW_SIGN_UP: "false"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+      GF_ANALYTICS_CHECK_FOR_PLUGIN_UPDATES: "false"
+      GF_PLUGINS_PREINSTALL_DISABLED: "true"
+    volumes:
+      - ./deploy/observability/grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./deploy/observability/grafana/dashboards:/etc/grafana/dashboards:ro
+      - grafana_data:/var/lib/grafana
+    ports:
+      - "127.0.0.1:${GRAFANA_PORT:-3001}:3000"
+    networks: [observability, observability-ui]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 12
+    mem_limit: 512m
+    cpus: 1
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
     restart: unless-stopped
 
 volumes:
   chroma_data:
-  keycloak_data:
   ollama_data:
   web_data:
+  prometheus_data:
+  tempo_data:
+  loki_data:
+  grafana_data:
 
 networks:
   default:
     name: llm-dev-kit-network
+  observability:
+    internal: true
+  # Grafana uses a separate network for the loopback-only management port.
+  observability-ui:

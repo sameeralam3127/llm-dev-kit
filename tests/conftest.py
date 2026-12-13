@@ -3,15 +3,35 @@
 One container per test session, shared by core-api's and model-gateway's
 tests; each test gets a freshly migrated database, so tests cannot leak rows
 into each other. Skipped when Docker is not running.
+
+``db_url`` is the schema owner, for seeding and inspecting rows directly. The
+services under test connect as their runtime roles (``core_api_url`` and the
+like), as they must in production: they refuse to start as the owner.
 """
 
+import os
 import uuid
 from collections.abc import Iterator
 
 import psycopg
 import pytest
 from alembic import command
-from postgres import IMAGE, alembic_config
+from hypothesis import HealthCheck, settings
+from postgres import CORE_API, IMAGE, INGEST_WORKER, MODEL_GATEWAY, alembic_config, role_url
+
+# Property tests (tests/test_properties.py): the same inputs on every run, so CI
+# cannot pass or fail by luck. HYPOTHESIS_PROFILE=explore searches further with
+# fresh randomness; paste any failure it finds into an example test.
+settings.register_profile(
+    "ci",
+    derandomize=True,
+    database=None,
+    max_examples=200,
+    deadline=None,
+    suppress_health_check=[HealthCheck.too_slow],
+)
+settings.register_profile("explore", max_examples=2000, deadline=None)
+settings.load_profile(os.environ.get("HYPOTHESIS_PROFILE", "ci"))
 
 
 @pytest.fixture(scope="session")
@@ -46,6 +66,24 @@ def db_url(empty_db: str) -> str:
     """A database migrated to the latest revision."""
     command.upgrade(alembic_config(empty_db), "head")
     return empty_db
+
+
+@pytest.fixture
+def core_api_url(db_url: str) -> str:
+    """The migrated database as core-api's runtime role."""
+    return role_url(db_url, CORE_API)
+
+
+@pytest.fixture
+def worker_url(db_url: str) -> str:
+    """The migrated database as ingest-worker's runtime role."""
+    return role_url(db_url, INGEST_WORKER)
+
+
+@pytest.fixture
+def gateway_url(db_url: str) -> str:
+    """The migrated database as model-gateway's runtime role."""
+    return role_url(db_url, MODEL_GATEWAY)
 
 
 @pytest.fixture

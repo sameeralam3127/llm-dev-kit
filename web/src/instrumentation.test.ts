@@ -4,9 +4,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 /** What web/.env.example used to ship; public, so it must never start a server. */
 const OLD_EXAMPLE_VALUE = ['replace', 'me', 'with', 'at', 'least', '32', 'random', 'characters'].join('-')
 
-const bootstrapAdmin = vi.fn(async () => null)
+const ensureRolesStarted = vi.fn(async () => {})
+const initializeTelemetry = vi.fn()
+const resealSsoSecrets = vi.fn(async () => 0)
+const ensureAuditTriggers = vi.fn(async () => {})
 const startRetentionSchedule = vi.fn()
-vi.mock('@/server/identity/admin', () => ({ bootstrapAdmin }))
+vi.mock('@/lib/db', () => ({
+  db: { $transaction: async (fn: (tx: unknown) => Promise<void>) => fn({}) },
+}))
+vi.mock('@/server/observability', () => ({ initializeTelemetry }))
+vi.mock('@/server/identity/admin', () => ({ ensureRolesStarted }))
+vi.mock('@/server/identity/sso-providers', () => ({ resealSsoSecrets }))
+vi.mock('@/server/audit', () => ({ ensureAuditTriggers }))
 vi.mock('@/server/retention-schedule', () => ({ startRetentionSchedule }))
 
 /** env.ts caches its parse, so each case loads fresh modules. */
@@ -22,7 +31,10 @@ async function registerWith(env: Record<string, string>) {
 afterEach(() => {
   vi.unstubAllEnvs()
   vi.restoreAllMocks()
-  bootstrapAdmin.mockClear()
+  initializeTelemetry.mockClear()
+  ensureRolesStarted.mockClear()
+  resealSsoSecrets.mockClear()
+  ensureAuditTriggers.mockClear()
   startRetentionSchedule.mockClear()
 })
 
@@ -37,7 +49,7 @@ describe('register', () => {
 
     expect(exit).toHaveBeenCalledWith(1)
     expect(logged.mock.calls.join(' ')).toMatch(/AUTH_SECRET is a placeholder/)
-    expect(bootstrapAdmin).not.toHaveBeenCalled()
+    expect(ensureRolesStarted).not.toHaveBeenCalled()
     expect(startRetentionSchedule).not.toHaveBeenCalled()
   })
 

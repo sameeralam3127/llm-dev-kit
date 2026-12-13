@@ -9,15 +9,21 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import signal
+import tempfile
+from pathlib import Path
+from time import monotonic
 
 from psycopg_pool import AsyncConnectionPool
 
 from core_api.adapters.gateway import GatewayEmbedder
 from core_api.adapters.postgres import PostgresStore
+from core_api.adapters.privileges import refuse_owner_role
 from ingest_worker.config import Settings
 from ingest_worker.pipeline import process_next
+from ingest_worker.telemetry import record_queue_depth
 from ldk_core.config import load_settings
 from ldk_core.observability import configure_logging, get_logger
+from ldk_core.observability.telemetry import initialize_telemetry, telemetry_enabled
 from ldk_core.plugins import CHUNKER, LOADER, PluginKind, PluginRegistry
 
 #: Which plugins fill the Parser and Chunker ports in Milestone 1.
@@ -43,10 +49,17 @@ async def run(settings: Settings, stop: asyncio.Event) -> None:
     )
 
     async with AsyncConnectionPool(settings.database_url, min_size=1, max_size=4) as pool:
+        await refuse_owner_role(pool, service="ingest-worker")
         store = PostgresStore(pool)
         _log.info("worker started", worker=settings.worker_id)
+        next_snapshot = 0.0
+        heartbeat = Path(tempfile.gettempdir()) / "ingest-worker-alive"
         try:
             while not stop.is_set():
+                heartbeat.touch()
+                if telemetry_enabled() and monotonic() >= next_snapshot:
+                    next_snapshot = monotonic() + 30
+                    await _sample_queue_depth(store)
                 if reclaimed := await store.reclaim_expired(settings.lease_seconds):
                     _log.warning("requeued abandoned jobs", count=reclaimed)
                 outcome = await process_next(
@@ -68,10 +81,21 @@ async def run(settings: Settings, stop: asyncio.Event) -> None:
             _log.info("worker stopped", worker=settings.worker_id)
 
 
+async def _sample_queue_depth(store: PostgresStore) -> None:
+    try:
+        async with asyncio.timeout(1):
+            queued, running = await store.queue_depth()
+    except Exception:  # noqa: BLE001 - optional telemetry must not stop the queue
+        _log.warning("unable to sample ingestion queue depth")
+    else:
+        record_queue_depth(queued=queued, running=running)
+
+
 def main() -> None:
     """Entry point: ``python -m ingest_worker.main``. Stops cleanly on SIGTERM."""
     settings = load_settings(Settings)
     configure_logging(service="ingest-worker", level=settings.log_level, fmt=settings.log_format)
+    initialize_telemetry("ingest-worker")
 
     async def _main() -> None:
         stop = asyncio.Event()

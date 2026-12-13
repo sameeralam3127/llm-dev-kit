@@ -8,13 +8,18 @@ import type {
 } from '@prisma/client'
 
 import { FOLDER_COLORS, type FolderColorId } from '@/lib/constants'
+import { serviceErrorMessage } from '@/lib/service-errors'
+import { parseStoredSources } from '@/lib/sources'
+import type { ResolvedSsoProvider } from '@/server/identity/sso-providers'
 import type {
   ChatMessage,
   ChatSummary,
   Folder,
+  MessageFeedback,
   MessageRole,
   MessageVersion,
 } from '@/types/chat'
+import type { SsoProviderSettings } from '@/types/sso'
 
 const VALID_ROLES = new Set<MessageRole>(['user', 'assistant', 'system'])
 const VALID_COLORS = new Set<string>(FOLDER_COLORS.map((color) => color.id))
@@ -41,8 +46,17 @@ export function toMessageVersionDTO(row: MessageVersionRow): MessageVersion {
   }
 }
 
+function toFeedback(rows: { rating: string; comment: string | null }[] | undefined): MessageFeedback | null {
+  const row = rows?.[0]
+  if (!row || (row.rating !== 'up' && row.rating !== 'down')) return null
+  return { rating: row.rating, comment: row.comment }
+}
+
 export function toMessageDTO(
-  row: MessageRow & { versions?: MessageVersionRow[] },
+  row: MessageRow & {
+    versions?: MessageVersionRow[]
+    feedback?: { rating: string; comment: string | null }[]
+  },
 ): ChatMessage {
   return {
     id: row.id,
@@ -51,11 +65,13 @@ export function toMessageDTO(
     content: row.content,
     position: row.position,
     model: row.model,
-    error: row.error,
+    error: row.error === null ? null : serviceErrorMessage(row.error),
     truncated: row.truncated,
+    sources: parseStoredSources(row.sources),
     editedAt: row.editedAt?.toISOString() ?? null,
     createdAt: row.createdAt.toISOString(),
     versions: (row.versions ?? []).map(toMessageVersionDTO),
+    feedback: toFeedback(row.feedback),
   }
 }
 
@@ -86,5 +102,20 @@ export function toFolderDTO(
     position: row.position,
     createdAt: row.createdAt.toISOString(),
     chatCount: row._count?.chats ?? 0,
+  }
+}
+
+export function toSsoProviderSettingsDTO(provider: ResolvedSsoProvider): SsoProviderSettings {
+  return {
+    id: provider.id,
+    name: provider.name,
+    enabled: provider.enabled,
+    clientId: provider.clientId,
+    issuer: provider.issuer,
+    internalIssuer: provider.internalIssuer,
+    hasSecret: Boolean(provider.clientSecret),
+    secretStatus: provider.secretStatus,
+    source: provider.source,
+    callbackPath: `/api/auth/callback/${provider.authId}`,
   }
 }

@@ -4,17 +4,28 @@ import asyncio
 import hashlib
 import itertools
 from contextlib import asynccontextmanager
+from datetime import UTC, datetime
+from unittest.mock import AsyncMock, Mock
+from uuid import uuid4
 
 import psycopg
 import pytest
 from core_api_helpers import FakeEmbedder, add_member, as_user, bearer, new_key, new_workspace
+from opentelemetry.sdk.trace import TracerProvider
+from opentelemetry.sdk.trace.export import SimpleSpanProcessor
+from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 from pdfs import make_pdf, make_shared_stream_pdf
+from postgres import CORE_API, INGEST_WORKER, role_url
 from psycopg_pool import AsyncConnectionPool
 
 from core_api.adapters.postgres import PostgresStore
+from core_api.api.documents import DocumentOut
+from core_api.ports.jobs import Job, JobQueue
+from core_api.ports.stores import DocumentRecord
 from ingest_worker import pipeline
 from ingest_worker.pipeline import process_next
 from ldk_core.errors import ErrorCode, ServiceError
+from ldk_core.observability import telemetry
 from ldk_plugin_chunker_fixed import FixedWindowChunker
 from ldk_plugin_loader_pdf import PdfLoader
 
@@ -25,6 +36,47 @@ LONG_TEXT = " ".join(f"Sentence {i} about the BLUEFIN-42 launch on 14 March." fo
 UNAVAILABLE = ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "model-gateway unreachable")
 
 
+def test_job_failure_persists_and_logs_only_the_error_code(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    queue = AsyncMock(spec=JobQueue)
+    queue.fail.return_value = True
+    logger = Mock()
+    monkeypatch.setattr(pipeline, "_log", logger)
+    job = Job(
+        id=1,
+        document_id=uuid4(),
+        workspace_id=uuid4(),
+        attempts=1,
+        max_attempts=1,
+        locked_by="worker",
+    )
+    upstream_error = ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "synthetic-job-detail")
+    assert asyncio.run(pipeline._settle_failure(queue, job, upstream_error, lambda: 0)) == "failed"
+    queue.fail.assert_awaited_once_with(job, "upstream_unavailable")
+    logger.warning.assert_called_once_with(
+        "job failed", job=job.id, attempts=job.attempts, code="upstream_unavailable"
+    )
+
+
+def test_failed_document_never_returns_a_legacy_error_string() -> None:
+    now = datetime.now(UTC)
+    record = DocumentRecord(
+        id=uuid4(),
+        workspace_id=uuid4(),
+        source_type="upload",
+        source_uri="example.pdf",
+        title="Example",
+        status="failed",
+        chunk_count=0,
+        created_by="test-user",
+        created_at=now,
+        updated_at=now,
+        last_error="synthetic-legacy-detail",
+    )
+    assert DocumentOut.of(record).last_error == "Document processing failed"
+
+
 @asynccontextmanager
 async def store_for(db_url):
     async with AsyncConnectionPool(db_url, min_size=1, max_size=8) as pool:
@@ -32,7 +84,7 @@ async def store_for(db_url):
 
 
 async def work(db_url, embedder=None, *, worker_id="w1", batch_size=32, loader=None):
-    async with store_for(db_url) as store:
+    async with store_for(role_url(db_url, INGEST_WORKER)) as store:
         return await process_next(
             queue=store,
             store=store,
@@ -86,6 +138,40 @@ def test_an_upload_is_queued_and_the_worker_indexes_it(client, issuer, db_url) -
     assert workspaces == [ws]
 
 
+def test_upload_traceparent_is_available_to_worker_on_real_db(
+    client, issuer, db_url, monkeypatch
+) -> None:
+    ws = new_workspace(client, issuer)
+    tracer_provider = TracerProvider()
+    spans = InMemorySpanExporter()
+    tracer_provider.add_span_processor(SimpleSpanProcessor(spans))
+    monkeypatch.setattr(telemetry, "_initialized", True)
+    monkeypatch.setattr(telemetry, "_tracer", tracer_provider.get_tracer("test"))
+
+    response = upload(client, issuer, ws, make_pdf([LONG_TEXT]))
+    assert response.status_code == 202
+    (row,) = sql(db_url, "SELECT traceparent FROM core.ingestion_jobs")
+    (upload_span,) = [
+        span for span in spans.get_finished_spans() if span.name == "ingestion.upload"
+    ]
+    context = upload_span.context
+    assert context is not None
+    assert row == (f"00-{context.trace_id:032x}-{context.span_id:016x}-{context.trace_flags:02x}",)
+
+    async def queue_depth():
+        async with store_for(role_url(db_url, INGEST_WORKER)) as store:
+            return await store.queue_depth()
+
+    assert asyncio.run(queue_depth()) == (1, 0)
+    assert asyncio.run(work(db_url)) == "succeeded"
+    assert asyncio.run(queue_depth()) == (0, 0)
+    process = next(span for span in spans.get_finished_spans() if span.name == "ingestion.process")
+    (link,) = process.links
+    assert link.context.trace_id == context.trace_id
+    assert link.context.span_id == context.span_id
+    assert process.parent is None
+
+
 # -------------------------------------------------------------- mandatory
 
 
@@ -131,7 +217,7 @@ def test_a_failing_job_retries_with_backoff_then_lands_in_failed(client, issuer,
                FROM core.ingestion_jobs""",
         )
         assert (state, attempts) == ("queued", attempt)
-        assert "model-gateway unreachable" in error
+        assert error == "upstream_unavailable"
         delays.append(float(wait))
         # Not due yet, so nothing is claimed...
         assert asyncio.run(work(db_url, embedder)) is None
@@ -146,14 +232,14 @@ def test_a_failing_job_retries_with_backoff_then_lands_in_failed(client, issuer,
         db_url, "SELECT state, attempts, last_error FROM core.ingestion_jobs"
     )
     assert (state, attempts) == ("failed", 5)
-    assert error
+    assert error == "upstream_unavailable"
     assert sql(db_url, "SELECT status FROM core.documents WHERE id = %s", doc["id"]) == [
         ("failed",)
     ]
     listed = client.get(
         "/api/v1/documents", headers={**as_user(issuer, "alice"), "X-Workspace-Id": ws}
     )
-    assert "model-gateway unreachable" in listed.json()["data"][0]["last_error"]
+    assert listed.json()["data"][0]["last_error"] == "The model gateway was unavailable"
 
 
 # ------------------------------------------------------------ robustness
@@ -188,11 +274,14 @@ def test_a_failed_reindex_leaves_the_old_chunks_untouched(client, issuer, db_url
 
 def test_skip_locked_gives_every_job_to_exactly_one_worker(db_url) -> None:
     async def scenario():
-        async with store_for(db_url) as store:
-            ws = (await store.create_workspace(slug="busy", name="Busy", owner_id="alice")).id
+        async with (
+            store_for(role_url(db_url, CORE_API)) as api,
+            store_for(role_url(db_url, INGEST_WORKER)) as store,
+        ):
+            ws = (await api.create_workspace(slug="busy", name="Busy", owner_id="alice")).id
             for i in range(20):
                 data = f"%PDF-{i}".encode()
-                await store.create_upload(
+                await api.create_upload(
                     workspace_id=ws,
                     user_id="alice",
                     filename=f"{i}.pdf",
@@ -222,7 +311,7 @@ def test_an_expired_lease_returns_the_job_and_fences_the_old_worker(client, issu
     upload(client, issuer, ws, make_pdf([LONG_TEXT]))
 
     async def scenario():
-        async with store_for(db_url) as store:
+        async with store_for(role_url(db_url, INGEST_WORKER)) as store:
             stalled = await store.claim("worker-a")
             await asyncio.to_thread(
                 sql, db_url, "UPDATE core.ingestion_jobs SET locked_at = now() - interval '1 hour'"
@@ -303,7 +392,7 @@ def test_a_pdf_over_a_parsing_limit_fails_at_once_without_retries(client, issuer
         db_url, "SELECT state, attempts, last_error FROM core.ingestion_jobs"
     )
     assert (state, attempts) == ("failed", 1)
-    assert "characters" in error
+    assert error == "invalid_request"
 
 
 def test_a_document_over_the_chunk_cap_fails_at_once(

@@ -14,7 +14,15 @@ class _ServiceSettings(CoreSettings):
 def _isolate_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
     # Keep a developer's real .env and shell from leaking into the tests.
     monkeypatch.chdir(tmp_path)
-    for var in ("SERVICE_NAME", "LOG_LEVEL", "LOG_FORMAT", "PORT", "UPSTREAM_URL"):
+    monkeypatch.setenv("LDK_SECRETS_DIR", str(tmp_path / "no-secrets"))
+    for var in (
+        "SERVICE_NAME",
+        "LOG_LEVEL",
+        "LOG_FORMAT",
+        "PORT",
+        "UPSTREAM_URL",
+        "UPSTREAM_URL_FILE",
+    ):
         monkeypatch.delenv(var, raising=False)
 
 
@@ -59,3 +67,22 @@ def test_settings_are_frozen() -> None:
     settings = load_settings(CoreSettings)
     with pytest.raises(pydantic.ValidationError):
         settings.log_level = "DEBUG"  # type: ignore[misc]
+
+
+def test_reads_docker_secrets_dir_and_file_env(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    secrets_dir = tmp_path / "secrets"
+    secrets_dir.mkdir()
+    (secrets_dir / "UPSTREAM_URL").write_text("http://from-secret-dir\n")
+    monkeypatch.setenv("LDK_SECRETS_DIR", str(secrets_dir))
+    assert load_settings(_ServiceSettings).upstream_url == "http://from-secret-dir"
+
+    explicit = tmp_path / "custom-url"
+    explicit.write_text("http://from-file-var\r\n")
+    monkeypatch.setenv("UPSTREAM_URL_FILE", str(explicit))
+    assert load_settings(_ServiceSettings).upstream_url == "http://from-file-var"
+
+
+def test_missing_file_env_fails_clearly(monkeypatch: pytest.MonkeyPatch, tmp_path) -> None:
+    monkeypatch.setenv("UPSTREAM_URL_FILE", str(tmp_path / "missing"))
+    with pytest.raises(SettingsError, match="UPSTREAM_URL_FILE"):
+        load_settings(_ServiceSettings)

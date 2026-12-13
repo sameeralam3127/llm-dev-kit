@@ -68,6 +68,38 @@ link, labelled landmarks and live regions, `prefers-reduced-motion` respected,
 zoom not disabled. Screen readers get one "loading conversation" announcement
 rather than one per skeleton block.
 
+**Admin usage** — the overview page shows chats and messages per user and model.
+The grouping runs in the database (`usageByUserAndModel` in `admin-service.ts`)
+and returns the 50 heaviest rows, so its cost does not grow with the number of
+chats. There is no "active sessions" figure: sessions are JWTs, so the server
+holds no session list to count.
+
+**Admin sign-in providers** — enable GitHub, Google and one or more internal
+OpenID Connect providers in the admin console. The app encrypts client secrets
+at rest and updates the sign-in page as soon as the settings are saved.
+
+**Audit log** — admin actions (role changes, key revocations, uploads, clears)
+are written to the `AuditEvent` table, with the role change committed in the
+same transaction as the change. SQLite triggers (installed at startup) make
+the table append-only. That protects against bugs and stray queries, not
+against someone with write access to the database, who can drop the triggers.
+Entries hold names, counts and key prefixes, never keys, tokens or file content.
+The Audit log page reads it, newest first and filterable.
+
+**Uploads** — each console upload is an `IngestionJob` row (running, succeeded
+or failed, with chunks, duration and any error), shown on the Documents page.
+Files sent straight to the API bypass the console and are not recorded.
+
+**Plugins** — Health & settings lists what each Python service has installed,
+from `GET /plugins` on llm-service and rag-service (admin scope). It shows
+identity, version, enabled state and declared permissions, never configuration.
+It is read-only: a toggle would reach one replica and vanish on restart.
+
+**Rate limits** — every limit lives in `RATE_LIMITS` (`server/rate-limit.ts`);
+the routes read it and the admin Health & settings page lists it, read-only.
+
+**Dashboards** — set `GRAFANA_URL` to add a link on the admin health panel.
+
 ## Architecture
 
 ```
@@ -76,7 +108,7 @@ src/
 │   ├── (auth)/                 sign-in and registration
 │   ├── (chat)/                 authenticated shell + chat pages
 │   ├── share/[shareId]/        public read-only view
-│   ├── api/                    route handlers
+│   ├── api/                    route handlers, including public `/api/health`
 │   ├── error.tsx               route-level error boundary
 │   └── global-error.tsx        root-layout crash fallback
 ├── components/
@@ -148,15 +180,19 @@ through previous answers instead of losing them.
 ### Database
 
 Prisma with SQLite by default: no setup, file-backed, survives restarts. The
-schema deliberately avoids enums, `Json` and scalar lists, so moving to Postgres
-is a one-word change:
+schema deliberately avoids enums, `Json` and scalar lists, so it runs on
+Postgres unchanged apart from the provider. The image chooses at build time:
 
-```prisma
-datasource db {
-  provider = "postgresql"   // was "sqlite"
-  url      = env("DATABASE_URL")
-}
+```bash
+docker build --build-arg DATABASE_PROVIDER=postgresql -t llm-dev-kit-web:pg web
+# DATABASE_URL=postgresql://user:pass@postgres:5432/ldk?schema=app
 ```
+
+`?schema=app` keeps the web app's tables in their own Postgres schema, beside
+core-api's `core` schema in the same database (the v3 lite profile). Locally,
+`node prisma/use-provider.mjs postgresql` switches the checked-out schema; do
+not commit that. Where the two databases differ (the audit log's append-only
+triggers, case-insensitive search), the code asks `lib/db-kind.ts`.
 
 Roles and folder colours are stored as strings and narrowed back to union types
 in `server/mappers.ts`.
@@ -170,11 +206,40 @@ no Prisma, no bcrypt — so `middleware.ts` stays deployable to the edge runtime
 Sign-in compares against a dummy hash when no user exists, so a wrong email and
 a wrong password take the same time and the endpoint does not leak which
 addresses are registered. `callbackUrl` is restricted to same-origin relative
-paths to prevent an open redirect. GitHub OAuth registers itself only when both
-`AUTH_GITHUB_ID` and `AUTH_GITHUB_SECRET` are present, and Keycloak single
-sign-on when `AUTH_KEYCLOAK_ID`, `_SECRET` and `_ISSUER` are. Accounts are never
-linked by email: an external sign-in whose email already has an account fails
-with `OAuthAccountNotLinked`, explained on the sign-in page.
+paths to prevent an open redirect.
+
+In **Admin → Sign-in providers**, choose GitHub, Google or an internal OpenID
+Connect provider. Register the displayed callback URL with the provider, enter
+its client ID and secret, and save with the provider enabled. For OpenID Connect,
+also enter the issuer URL, such as `https://login.example.com/realms/team`, and
+add a server-side issuer URL if the app reaches the same provider over a private
+network address. GitHub and Google use their built-in endpoints. Any number of
+OpenID Connect providers can be enabled at once.
+
+The **Provider type** in the Add dialog has presets that derive the issuer from
+one value: Microsoft Entra ID (directory tenant ID, giving
+`https://login.microsoftonline.com/<tenant-id>/v2.0`), Okta (domain, giving
+`https://<domain>`), GitLab (`https://gitlab.com` or a self-managed address)
+and Auth0 (domain, giving `https://<domain>/`). They live in
+`src/lib/sso-presets.ts`. A preset saves an ordinary `oidc-<slug>` provider,
+and the derived issuer passes the same validation as a typed one.
+
+The settings saved in the admin console take precedence over environment
+defaults for that provider. Issuer URLs must use HTTPS, except on localhost or a
+private-network host such as a Compose service. Changing the issuer of the
+original `AUTH_KEYCLOAK_*` provider moves it to a new connection for good: people who
+signed in through it before cannot sign in with those accounts through it again.
+
+Client secrets saved there are encrypted at rest under a key derived from
+`AUTH_SECRET` and never sent back to the browser. To rotate `AUTH_SECRET`, set
+`AUTH_SECRET_PREVIOUS` to the old value and restart: the web app re-encrypts the
+saved secrets under the new value at startup, then you can remove it. Without
+it, the admin console reports a saved secret it cannot read, and it can be
+entered again.
+
+A first external sign-in creates a regular user if the registration policy
+permits it. If an account already uses that email, the
+attempt returns `OAuthAccountNotLinked` without linking the accounts.
 
 ### Identity for the Python services
 
@@ -182,11 +247,14 @@ This app is the identity service the rest of the stack trusts
 (`server/identity/`):
 
 - **Roles.** `User.role` is `admin`, `user` or `viewer` (`lib/roles.ts`, which
-  must match `ldk_core.auth`). While no admin exists, startup
-  (`instrumentation.ts`) issues a one-time setup code and stores only its hash
-  in `SetupCode`; a sign-up that presents it becomes the admin and spends it.
-  Nothing is promoted by account age, except once, for databases that predate
-  `SetupCode`.
+  must match `ldk_core.auth`). With the configured web app running, issue a code
+  in a trusted interactive terminal using `npm run admin:setup -- admin@example.com`.
+  Sign up with that email and the code. If the account already exists, use its current password.
+  The database stores an email-bound digest that expires after 15 minutes. The
+  sign-up transaction spends the code when it grants the role. Issuing a new code
+  replaces the pending one. On upgrade, apply the schema and replace any older
+  web replicas. Previously logged setup codes are invalid on the upgraded app.
+  Upgrading a database that predates roles still promotes its earliest account once.
 - **Access tokens.** Every call to rag-service carries a 5-minute RS256 token
   for the signed-in user (`sub`, `roles`, `scope`, `iss`, `aud`), minted from
   the role in the database, so a demotion bites within one token lifetime.
@@ -212,6 +280,7 @@ This app is the identity service the rest of the stack trusts
 | `npm run db:deploy` | Apply the committed migrations; what Compose's `web-migrate` service runs |
 | `npm run db:migrate` | Create a migration from a schema change, and apply it |
 | `npm run db:push` | Prototype a schema change without a migration (then create one with `db:migrate`) |
+| `npm run admin:setup -- <email>` | Issue the first administrator's one-time code from an interactive terminal |
 | `npm run db:seed` | Demo account and example chat |
 | `npm run db:studio` | Prisma Studio |
 
@@ -247,13 +316,17 @@ web-migrate` shows which case ran.
 | `AUTH_SECRET` | ✓ | — | ≥ 32 chars, not a placeholder; `openssl rand -base64 32` |
 | `AUTH_URL` | | `http://localhost:3000` | Public origin |
 | `LLM_BASE_URL` | | `http://localhost:8080/api/rag/v1` | OpenAI-compatible `/v1` |
+| `CORE_API_URL` | | — | v3 core-api base URL (the lite profile). When set, chat goes to its `/v1` in the instance's shared team workspace instead of `LLM_BASE_URL`; each user's role there follows their web role (admin → owner, user → editor, viewer → reader) |
+| `WEB_SERVICE_TOKEN` | with `CORE_API_URL` | — | The web app's credential for core-api's internal calls that keep team roles in step; must equal core-api's `WEB_SERVICE_TOKEN` (≥ 32 chars) |
 | `LLM_API_KEY` | | — | Only for a third-party backend. Unset (or `sk-local*`) sends each user's own access token, which rag-service requires |
 | `IDENTITY_ISSUER` / `IDENTITY_AUDIENCE` | | `llm-dev-kit-web` / `llm-dev-kit` | `iss` and `aud` of access tokens; must match `AUTH_ISSUER` / `AUTH_AUDIENCE` on the Python services |
 | `DEFAULT_MODEL` | | `llama3.1` | |
 | `LLM_REQUEST_TIMEOUT_MS` | | `120000` | |
 | `ALLOW_REGISTRATION` | | `true` | `false` locks to existing users: no password sign-up, and no new accounts from a first GitHub or SSO sign-in |
-| `AUTH_SSO_CREATE_USERS` | | `false` | With registration closed, still create a user on a first SSO sign-in |
+| `AUTH_SECRET_PREVIOUS` | | — | Only while rotating `AUTH_SECRET`: the old value, so saved sign-in provider secrets are re-encrypted under the new one |
+| `AUTH_SSO_CREATE_USERS` | | `false` | With registration closed, still create a user on a first sign-in through an internal OpenID Connect provider. Only for identity providers you control |
 | `AUTH_GITHUB_ID` / `AUTH_GITHUB_SECRET` | | — | Both needed to enable OAuth |
+| `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` | | — | Both needed to enable Google sign-in via environment |
 | `AUTH_KEYCLOAK_ID` / `_SECRET` / `_ISSUER` | | — | All three enable single sign-on; `_INTERNAL_ISSUER` is how the server reaches the same issuer from inside Docker |
 
 Configuration is validated with Zod at startup (`lib/env.ts`), so a missing or
@@ -316,7 +389,8 @@ Before putting this in front of real users:
   With several, a writer waiting for SQLite's lock ties up one of the query
   engine's threads (one per CPU), and simultaneous chat turns stalled until
   their transactions expired. One connection queues the work instead.
-- **Move off SQLite** for concurrent writers. See the one-word change above.
+- **Move off SQLite** for concurrent writers: build the image for Postgres, as
+  described under Database above.
 - **Set `AUTH_SECRET` to a real random value**, one per deployment. The app
   refuses to start without one, and refuses an example value such as
   `replace-me-…`.

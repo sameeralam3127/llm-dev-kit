@@ -64,6 +64,14 @@ class WorkspaceStore(Protocol):
     async def role_of(self, workspace_id: UUID, user_id: str) -> Role | None:
         """``user_id``'s role in the workspace, or ``None`` if not a member."""
 
+    async def ensure_workspace(self, *, slug: str, name: str) -> UUID:
+        """The workspace with ``slug``, created (with no members) if missing."""
+        ...
+
+    async def set_role(self, workspace_id: UUID, user_id: str, role: Role | None) -> Role | None:
+        """Set ``user_id``'s role, or remove them for ``None``; returns the previous role."""
+        ...
+
 
 class ApiKeyStore(Protocol):
     """Workspace API keys."""
@@ -78,8 +86,12 @@ class ApiKeyStore(Protocol):
         digest: bytes,
         scopes: frozenset[Scope],
         expires_at: datetime | None,
-    ) -> ApiKeyRecord:
-        """Store a new key."""
+        max_active: int | None = None,
+    ) -> ApiKeyRecord | None:
+        """Store a new key; ``None`` if the workspace already has ``max_active`` unrevoked keys.
+
+        The check and the insert must be atomic across every replica.
+        """
 
     async def key_by_prefix(self, prefix: str) -> ApiKeyRecord | None:
         """Find a key by its lookup prefix."""
@@ -140,3 +152,10 @@ class DocumentStore(Protocol):
 
     async def documents_of(self, workspace_id: UUID) -> list[DocumentRecord]:
         """A workspace's documents, newest first, with chunk counts."""
+
+    async def delete_document(self, workspace_id: UUID, document_id: UUID) -> str | None:
+        """Remove a document with its chunks, upload and job, in one statement.
+
+        Returns its title (``""`` when it had none), or ``None`` when this
+        workspace has no such document: another workspace's id is not found.
+        """

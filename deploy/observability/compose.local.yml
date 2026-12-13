@@ -1,0 +1,16 @@
+# Opt in for host-based development. The base profile keeps OTLP private to
+# its network. This permits host OTLP and Collector readiness on loopback.
+services:
+  web:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-http://otel-collector:4318}
+    networks: [default, observability]
+  otel-collector:
+    ports:
+      - "127.0.0.1:4317:4317"
+      - "127.0.0.1:4318:4318"
+      - "127.0.0.1:13133:13133"
+    networks: [observability, observability-local]
+
+networks:
+  observability-local:

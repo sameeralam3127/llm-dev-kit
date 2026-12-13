@@ -4,6 +4,10 @@
 # This is the input. Install from the hash-locked requirements-dev.lock with
 # `make install`, and run scripts/lock-python.sh after changing this file.
 -r requirements-local.txt
+-r services/core_api/requirements.txt
+-r services/ingest_worker/requirements.txt
+-r services/model_gateway/requirements.txt
+opentelemetry-exporter-otlp-proto-grpc>=1.45.2,<1.46
 -r services/llm_service/requirements.txt
 -r services/rag_service/requirements.txt
 -r services/mcp_service/requirements.txt
@@ -11,6 +15,9 @@
 mypy
 types-jsonschema
 pytest
+# Property-based tests (tests/test_properties.py): the standard way to check an
+# invariant over generated inputs instead of a few hand-picked examples.
+hypothesis
 # A real Postgres + pgvector for core-api's integration tests.
 testcontainers[postgres]
 pyyaml

@@ -83,7 +83,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
 
     expect(result.status, result.output).toBe(0)
     expect(result.output).toContain('fresh database')
-    expect(applied(path)).toEqual(['0_init'])
+    expect(applied(path)).toEqual(['0_init', '1_v3_schema'])
     expect(tables(path)).toEqual(expect.arrayContaining(['User', 'Chat', 'Message']))
   })
 
@@ -107,7 +107,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
 
     expect(result.status, result.output).toBe(0)
     expect(result.output).toContain('pushed database')
-    expect(applied(path)).toEqual(['0_init'])
+    expect(applied(path)).toEqual(['0_init', '1_v3_schema'])
     expect(query(path, 'SELECT id, email FROM "User"')).toEqual([{ id: 'u1', email: 'a@example.test' }])
     expect(
       query(path, 'SELECT id, position FROM "Message" ORDER BY position'),
@@ -126,7 +126,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
     expect(again.status, again.output).toBe(0)
     expect(again.output).toContain('migrated database')
     expect(again.output).not.toContain('db push')
-    expect(applied(path)).toEqual(['0_init'])
+    expect(applied(path)).toEqual(['0_init', '1_v3_schema'])
   })
 
   it('refuses, and exits non-zero, when bringing a pushed database up to date would lose data', () => {
@@ -134,14 +134,14 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
     pushed(env)
     // A table the schema does not have, with rows: what a newer build leaves behind.
     const db = new DatabaseSync(path)
-    db.exec(`CREATE TABLE "AuditEvent" (id TEXT PRIMARY KEY); INSERT INTO "AuditEvent" VALUES ('e1');`)
+    db.exec(`CREATE TABLE "FutureFeature" (id TEXT PRIMARY KEY); INSERT INTO "FutureFeature" VALUES ('e1');`)
     db.close()
 
     const result = migrate(env)
 
     expect(result.status).not.toBe(0)
     expect(result.output).toContain('data loss')
-    expect(tables(path)).toContain('AuditEvent')
+    expect(tables(path)).toContain('FutureFeature')
     expect(tables(path)).not.toContain('_prisma_migrations')
   })
 })

@@ -500,6 +500,7 @@ opentelemetry-api==1.45.3 \
     #   -r services/rag_service/requirements.txt
     #   chromadb-client
     #   fastapi
+    #   ldk-core
     #   opentelemetry-exporter-otlp-proto-grpc
     #   opentelemetry-sdk
     #   opentelemetry-semantic-conventions

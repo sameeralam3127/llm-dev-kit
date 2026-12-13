@@ -4,6 +4,7 @@ import type { Prisma } from '@prisma/client'
 import { nanoid } from 'nanoid'
 
 import { LIMITS } from '@/lib/constants'
+import { containsText, isPostgres } from '@/lib/db-kind'
 import { db } from '@/lib/db'
 import { getEnv } from '@/lib/env'
 import type { ProviderMessage } from '@/lib/llm/types'
@@ -16,10 +17,11 @@ import type {
 import { ApiError, badRequest, notFound } from '@/server/http'
 import { toChatSummaryDTO, toMessageDTO } from '@/server/mappers'
 import { cutoff, retentionPolicy } from '@/server/retention'
-import type { ChatDetail, ChatMessage, ChatSummary } from '@/types/chat'
+import type { ChatDetail, ChatMessage, ChatSummary, MessageSource, StreamErrorCode } from '@/types/chat'
 
 const messageInclude = {
   versions: { orderBy: { position: 'asc' } },
+  feedback: { select: { rating: true, comment: true }, take: 1 },
 } as const
 
 interface ListChatsOptions {
@@ -44,8 +46,8 @@ export async function listChats(
       ...(q
         ? {
             OR: [
-              { title: { contains: q } },
-              { messages: { some: { content: { contains: q } } } },
+              { title: containsText(q) },
+              { messages: { some: { content: containsText(q) } } },
             ],
           }
         : {}),
@@ -253,6 +255,11 @@ async function writeTurn(
   userId: string,
   input: SendMessageInput,
 ): Promise<PreparedTurn> {
+  // On Postgres, turns on one chat queue on its row lock rather than collide
+  // and retry. SQLite needs no lock: it runs on a single connection (lib/db.ts).
+  if (isPostgres()) {
+    await tx.$queryRaw`SELECT 1 FROM "Chat" WHERE "id" = ${input.chatId} FOR UPDATE`
+  }
   // Read inside the transaction: positions derived from a read taken before
   // it were how simultaneous sends ended up sharing a position.
   const chat = await tx.chat.findFirst({
@@ -373,8 +380,20 @@ async function writeTurn(
 
       await tx.message.update({
         where: { id: target.id },
-        data: { content: '', error: null, truncated: false, model },
+        data: {
+          content: '',
+          error: null,
+          truncated: false,
+          sources: null,
+          model,
+          promptTokens: null,
+          completionTokens: null,
+          latencyMs: null,
+          firstTokenMs: null,
+        },
       })
+      // The rated answer is being replaced; its rating no longer applies.
+      await tx.messageFeedback.deleteMany({ where: { messageId: target.id } })
 
       userMessageRow = await tx.message.findUniqueOrThrow({
         where: { id: precedingUser.id },
@@ -432,6 +451,14 @@ function buildProviderMessages(
     : trimmed
 }
 
+/** What the chat route measured for one generation. */
+export interface AnswerMetrics {
+  promptTokens: number | null
+  completionTokens: number | null
+  latencyMs: number
+  firstTokenMs: number | null
+}
+
 /**
  * Commits whatever the stream produced. Called on success, on user-cancel, and
  * on upstream failure, so a partial answer is never silently lost.
@@ -442,7 +469,9 @@ export async function finalizeAssistantMessage(params: {
   content: string
   model: string
   truncated: boolean
-  error?: string | null
+  sources?: MessageSource[]
+  errorCode: StreamErrorCode | null
+  metrics?: AnswerMetrics
 }): Promise<void> {
   await db.message.update({
     where: { id: params.messageId },
@@ -450,7 +479,9 @@ export async function finalizeAssistantMessage(params: {
       content: params.content,
       model: params.model,
       truncated: params.truncated,
-      error: params.error ?? null,
+      sources: params.sources?.length ? JSON.stringify(params.sources) : null,
+      error: params.errorCode,
+      ...(params.metrics ?? {}),
     },
   })
   await touchChat(params.chatId)

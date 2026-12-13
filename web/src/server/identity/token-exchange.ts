@@ -1,12 +1,13 @@
-import { rateLimit } from '@/server/rate-limit'
+import { RATE_LIMITS, rateLimit } from '@/server/rate-limit'
 
 /**
  * Failed exchanges allowed per caller address. Only failures count: the
  * Python services all reach this route from one address, so a limit on
  * attempts would let anyone sending made-up keys lock out every real key.
- * Lookups are a SHA-256 and an indexed read, cheap enough to do first.
+ * Lookups are a SHA-256 and an indexed read, cheap enough to do first. The
+ * numbers live in RATE_LIMITS, which the admin console shows.
  */
-export const TOKEN_EXCHANGE_FAILURES = { limit: 60, windowMs: 60_000 } as const
+export const TOKEN_EXCHANGE_FAILURES = RATE_LIMITS.tokenExchange
 
 export type ApiKeyCheck =
   | { ok: true; userId: string }

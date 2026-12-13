@@ -1,0 +1,31 @@
+# Test-only overlay for the browser journey: replaces Ollama with a fake model
+# server (tests/e2e/fake_ollama_server.py), so the journey gets a cited answer
+# without model weights. Never use it for a real deployment.
+#
+#   docker compose -f docker-compose.yml -f tests/e2e/compose.e2e.yml up -d --build --wait
+#
+# Paths are relative to the repository root (the first file's directory).
+services:
+  fake-ollama:
+    # The shared Python base stage: already built for the services, so no pull.
+    build:
+      context: .
+      target: base
+    user: appuser
+    command: ["python", "/e2e/fake_ollama_server.py"]
+    volumes:
+      - ./tests/e2e/fake_ollama_server.py:/e2e/fake_ollama_server.py:ro
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:11434/api/tags', timeout=3)"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+
+  llm-service:
+    environment:
+      OLLAMA_HOST: http://fake-ollama:11434
+    depends_on:
+      fake-ollama:
+        condition: service_healthy

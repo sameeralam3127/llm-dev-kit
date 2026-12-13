@@ -16,14 +16,11 @@ from __future__ import annotations
 from collections.abc import Collection
 from dataclasses import dataclass
 
+from ldk_core.egress import CLOUD_PROVIDERS, is_ollama_cloud
+
+__all__ = ["CLOUD_PROVIDERS", "LOCAL_PROVIDER", "Route", "is_ollama_cloud", "route"]
+
 LOCAL_PROVIDER = "ollama"
-
-CLOUD_PROVIDERS = frozenset({"openai", "gemini", "anthropic"})
-"""Prefixes that always mean a cloud provider, loaded or not.
-
-Sovereign mode loads none of them, so without this list ``openai/gpt-4o``
-would be looked up as a local model instead of being refused as egress.
-"""
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,16 +36,6 @@ class Route:
     provider: str
     model: str
     egress: bool
-
-
-def is_ollama_cloud(model: str) -> bool:
-    """Whether an Ollama model runs on ollama.com rather than locally.
-
-    Ollama names them with a ``cloud`` tag or a ``-cloud`` suffix:
-    ``gpt-oss:120b-cloud``, ``glm-4.6:cloud``, ``kimi-k2-cloud``.
-    """
-    base, _, tag = model.strip().lower().partition(":")
-    return tag == "cloud" or tag.endswith("-cloud") or base.endswith("-cloud")
 
 
 def route(model: str, cloud: Collection[str] = ()) -> Route:

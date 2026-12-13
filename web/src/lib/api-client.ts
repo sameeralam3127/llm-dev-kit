@@ -3,6 +3,8 @@ import type {
   ChatSummary,
   Folder,
   ModelInfo,
+  ServiceStatus,
+  MessageFeedback,
 } from '@/types/chat'
 import type { Role } from '@/lib/roles'
 import type {
@@ -10,16 +12,23 @@ import type {
   AdminHealth,
   AdminOverview,
   AdminUser,
+  AuditEventDTO,
   DocumentStats,
+  IngestionJobDTO,
+  PluginInventory,
   UploadResult,
 } from '@/types/admin'
 import type { ApiKeySummary, CreatedApiKey } from '@/types/api-key'
+import type { SsoProviderSettings } from '@/types/sso'
 import type {
   CreateChatInput,
   CreateFolderInput,
   UpdateChatInput,
   UpdateFolderInput,
 } from '@/lib/validations/chat'
+import type { UpdateSsoProviderInput } from '@/lib/validations/sso'
+import type { FeedbackInput } from '@/lib/validations/feedback'
+import type { ObsRange, ObsUsage, RequestDetail, RequestFilter, RequestPage } from '@/types/observability'
 
 export class ApiClientError extends Error {
   readonly status: number
@@ -78,6 +87,19 @@ export interface ListChatsParams {
 }
 
 export const api = {
+  messages: {
+    setFeedback(messageId: string, input: FeedbackInput): Promise<MessageFeedback> {
+      return request(`/api/messages/${encodeURIComponent(messageId)}/feedback`, {
+        method: 'PUT',
+        body: JSON.stringify(input),
+      })
+    },
+
+    clearFeedback(messageId: string): Promise<void> {
+      return request(`/api/messages/${encodeURIComponent(messageId)}/feedback`, { method: 'DELETE' })
+    },
+  },
+
   chats: {
     list(params: ListChatsParams = {}, signal?: AbortSignal): Promise<ChatSummary[]> {
       const search = new URLSearchParams()
@@ -142,6 +164,12 @@ export const api = {
     },
   },
 
+  status: {
+    get(signal?: AbortSignal): Promise<ServiceStatus> {
+      return request('/api/status', { signal })
+    },
+  },
+
   models: {
     list(signal?: AbortSignal): Promise<ModelInfo[]> {
       return request('/api/models', { signal })
@@ -168,6 +196,14 @@ export const api = {
       return request('/api/admin/overview', { signal })
     },
 
+    ssoProviders(signal?: AbortSignal): Promise<SsoProviderSettings[]> {
+      return request('/api/admin/sso', { signal })
+    },
+
+    updateSsoProvider(input: UpdateSsoProviderInput): Promise<SsoProviderSettings> {
+      return request('/api/admin/sso', { method: 'PATCH', body: JSON.stringify(input) })
+    },
+
     apiKeys(signal?: AbortSignal): Promise<AdminApiKey[]> {
       return request('/api/admin/api-keys', { signal })
     },
@@ -186,12 +222,54 @@ export const api = {
       return request('/api/admin/documents', { method: 'POST', body })
     },
 
+    removeDocument(id: string): Promise<{ title: string | null }> {
+      return request(`/api/admin/documents/${encodeURIComponent(id)}`, { method: 'DELETE' })
+    },
+
     clearDocuments(): Promise<{ cacheCleared: number | null }> {
       return request('/api/admin/documents/clear', { method: 'POST' })
     },
 
     clearCache(): Promise<{ cleared: number }> {
       return request('/api/admin/cache/clear', { method: 'POST' })
+    },
+
+    ingestionJobs(signal?: AbortSignal): Promise<IngestionJobDTO[]> {
+      return request('/api/admin/documents/jobs', { signal })
+    },
+
+    plugins(signal?: AbortSignal): Promise<PluginInventory> {
+      return request('/api/admin/plugins', { signal })
+    },
+
+    audit(
+      params: { prefix?: string; before?: string },
+      signal?: AbortSignal,
+    ): Promise<{ events: AuditEventDTO[]; nextBefore: string | null }> {
+      const query = new URLSearchParams()
+      if (params.prefix) query.set('prefix', params.prefix)
+      if (params.before) query.set('before', params.before)
+      const suffix = query.size ? `?${query}` : ''
+      return request(`/api/admin/audit${suffix}`, { signal })
+    },
+
+    obsUsage(range: ObsRange, signal?: AbortSignal): Promise<ObsUsage> {
+      return request(`/api/admin/observability/usage?range=${range}`, { signal })
+    },
+
+    obsRequests(filter: RequestFilter, signal?: AbortSignal): Promise<RequestPage> {
+      const query = new URLSearchParams({ range: filter.range })
+      if (filter.model) query.set('model', filter.model)
+      if (filter.userId) query.set('userId', filter.userId)
+      if (filter.flag) query.set('flag', filter.flag)
+      if (filter.rating) query.set('rating', filter.rating)
+      if (filter.review) query.set('review', '1')
+      if (filter.cursor) query.set('cursor', filter.cursor)
+      return request(`/api/admin/observability/requests?${query}`, { signal })
+    },
+
+    obsRequest(id: string, signal?: AbortSignal): Promise<RequestDetail> {
+      return request(`/api/admin/observability/requests/${encodeURIComponent(id)}`, { signal })
     },
   },
 
@@ -229,10 +307,18 @@ export const queryKeys = {
   chat: (chatId: string) => ['chat', chatId] as const,
   folders: () => ['folders'] as const,
   models: () => ['models'] as const,
+  status: () => ['status'] as const,
   apiKeys: () => ['api-keys'] as const,
   adminUsers: () => ['admin', 'users'] as const,
   adminHealth: () => ['admin', 'health'] as const,
   adminOverview: () => ['admin', 'overview'] as const,
+  adminSso: () => ['admin', 'sso'] as const,
   adminApiKeys: () => ['admin', 'api-keys'] as const,
   adminDocuments: () => ['admin', 'documents'] as const,
+  adminJobs: () => ['admin', 'documents', 'jobs'] as const,
+  adminPlugins: () => ['admin', 'plugins'] as const,
+  adminAudit: (prefix: string) => ['admin', 'audit', prefix] as const,
+  adminObsUsage: (range: string) => ['admin', 'observability', 'usage', range] as const,
+  adminObsRequests: (filter: object) => ['admin', 'observability', 'requests', filter] as const,
+  adminObsRequest: (id: string) => ['admin', 'observability', 'request', id] as const,
 }

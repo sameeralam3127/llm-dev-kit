@@ -10,15 +10,19 @@ from psycopg_pool import AsyncConnectionPool
 
 from core_api.adapters.gateway import GatewayEmbedder, GatewayModelClient
 from core_api.adapters.postgres import PostgresStore
-from core_api.api import api_keys, documents, openai, workspaces
+from core_api.adapters.privileges import refuse_owner_role
+from core_api.api import api_keys, documents, internal, openai, plugins, workspaces
 from core_api.config import Settings
 from core_api.ports.models import ModelClient
 from core_api.services.api_keys import ApiKeyService
 from core_api.services.auth import AccessResolver
 from core_api.services.chat import ChatService
 from core_api.services.documents import DocumentService
+from core_api.services.memberships import TeamMembershipService
 from core_api.services.workspaces import WorkspaceService
 from devkit_common.http import install_service
+from devkit_common.plugins import plugin_inventory
+from ldk_core.config import load_settings
 from ldk_core.plugins import AUTH, PluginKind, PluginRegistry
 from ldk_core.ports import AuthProvider, Embedder
 
@@ -53,10 +57,22 @@ def create_app(
     async def lifespan(app: FastAPI) -> AsyncIterator[None]:
         pool = AsyncConnectionPool(settings.database_url, open=False, min_size=1, max_size=10)
         await pool.open()
+        try:
+            await refuse_owner_role(pool, service="core-api")
+        except BaseException:
+            await pool.close()
+            raise
         registry = None
         verifier = sessions
         if verifier is None:
             verifier, registry = session_verifier(settings)
+        if registry is not None:
+            app.state.plugins = plugin_inventory(registry)
+        else:
+            # Tests inject their own verifier; list what is installed all the same.
+            installed = PluginRegistry()
+            installed.load_entry_points()
+            app.state.plugins = plugin_inventory(installed)
         store = PostgresStore(pool)
         pepper = settings.api_key_pepper.get_secret_value().encode()
         app.state.resolver = AccessResolver(
@@ -65,6 +81,9 @@ def create_app(
         app.state.workspaces = WorkspaceService(workspaces=store, audit=store)
         app.state.api_keys = ApiKeyService(keys=store, audit=store, pepper=pepper)
         app.state.documents = DocumentService(documents=store, audit=store)
+        app.state.team_members = TeamMembershipService(workspaces=store, audit=store)
+        web_token = settings.web_service_token
+        app.state.web_service_token = web_token.get_secret_value() if web_token else None
         token = settings.model_gateway_token.get_secret_value()
         owned: list[GatewayEmbedder | GatewayModelClient] = []
         if embedder is None:
@@ -96,8 +115,14 @@ def create_app(
                 await registry.aclose()
             await pool.close()
 
-    app = FastAPI(title="LLM Dev Kit — core-api", version="0.1.0", lifespan=lifespan)
-    install_service(app, service="core-api", settings=settings)
+    app = FastAPI(
+        title="LLM Dev Kit — core-api",
+        version="0.1.0",
+        lifespan=lifespan,
+        # Native instrumentation records paths, query strings and exceptions.
+        telemetry={"tracing": False, "metrics": False, "logs": False},
+    )
+    install_service(app, service="core-api", settings=settings, telemetry=True)
 
     @app.get("/health")
     async def health() -> dict[str, str]:
@@ -106,5 +131,12 @@ def create_app(
     app.include_router(workspaces.router)
     app.include_router(api_keys.router)
     app.include_router(documents.router)
+    app.include_router(plugins.router)
     app.include_router(openai.router)
+    app.include_router(internal.router)
     return app
+
+
+def app_from_env() -> FastAPI:
+    """Load runtime settings for Uvicorn's factory entry point."""
+    return create_app(load_settings(Settings))

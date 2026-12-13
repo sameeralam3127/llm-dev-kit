@@ -20,7 +20,7 @@ def cloud():
 
 
 @pytest.fixture
-def gateway(db_url, ollama, cloud):
+def gateway(gateway_url, ollama, cloud):
     """Build a gateway app: ``gateway(sovereign=..., audit=..., **env)``.
 
     The cloud fake is passed in even in sovereign mode, so tests prove the
@@ -34,7 +34,7 @@ def gateway(db_url, ollama, cloud):
 
     def build(*, sovereign=True, audit=None, llms=None, **env):
         settings = Settings(
-            DATABASE_URL=db_url,
+            DATABASE_URL=gateway_url,
             SOVEREIGN_MODE=sovereign,
             CORE_API_TOKEN=CORE_TOKEN,
             INGEST_WORKER_TOKEN=WORKER_TOKEN,

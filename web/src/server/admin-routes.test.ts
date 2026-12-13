@@ -33,9 +33,28 @@ const service = vi.hoisted(() => ({
   getDocumentStats: vi.fn(async () => ({})),
   uploadDocument: vi.fn(async () => ({ filename: 'a.pdf', chunks: 1, cacheCleared: 0 })),
   clearDocumentIndex: vi.fn(async () => ({ cacheCleared: 0 })),
+  removeDocument: vi.fn(async () => ({ title: 'a.pdf' })),
   clearAnswerCache: vi.fn(async () => 0),
+  listIngestionJobs: vi.fn(async () => []),
+  getPluginInventory: vi.fn(async () => ({ plugins: [], unreachable: [] })),
 }))
+const audit = vi.hoisted(() => ({
+  AUDIT_ACTIONS: ['user.role_changed', 'api_key.revoked', 'document.uploaded', 'cache.cleared'],
+  listAuditEvents: vi.fn(async () => ({ events: [], nextBefore: null })),
+}))
+const sso = vi.hoisted(() => ({
+  getAdminSsoProviders: vi.fn(async () => []),
+  updateSsoProvider: vi.fn(async () => ({ id: 'github', enabled: true })),
+}))
+const observability = vi.hoisted(() => ({
+  getUsage: vi.fn(async () => ({ answers: 0 })),
+  listRequests: vi.fn(async () => ({ rows: [], nextCursor: null })),
+  getRequest: vi.fn(async () => ({ id: 'ckabcdefghij0123456789' })),
+}))
+vi.mock('@/server/audit', () => audit)
+vi.mock('@/server/services/observability-service', () => observability)
 vi.mock('@/server/services/admin-service', () => service)
+vi.mock('@/server/services/sso-service', () => sso)
 
 type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>
 
@@ -59,11 +78,19 @@ function invoke(handler: (typeof handlers)[number]) {
     form.append('file', new File(['%PDF-1.7'], 'a.pdf', { type: 'application/pdf' }))
     init.body = form
   } else if (handler.method !== 'GET') {
-    init.body = JSON.stringify({ role: 'viewer' })
+    init.body = JSON.stringify(
+      handler.name === 'PATCH /api/admin/sso'
+        ? { id: 'github', enabled: true, clientId: 'test-client', clientSecret: 'test-secret' }
+        : { role: 'viewer' },
+    )
     init.headers = { 'Content-Type': 'application/json' }
   }
   return handler.call(new Request('http://app.test/api/admin', init), {
-    params: Promise.resolve({ userId: 'user-1', keyId: 'key-1' }),
+    params: Promise.resolve({
+      userId: 'user-1',
+      keyId: 'key-1',
+      id: handler.name.includes('/observability/') ? 'ckabcdefghij0123456789' : '0b9d7c1e-0000-4000-8000-000000000001',
+    }),
   })
 }
 
@@ -80,11 +107,20 @@ describe('admin API routes', () => {
   it('are discovered', () => {
     expect(handlers.map((h) => h.name).sort()).toEqual([
       'DELETE /api/admin/api-keys/[keyId]',
+      'DELETE /api/admin/documents/[id]',
       'GET /api/admin/api-keys',
+      'GET /api/admin/audit',
       'GET /api/admin/documents',
+      'GET /api/admin/documents/jobs',
       'GET /api/admin/health',
+      'GET /api/admin/observability/requests',
+      'GET /api/admin/observability/requests/[id]',
+      'GET /api/admin/observability/usage',
       'GET /api/admin/overview',
+      'GET /api/admin/plugins',
+      'GET /api/admin/sso',
       'GET /api/admin/users',
+      'PATCH /api/admin/sso',
       'PATCH /api/admin/users/[userId]',
       'POST /api/admin/cache/clear',
       'POST /api/admin/documents',
@@ -105,7 +141,14 @@ describe('admin API routes', () => {
         expect(res.status).toBe(403)
         expect(((await res.json()) as { error: { code: string } }).error.code).toBe('forbidden')
       }
-      for (const fn of Object.values(service)) expect(fn).not.toHaveBeenCalled()
+      for (const fn of [
+        ...Object.values(service),
+        audit.listAuditEvents,
+        ...Object.values(sso),
+        ...Object.values(observability),
+      ]) {
+        expect(fn).not.toHaveBeenCalled()
+      }
     },
   )
 
@@ -113,6 +156,71 @@ describe('admin API routes', () => {
     signIn('admin-1')
     const res = await invoke(h)
     expect(res.ok, `status ${res.status}`).toBe(true)
+  })
+
+  it('rejects unknown SSO provider IDs before applying settings', async () => {
+    signIn('admin-1')
+    const patch = handlers.find((h) => h.name === 'PATCH /api/admin/sso')!
+    const res = await patch.call(
+      new Request('http://app.test/api/admin/sso', {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ id: 'credentials', enabled: false }),
+      }),
+      { params: Promise.resolve({}) },
+    )
+    expect(res.status).toBe(400)
+    expect(sso.updateSsoProvider).not.toHaveBeenCalled()
+  })
+
+  it('rejects a malformed audit filter or cursor before querying', async () => {
+    signIn('admin-1')
+    const audit_ = handlers.find((h) => h.name === 'GET /api/admin/audit')!
+    for (const query of ['prefix=evil.', 'prefix=user', 'before=../../etc', 'before=x']) {
+      const res = await audit_.call(new Request(`http://app.test/api/admin/audit?${query}`), {
+        params: Promise.resolve({}),
+      })
+      expect(res.status, query).toBe(400)
+    }
+    expect(audit.listAuditEvents).not.toHaveBeenCalled()
+
+    const ok = await audit_.call(
+      new Request('http://app.test/api/admin/audit?prefix=user.&before=abcdefghij1234'),
+      { params: Promise.resolve({}) },
+    )
+    expect(ok.status).toBe(200)
+    expect(audit.listAuditEvents).toHaveBeenCalledWith({ prefix: 'user.', before: 'abcdefghij1234' })
+  })
+
+  it('validates observability queries before reading anything', async () => {
+    signIn('admin-1')
+    const list = handlers.find((h) => h.name === 'GET /api/admin/observability/requests')!
+    for (const query of ['range=1y', 'flag=bogus', 'rating=meh', 'cursor=../x', 'review=maybe']) {
+      const res = await list.call(new Request(`http://app.test/api/admin/observability/requests?${query}`), {
+        params: Promise.resolve({}),
+      })
+      expect(res.status, query).toBe(400)
+    }
+    expect(observability.listRequests).not.toHaveBeenCalled()
+
+    const ok = await list.call(
+      new Request('http://app.test/api/admin/observability/requests?flag=slow&review=1&cursor=ckabcdefghij0123456789'),
+      { params: Promise.resolve({}) },
+    )
+    expect(ok.status).toBe(200)
+    expect(observability.listRequests).toHaveBeenCalledWith({
+      range: '7d',
+      flag: 'slow',
+      review: true,
+      cursor: 'ckabcdefghij0123456789',
+    })
+
+    const detail = handlers.find((h) => h.name === 'GET /api/admin/observability/requests/[id]')!
+    await detail.call(new Request('http://app.test/x'), { params: Promise.resolve({ id: 'ckabcdefghij0123456789' }) })
+    expect(observability.getRequest).toHaveBeenCalledWith(
+      { id: 'admin-1', email: 'admin-1@example.test' },
+      'ckabcdefghij0123456789',
+    )
   })
 
   it('refuses an upload that is not a PDF before calling the rag-service', async () => {
@@ -126,6 +234,16 @@ describe('admin API routes', () => {
     )
     expect(res.status).toBe(400)
     expect(service.uploadDocument).not.toHaveBeenCalled()
+  })
+
+  it('refuses a document id that is not a UUID before calling core-api', async () => {
+    signIn('admin-1')
+    const remove = handlers.find((h) => h.name === 'DELETE /api/admin/documents/[id]')!
+    const res = await remove.call(new Request('http://app.test/api/admin', { method: 'DELETE' }), {
+      params: Promise.resolve({ id: '../workspaces' }),
+    })
+    expect(res.status).toBe(400)
+    expect(service.removeDocument).not.toHaveBeenCalled()
   })
 
   it('reads the role from the database, not the session', async () => {

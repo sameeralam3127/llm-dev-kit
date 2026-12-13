@@ -1,4 +1,4 @@
-"""/api/v1/documents: upload a PDF, list a workspace's documents."""
+"""/api/v1/documents: upload a PDF, list a workspace's documents, remove one."""
 
 from __future__ import annotations
 
@@ -11,10 +11,18 @@ from pydantic import BaseModel
 from core_api.api.deps import CurrentWorkspaceDep, RequestIdDep, authenticated
 from core_api.ports.stores import DocumentRecord
 from core_api.services.documents import MAX_UPLOAD_BYTES, DocumentService
+from ldk_core.errors import ErrorCode
 
 router = APIRouter(
     prefix="/api/v1/documents", tags=["documents"], dependencies=[Depends(authenticated)]
 )
+
+_INGESTION_ERRORS = {
+    ErrorCode.INVALID_REQUEST.value: "The document is invalid or exceeds ingestion limits",
+    ErrorCode.UPSTREAM_UNAVAILABLE.value: "The model gateway was unavailable",
+    ErrorCode.UPSTREAM_ERROR.value: "The model gateway could not process the document",
+    ErrorCode.TIMEOUT.value: "Document processing timed out",
+}
 
 
 class DocumentOut(BaseModel):
@@ -32,13 +40,20 @@ class DocumentOut(BaseModel):
     @classmethod
     def of(cls, d: DocumentRecord) -> DocumentOut:
         """Serialise a document."""
+        # Older workers persisted raw exception messages. Only recognized
+        # categories map to specific public text.
+        error = (
+            _INGESTION_ERRORS.get(d.last_error or "", "Document processing failed")
+            if d.status == "failed"
+            else None
+        )
         return cls(
             id=d.id,
             workspace_id=d.workspace_id,
             title=d.title,
             status=d.status,
             chunk_count=d.chunk_count,
-            last_error=d.last_error if d.status == "failed" else None,
+            last_error=error,
             created_at=d.created_at,
             updated_at=d.updated_at,
         )
@@ -67,6 +82,15 @@ async def upload(
     if not created:
         response.status_code = 200
     return {"data": DocumentOut.of(document), "duplicate": not created}
+
+
+@router.delete("/{document_id}")
+async def remove(
+    document_id: UUID, access: CurrentWorkspaceDep, request: Request, rid: RequestIdDep
+) -> dict[str, dict[str, object]]:
+    """Remove a document with its chunks, upload and job. 404 outside this workspace."""
+    title = await _service(request).remove(access, document_id, request_id=rid)
+    return {"data": {"id": document_id, "title": title or None}}
 
 
 @router.get("")

@@ -16,6 +16,7 @@
     "db:deploy": "node prisma/migrate.mjs",
     "db:studio": "prisma studio",
     "db:seed": "tsx prisma/seed.ts",
+    "admin:setup": "node --env-file-if-exists=.env prisma/issue-admin-setup.mjs",
     "postinstall": "prisma generate",
     "test": "vitest run",
     "bench": "vitest run --mode bench --reporter=verbose"
@@ -25,6 +26,13 @@
   },
   "dependencies": {
     "@auth/prisma-adapter": "2.11.3",
+    "@opentelemetry/api": "1.10.0",
+    "@opentelemetry/core": "3.1.2",
+    "@opentelemetry/exporter-metrics-otlp-proto": "0.302.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "0.302.0",
+    "@opentelemetry/resources": "3.1.2",
+    "@opentelemetry/sdk-metrics": "3.1.2",
+    "@opentelemetry/sdk-trace": "3.1.2",
     "@prisma/client": "6.19.3",
     "@radix-ui/react-alert-dialog": "1.2.1",
     "@radix-ui/react-avatar": "1.3.1",
@@ -61,10 +69,12 @@
     "sonner": "1.7.4",
     "tailwind-merge": "2.6.2",
     "tailwindcss-animate": "1.0.7",
+    "typescript-eslint": "^8.74.0",
     "zod": "^4.6.7",
     "zustand": "5.1.0"
   },
   "devDependencies": {
+    "@playwright/test": "1.65.1",
     "@testing-library/react": "16.3.3",
     "@types/bcryptjs": "2.4.6",
     "@types/node": "22.20.7",
@@ -73,6 +83,7 @@
     "autoprefixer": "10.7.1",
     "eslint": "^9.39.3",
     "eslint-config-next": "^16.5.0",
+    "fast-check": "4.10.3",
     "jsdom": "30.1.3",
     "postcss": "8.5.34",
     "prisma": "6.19.3",

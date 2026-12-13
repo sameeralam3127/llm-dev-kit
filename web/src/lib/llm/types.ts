@@ -1,8 +1,15 @@
-import type { MessageRole, StreamErrorCode } from '@/types/chat'
+import { serviceErrorMessage } from '@/lib/service-errors'
+import type { MessageRole, MessageSource, StreamErrorCode } from '@/types/chat'
 
 export interface ProviderMessage {
   role: MessageRole
   content: string
+}
+
+/** Token counts a backend reported for one answer. Null when it did not say. */
+export interface TokenUsage {
+  promptTokens: number | null
+  completionTokens: number | null
 }
 
 export interface CompletionRequest {
@@ -12,11 +19,18 @@ export interface CompletionRequest {
   temperature?: number
   /** Bearer credential for this call: the user's access token. */
   authorization?: string
+  /** core-api's workspace to act in, sent as X-Workspace-Id. */
+  workspaceId?: string
+  /** Called when the backend reports which passages it answered from. */
+  onSources?: (sources: MessageSource[]) => void
+  /** Called when the backend reports token usage, usually on the last chunk. */
+  onUsage?: (usage: TokenUsage) => void
 }
 
 export interface ListModelsOptions {
   signal?: AbortSignal
   authorization?: string
+  workspaceId?: string
 }
 
 export interface ProviderModel {
@@ -40,8 +54,8 @@ export class ProviderError extends Error {
   readonly code: StreamErrorCode
   readonly status: number
 
-  constructor(message: string, code: StreamErrorCode = 'upstream_error', status = 502) {
-    super(message)
+  constructor(code: StreamErrorCode = 'upstream_error', status = 502) {
+    super(serviceErrorMessage(code))
     this.name = 'ProviderError'
     this.code = code
     this.status = status

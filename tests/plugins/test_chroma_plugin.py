@@ -10,6 +10,7 @@ import os
 import threading
 import time
 import uuid
+from typing import Any
 
 import pytest
 
@@ -98,7 +99,9 @@ def test_outages_become_upstream_unavailable() -> None:
     with pytest.raises(ServiceError) as info:
         asyncio.run(store.count("documents"))
     assert info.value.code is ErrorCode.UPSTREAM_UNAVAILABLE
-    assert "Could not connect" in info.value.message
+    # The caller sees a generic message; the raw connection error is not leaked.
+    assert info.value.message == "Chroma unavailable"
+    assert "Could not connect" not in info.value.message
 
 
 def test_empty_upsert_and_empty_scope_touch_nothing() -> None:
@@ -145,3 +148,19 @@ def test_concurrent_first_use_creates_one_client(monkeypatch: pytest.MonkeyPatch
 
     assert len(created) == 1
     assert all(client is created[0] for client in seen)
+
+
+def test_client_sends_no_telemetry(monkeypatch: pytest.MonkeyPatch) -> None:
+    """chromadb's client reports usage by default; the store turns that off."""
+    import chromadb
+
+    seen: dict[str, Any] = {}
+
+    def client(**kwargs: Any) -> object:
+        seen.update(kwargs)
+        return object()
+
+    monkeypatch.setattr(chromadb, "HttpClient", client)
+    ChromaVectorStore("chroma.test")._get_client()
+
+    assert seen["settings"].anonymized_telemetry is False

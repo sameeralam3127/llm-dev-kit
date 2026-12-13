@@ -53,6 +53,7 @@ dump.rdb
 
 # Testing
 .pytest_cache/
+.hypothesis/
 .coverage
 htmlcov/
 
@@ -81,5 +82,10 @@ next-env.d.ts
 # Local debugging override for host access to Redis/Chroma (docs/setup.md)
 compose.debug-ports.yml
 
-# Backups hold personal data (make backup)
+# Local Docker secrets and backups (never commit; backups hold personal data)
+secrets/
 backups/
+
+# Playwright output (web/)
+test-results/
+playwright-report/

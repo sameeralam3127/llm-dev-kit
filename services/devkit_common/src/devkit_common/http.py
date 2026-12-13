@@ -11,8 +11,6 @@
 Imports FastAPI, so only the HTTP services use it (not mcp-service).
 """
 
-from typing import Any
-
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
@@ -22,11 +20,20 @@ from ldk_core.config import CoreSettings
 from ldk_core.errors import ErrorCode, ServiceError, code_for_status
 from ldk_core.observability import CorrelationIdMiddleware, configure_logging, get_logger
 from ldk_core.observability.correlation import ASGIApp, Message, Receive, Scope, Send
+from ldk_core.observability.http import HttpTelemetryMiddleware
+from ldk_core.observability.telemetry import initialize_telemetry
 
 _log = get_logger(__name__)
 
 
-def install_service(app: FastAPI, *, service: str, settings: CoreSettings) -> None:
+def install_service(
+    app: FastAPI,
+    *,
+    service: str,
+    settings: CoreSettings,
+    telemetry: bool = False,
+    sovereign: bool | None = None,
+) -> None:
     """Configure logging and attach the middleware and error handlers to ``app``."""
     configure_logging(service=service, level=settings.log_level, fmt=settings.log_format)
     app.add_exception_handler(ServiceError, _service_error)
@@ -36,6 +43,8 @@ def install_service(app: FastAPI, *, service: str, settings: CoreSettings) -> No
     # errors are logged and answered while the request id is still bound.
     app.add_middleware(_UnhandledErrorMiddleware)
     app.add_middleware(CorrelationIdMiddleware)
+    if telemetry and initialize_telemetry(service, sovereign=sovereign):
+        app.add_middleware(HttpTelemetryMiddleware)
 
 
 def envelope(error: ServiceError, status: int | None = None) -> JSONResponse:
@@ -48,7 +57,7 @@ def envelope(error: ServiceError, status: int | None = None) -> JSONResponse:
 async def _service_error(_: Request, exc: Exception) -> JSONResponse:
     assert isinstance(exc, ServiceError)
     if exc.status >= 500:
-        _log.warning("request failed", code=exc.code.value, error=exc.message)
+        _log.warning("request failed", code=exc.code.value)
     return envelope(exc)
 
 
@@ -95,25 +104,10 @@ class _UnhandledErrorMiddleware:
 
         try:
             await self.app(scope, receive, tracking_send)
-        except Exception:
-            _log.exception("unhandled error", path=scope.get("path"))
+        except Exception:  # noqa: BLE001 - async HTTP boundary
+            _log.exception("unhandled error")
             if started:
-                raise  # Too late to send a response; let the server close it.
+                # The server must close a response whose headers have been sent.
+                raise RuntimeError("Response stream failed") from None
             response = envelope(ServiceError(ErrorCode.INTERNAL, "Something went wrong on our end"))
             await response(scope, receive, send)
-
-
-def error_detail(body: Any) -> str | None:
-    """Pull a human-readable message out of an error body from any service.
-
-    Understands the envelope and FastAPI's legacy ``{"detail": ...}``, so a
-    client keeps working against a service that has not been upgraded.
-    """
-    if not isinstance(body, dict):
-        return None
-    error = body.get("error")
-    if isinstance(error, dict) and isinstance(error.get("message"), str):
-        return error["message"]
-    if isinstance(body.get("detail"), str):
-        return body["detail"]
-    return None

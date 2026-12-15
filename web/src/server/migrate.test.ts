@@ -83,7 +83,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
 
     expect(result.status, result.output).toBe(0)
     expect(result.output).toContain('fresh database')
-    expect(applied(path)).toEqual(['0_init', '1_v3_schema'])
+    expect(applied(path)).toEqual(['0_init', '1_v3_schema', '2_rate_limit_config'])
     expect(tables(path)).toEqual(expect.arrayContaining(['User', 'Chat', 'Message']))
   })
 
@@ -107,7 +107,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
 
     expect(result.status, result.output).toBe(0)
     expect(result.output).toContain('pushed database')
-    expect(applied(path)).toEqual(['0_init', '1_v3_schema'])
+    expect(applied(path)).toEqual(['0_init', '1_v3_schema', '2_rate_limit_config'])
     expect(query(path, 'SELECT id, email FROM "User"')).toEqual([{ id: 'u1', email: 'a@example.test' }])
     expect(
       query(path, 'SELECT id, position FROM "Message" ORDER BY position'),
@@ -126,7 +126,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
     expect(again.status, again.output).toBe(0)
     expect(again.output).toContain('migrated database')
     expect(again.output).not.toContain('db push')
-    expect(applied(path)).toEqual(['0_init', '1_v3_schema'])
+    expect(applied(path)).toEqual(['0_init', '1_v3_schema', '2_rate_limit_config'])
   })
 
   it('refuses, and exits non-zero, when bringing a pushed database up to date would lose data', () => {

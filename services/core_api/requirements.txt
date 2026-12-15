@@ -7,6 +7,7 @@ fastapi
 python-multipart
 uvicorn[standard]
 httpx
+redis
 # Transitive (httpx, fastapi): floors at the first releases without published
 # advisories. ingest-worker and model-gateway install core-api, so they inherit
 # these (#85).

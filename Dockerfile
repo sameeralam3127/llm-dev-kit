@@ -67,7 +67,7 @@ COPY services/plugins/ollama /src/plugins/ollama
 COPY services/plugins/litellm /src/plugins/litellm
 COPY services/plugins/auth /src/plugins/auth
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-deps --no-build-isolation /src/core /src/plugins/ollama \
+    pip install --no-deps --no-build-isolation "/src/core[telemetry]" /src/plugins/ollama \
         /src/plugins/litellm /src/plugins/auth \
     && pip check
 COPY services/devkit_common/src/devkit_common ./devkit_common
@@ -87,7 +87,7 @@ COPY services/plugins/loader_pdf /src/plugins/loader_pdf
 COPY services/plugins/chunker_fixed /src/plugins/chunker_fixed
 COPY services/plugins/auth /src/plugins/auth
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install --no-deps --no-build-isolation /src/core /src/plugins/chroma \
+    pip install --no-deps --no-build-isolation "/src/core[telemetry]" /src/plugins/chroma \
         /src/plugins/loader_pdf /src/plugins/chunker_fixed /src/plugins/auth \
     && pip check
 COPY services/devkit_common/src/devkit_common ./devkit_common
@@ -116,9 +116,11 @@ FROM base AS core-api
 COPY services/core_api/requirements.txt /tmp/requirements.txt
 COPY services/core /src/core
 COPY services/plugins/auth /src/plugins/auth
+COPY services/plugins/ratelimit_redis /src/plugins/ratelimit_redis
 COPY services/core_api /src/core_api
 RUN --mount=type=cache,target=/root/.cache/pip \
-    pip install -r /tmp/requirements.txt "/src/core[telemetry]" /src/plugins/auth /src/core_api
+    pip install -r /tmp/requirements.txt "/src/core[telemetry]" /src/plugins/auth \
+        /src/plugins/ratelimit_redis /src/core_api
 COPY services/devkit_common/src/devkit_common ./devkit_common
 COPY services/core_api/alembic.ini ./alembic.ini
 USER appuser

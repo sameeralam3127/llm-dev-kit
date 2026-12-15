@@ -161,6 +161,18 @@ const serverSchema = z.object({
   SHARE_LINK_TTL_DAYS: retentionDays('SHARE_LINK_TTL_DAYS'),
   /** An API key stops working this long after it was created. */
   API_KEY_MAX_AGE_DAYS: retentionDays('API_KEY_MAX_AGE_DAYS'),
+
+  /** Optional Redis URL for shared token-bucket rate limiting across replicas. */
+  REDIS_URL: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined),
+
+  /** Log prompts at debug level only when explicitly enabled. */
+  DEBUG_LOG_PROMPTS: z
+    .enum(['true', 'false'])
+    .default('false')
+    .transform((value) => value === 'true'),
 })
 
 export type ServerEnv = z.infer<typeof serverSchema>

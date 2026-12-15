@@ -1,10 +1,13 @@
 import { type BackendOptions, backendOptions, getChatProvider, noteModelHost } from '@/lib/llm'
 import { ProviderError, type TokenUsage } from '@/lib/llm/types'
+import { isLocalModel } from '@/lib/models'
 import { serviceErrorMessage } from '@/lib/service-errors'
 import { sendMessageSchema } from '@/lib/validations/chat'
+import { db } from '@/lib/db'
+import { recordAudit } from '@/server/audit'
 import { ApiError, jsonError, parseBody, requireUser, toApiError } from '@/server/http'
 import { currentTraceId, observeRoute, recordRateRejection } from '@/server/observability'
-import { RATE_LIMITS, rateLimit } from '@/server/rate-limit'
+import { clientIp, enforceRateLimit } from '@/server/rate-limit'
 import {
   finalizeAssistantMessage,
   prepareTurn,
@@ -30,12 +33,13 @@ async function streamChat(
   finishStream: (outcome: 'success' | 'error' | 'cancelled' | 'timeout') => void,
 ) {
   // Everything before the stream opens can still fail as a normal JSON error.
+  let user: Awaited<ReturnType<typeof requireUser>>
   let prepared: Awaited<ReturnType<typeof prepareTurn>>
   let backend: BackendOptions
   try {
-    const user = await requireUser()
+    user = await requireUser()
 
-    const limit = rateLimit(`chat:${user.id}`, RATE_LIMITS.chat.limit, RATE_LIMITS.chat.windowMs)
+    const limit = await enforceRateLimit('chat', [`user:${user.id}`, `ip:${clientIp(request)}`])
     if (!limit.ok) {
       recordRateRejection('chat')
       return jsonError(new ApiError(
@@ -54,6 +58,15 @@ async function streamChat(
   }
 
   const provider = getChatProvider()
+  if (process.env.DEBUG_LOG_PROMPTS?.toLowerCase() === 'true') {
+    console.debug(
+      JSON.stringify({
+        event: 'chat.prompt',
+        model: prepared.model,
+        messages: prepared.providerMessages,
+      }),
+    )
+  }
   const upstream = new AbortController()
 
   // The browser aborts this request when the user hits Stop or navigates away;
@@ -142,6 +155,21 @@ async function streamChat(
             firstTokenMs: firstTokenAt === null ? null : Math.round(firstTokenAt - startedAt),
           },
         })
+        const auditModel = (db as { auditEvent?: { create?: unknown } })?.auditEvent
+        if (auditModel && typeof auditModel.create === 'function') {
+          await recordAudit(
+            { id: user.id, email: user.email ?? user.id },
+            {
+              action: 'chat.completed',
+              target: `chat:${prepared.chatId}`,
+              detail: {
+                model: prepared.model,
+                documents: [...new Set(sources.map((s) => s.title).filter(Boolean))],
+                stayedLocal: isLocalModel(prepared.model),
+              },
+            },
+          )
+        }
       } catch {
         persistenceFailed = true
         const traceId = currentTraceId()

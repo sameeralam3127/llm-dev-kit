@@ -8,12 +8,17 @@ from dataclasses import dataclass, field
 from core_api.domain.access import Access
 from core_api.domain.retrieval import ChatMessage, Citation, build_messages, citations_for, fuse
 from core_api.ports.models import Delta, Done, HybridIndex, ModelClient, OnBehalfOf, ProvenanceStore
+from core_api.ports.stores import AuditEvent, AuditSink
 from core_api.services.rag_telemetry import rag_stage, record_retrieval, record_stage
 from devkit_common.streaming import close_stream
 from devkit_common.telemetry_stream import observed_stream
 from ldk_core.auth import forbidden
+from ldk_core.egress import CLOUD_PROVIDERS, is_ollama_cloud
 from ldk_core.errors import bad_request
+from ldk_core.observability import get_logger, log_prompt_debug
 from ldk_core.ports import Embedder
+
+_log = get_logger(__name__)
 
 MAX_QUESTION_CHARS = 8_000
 
@@ -58,6 +63,7 @@ class ChatService:
         models: ModelClient,
         provenance: ProvenanceStore,
         default_model: str,
+        audit: AuditSink | None = None,
         top_k: int = 20,
         context_chunks: int = 5,
     ) -> None:
@@ -65,6 +71,7 @@ class ChatService:
         self._embedder = embedder
         self._models = models
         self._provenance = provenance
+        self._audit = audit
         self._default_model = default_model
         self._top_k = top_k
         self._context_chunks = context_chunks
@@ -107,6 +114,11 @@ class ChatService:
             citations = citations_for(hits)
         with rag_stage("prompt"):
             messages = build_messages(history, question, citations)
+            log_prompt_debug(
+                _log,
+                model=model or self._default_model,
+                prompt="\n".join(f"{m.role}: {m.content}" for m in messages),
+            )
         return PreparedChat(
             access=access,
             model=model or self._default_model,
@@ -151,6 +163,25 @@ class ChatService:
                 tokens_out=done.tokens_out,
                 request_id=chat.request_id,
             )
+            if self._audit is not None:
+                egress = _is_egress_model(done.model)
+                await self._audit.record(
+                    AuditEvent(
+                        actor=chat.access.user_id,
+                        workspace_id=chat.access.workspace_id,
+                        action="chat.completion",
+                        resource=f"workspace:{chat.access.workspace_id}",
+                        model=done.model,
+                        egress=egress,
+                        request_id=chat.request_id,
+                        detail={
+                            "document_ids": sorted({str(c.document_id) for c in chat.citations}),
+                            "document_titles": sorted({c.title for c in chat.citations if c.title}),
+                            "chunk_count": len(chat.citations),
+                            "stayed_local": not egress,
+                        },
+                    )
+                )
         yield Answered(
             model=done.model,
             citations=chat.citations,
@@ -158,6 +189,13 @@ class ChatService:
             tokens_out=done.tokens_out,
             text=answer,
         )
+
+
+def _is_egress_model(model: str) -> bool:
+    prefix, sep, _ = model.strip().lower().partition("/")
+    if sep and prefix in CLOUD_PROVIDERS:
+        return True
+    return is_ollama_cloud(model)
 
 
 def _require_chat(access: Access) -> None:

@@ -16,6 +16,7 @@
 -e ./services/plugins/chunker_recursive
 -e ./services/plugins/tools
 -e ./services/plugins/auth
+-e ./services/plugins/ratelimit_redis
 -e ./services/core_api
 -e ./services/ingest_worker
 -e ./services/model_gateway

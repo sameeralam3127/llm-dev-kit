@@ -8,7 +8,7 @@ from uuid import UUID
 from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
 from pydantic import BaseModel
 
-from core_api.api.deps import CurrentWorkspaceDep, RequestIdDep, authenticated
+from core_api.api.deps import CurrentWorkspaceDep, RequestIdDep, authenticated, client_ip
 from core_api.ports.stores import DocumentRecord
 from core_api.services.documents import MAX_UPLOAD_BYTES, DocumentService
 from ldk_core.errors import ErrorCode
@@ -73,6 +73,9 @@ async def upload(
     file: UploadFile = File(...),
 ) -> dict[str, object]:
     """Upload a PDF. 202: queued for ingestion; 200: already in this workspace."""
+    limiter = getattr(request.app.state, "rate_limits", None)
+    if limiter is not None:
+        await limiter.check("ingest", user_id=access.user_id, client_ip=client_ip(request))
     # Read one byte past the limit, so an oversized file is refused without
     # holding more than the limit in memory.
     data = await file.read(MAX_UPLOAD_BYTES + 1)

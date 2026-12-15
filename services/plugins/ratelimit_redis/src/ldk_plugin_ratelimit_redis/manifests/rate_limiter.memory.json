@@ -1,0 +1,27 @@
+{
+  "schema_version": 1,
+  "name": "memory",
+  "version": "0.1.0",
+  "kind": "rate_limiter",
+  "description": "In-process token-bucket rate limiter for single-instance runs and tests.",
+  "permissions": [],
+  "config_schema": {
+    "type": "object",
+    "properties": {
+      "buckets": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "capacity": {"type": "integer", "minimum": 1},
+            "window_seconds": {"type": "number", "exclusiveMinimum": 0},
+            "refill_per_second": {"type": "number", "exclusiveMinimum": 0}
+          },
+          "required": ["capacity", "window_seconds"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "additionalProperties": false
+  }
+}

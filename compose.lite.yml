@@ -116,7 +116,16 @@ services:
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
+      DEBUG_LOG_PROMPTS: ${DEBUG_LOG_PROMPTS:-false}
       SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      OTEL_SERVICE_NAME: model-gateway
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
+      OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-15000}
       OLLAMA_HOST: ${OLLAMA_HOST:-http://ollama:11434}
       EMBED_MODEL: ${DEFAULT_EMBEDDING_MODEL:-nomic-embed-text}
       EMBED_DIMENSION: ${EMBEDDING_DIMENSION:-768}
@@ -150,6 +159,17 @@ services:
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
+      DEBUG_LOG_PROMPTS: ${DEBUG_LOG_PROMPTS:-false}
+      REDIS_URL: redis://redis:6379/0
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      OTEL_SERVICE_NAME: core-api
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
+      OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-15000}
       MODEL_GATEWAY_URL: http://model-gateway:8010
       AUTH_JWKS_URL: http://web:3000/.well-known/jwks.json
       AUTH_TOKEN_URL: http://web:3000/api/identity/token
@@ -188,6 +208,15 @@ services:
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      OTEL_SERVICE_NAME: ingest-worker
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: grpc
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
+      OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-15000}
       MODEL_GATEWAY_URL: http://model-gateway:8010
       EMBED_MODEL: ${DEFAULT_EMBEDDING_MODEL:-nomic-embed-text}
       EMBED_DIMENSION: ${EMBEDDING_DIMENSION:-768}
@@ -220,13 +249,22 @@ services:
     user: "1001:1001"
     environment:
       CORE_API_URL: http://core-api:8030
+      REDIS_URL: redis://redis:6379/0
       AUTH_URL: ${WEB_PUBLIC_URL:-http://localhost:8080}
       AUTH_TRUST_HOST: "true"
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
       AUTH_SSO_CREATE_USERS: ${AUTH_SSO_CREATE_USERS:-false}
       DEFAULT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
+      DEBUG_LOG_PROMPTS: ${DEBUG_LOG_PROMPTS:-false}
       SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
       OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      OTEL_SERVICE_NAME: web
+      OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
+      OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-15000}
     secrets:
       - source: web_database_url
         target: DATABASE_URL
@@ -271,6 +309,24 @@ services:
       timeout: 5s
       retries: 10
       start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+
+  redis:
+    <<: *hardened
+    image: redis:7.4.11-alpine
+    user: "999:999"
+    command: redis-server --save "" --appendonly no --dir /tmp
+    tmpfs:
+      - /tmp:uid=999,gid=999,mode=0700
+    networks:
+      - lite-internal
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 15s
       start_interval: 1s
     restart: unless-stopped
 

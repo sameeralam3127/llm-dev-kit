@@ -52,6 +52,7 @@ EXPECTED_GRANTS = {
         "ingestion_jobs": {"SELECT", "INSERT"},
         "memberships": {"SELECT", "INSERT", "UPDATE", "DELETE"},
         "messages": {"SELECT", "INSERT"},
+        "rate_limits": {"SELECT", "INSERT", "UPDATE"},
         "workspaces": {"SELECT", "INSERT"},
     },
     INGEST_WORKER: {

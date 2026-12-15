@@ -9,3 +9,4 @@ certifi>=2026.10.18
 # _logs.get_logger with positional arguments that 1.46.0 rejects, so every
 # request, /health included, fails with a TypeError.
 opentelemetry-api>=1.45.2,<1.46
+opentelemetry-exporter-otlp-proto-grpc>=1.45.2,<1.46

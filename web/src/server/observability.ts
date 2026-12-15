@@ -173,7 +173,9 @@ export function internalTraceHeaders(): Record<string, string> {
   return headers
 }
 
-export function recordRateRejection(scope: 'chat' | 'register' | 'sign-in' | 'sign-in-failures' | 'token-exchange') {
+export function recordRateRejection(
+  scope: 'chat' | 'ingest' | 'register' | 'sign-in' | 'sign-in-failures' | 'token-exchange',
+) {
   state.__ldkWebTelemetry?.rateRejections.add(1, { 'ldk.rate_limit.scope': scope }, requestContext.getStore())
 }
 

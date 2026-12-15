@@ -1,8 +1,9 @@
 import { NextResponse } from 'next/server'
 
 import { LIMITS } from '@/lib/constants'
-import { badRequest, requireAdmin, withErrorHandling } from '@/server/http'
-import { observeRoute } from '@/server/observability'
+import { ApiError, badRequest, jsonError, requireAdmin, withErrorHandling } from '@/server/http'
+import { observeRoute, recordRateRejection } from '@/server/observability'
+import { clientIp, enforceRateLimit } from '@/server/rate-limit'
 import { getDocumentStats, uploadDocument } from '@/server/services/admin-service'
 
 export const runtime = 'nodejs'
@@ -24,6 +25,14 @@ export function POST(request: Request) {
 
 const upload = withErrorHandling(async (request: Request) => {
   const admin = await requireAdmin()
+  const limit = await enforceRateLimit('ingest', [`user:${admin.id}`, `ip:${clientIp(request)}`])
+  if (!limit.ok) {
+    recordRateRejection('ingest')
+    return jsonError(
+      new ApiError('rate_limited', `Too many uploads — try again in ${limit.retryAfterSeconds}s.`),
+      { 'Retry-After': String(limit.retryAfterSeconds) },
+    )
+  }
   let form: FormData
   try {
     form = await request.formData()

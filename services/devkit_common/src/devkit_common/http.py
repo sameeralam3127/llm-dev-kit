@@ -35,7 +35,12 @@ def install_service(
     sovereign: bool | None = None,
 ) -> None:
     """Configure logging and attach the middleware and error handlers to ``app``."""
-    configure_logging(service=service, level=settings.log_level, fmt=settings.log_format)
+    configure_logging(
+        service=service,
+        level=settings.log_level,
+        fmt=settings.log_format,
+        debug_log_prompts=settings.debug_log_prompts,
+    )
     app.add_exception_handler(ServiceError, _service_error)
     app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(RequestValidationError, _validation_error)

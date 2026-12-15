@@ -2161,6 +2161,8 @@ opentelemetry-exporter-otlp-proto-grpc==1.45.3 \
     --hash=sha256:636cc0eea9e89e747e555e47a36f5f32e0ed15d331b7e16df4f4e53a197ad378
     # via
     #   -r requirements-dev.txt
+    #   -r services/llm_service/requirements.txt
+    #   -r services/rag_service/requirements.txt
     #   chromadb-client
 opentelemetry-proto==1.45.3 \
     --hash=sha256:2d73eba02afff4d353d07b6c185762cdbf7af8376dd9a6674296e32a9992e6d2 \
@@ -3038,7 +3040,11 @@ pyyaml==6.0.4 \
 redis==8.2.0 \
     --hash=sha256:4ff649f10fae5e7e97798fb2a84e84a0a66e98310d75cad2b5a572ce0f9f15a7 \
     --hash=sha256:58b1493d83ba8f0e3ffe6bd781194ca5c01c91267ae03d29c1087b0b3c7d79c9
-    # via -r services/rag_service/requirements.txt
+    # via
+    #   -r services/core_api/requirements.txt
+    #   -r services/rag_service/requirements.txt
+    #   core-api
+    #   ldk-plugin-ratelimit-redis
 referencing==0.37.0 \
     --hash=sha256:381329a9f99628c9069361716891d34ad94af76e461dcb0335825aecc7692231 \
     --hash=sha256:44aefc3142c5b842538163acb373e24cce6632bd54bdb01b21ad5863489f50d8
@@ -4117,6 +4123,7 @@ zipp==4.1.2 \
 # ldk-plugin-loader-pdf
 # ldk-plugin-loader-docx
 # ldk-plugin-ollama
+# ldk-plugin-ratelimit-redis
 # ldk-plugin-tools
 # core-api
 # ingest-worker

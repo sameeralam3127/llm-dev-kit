@@ -1,11 +1,13 @@
 'use client'
 
 import Link from 'next/link'
-import type * as React from 'react'
+import * as React from 'react'
 
 import { Panel } from '@/components/admin/page-header'
 import { StatusLabel } from '@/components/admin/status'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useModels } from '@/hooks/use-models'
 import { ROUTES } from '@/lib/constants'
@@ -40,8 +42,50 @@ function formatWindow(seconds: number): string {
   return `${seconds} seconds`
 }
 
-/** What this instance is set up to do. Settings live in `.env`; this page only reads them. */
+/** What this instance is set up to do. Rate limits can be adjusted at runtime; other settings live in `.env`. */
 export function ConfigPanel({ config }: { config: AdminConfig }) {
+  const [rules, setRules] = React.useState(config.rateLimits)
+  const [editing, setEditing] = React.useState(false)
+  const [saving, setSaving] = React.useState(false)
+  const [error, setError] = React.useState<string | null>(null)
+  const [savedNotice, setSavedNotice] = React.useState(false)
+
+  async function saveLimits(e: React.FormEvent) {
+    e.preventDefault()
+    setSaving(true)
+    setError(null)
+    setSavedNotice(false)
+    try {
+      const buckets: Record<string, { limit: number; windowSeconds: number }> = {}
+      for (const rule of rules) {
+        if (rule.bucket) {
+          buckets[rule.bucket] = {
+            limit: Math.max(1, Math.round(rule.limit)),
+            windowSeconds: Math.max(1, Math.round(rule.windowSeconds)),
+          }
+        }
+      }
+      const res = await fetch('/api/admin/rate-limits', {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ buckets }),
+      })
+      const payload = (await res.json().catch(() => null)) as
+        | { data?: AdminConfig['rateLimits']; error?: { message?: string } }
+        | null
+      if (!res.ok || !payload?.data) {
+        throw new Error(payload?.error?.message ?? 'Could not save rate limits')
+      }
+      setRules(payload.data)
+      setEditing(false)
+      setSavedNotice(true)
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save rate limits')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   return (
     <Panel
       title="Configuration"
@@ -79,15 +123,82 @@ export function ConfigPanel({ config }: { config: AdminConfig }) {
         </Row>
         <Row
           label="Rate limits"
-          hint="Set in web/src/server/rate-limit.ts. Each web replica counts on its own."
+          hint="Token-bucket limits shared via Redis when configured. Changes apply at runtime."
         >
-          <ul className="space-y-0.5">
-            {config.rateLimits.map((rule) => (
-              <li key={rule.name}>
-                {rule.name}: {rule.limit} per {formatWindow(rule.windowSeconds)} per {rule.per}
-              </li>
-            ))}
-          </ul>
+          {editing ? (
+            <form onSubmit={(e) => void saveLimits(e)} className="space-y-2">
+              <div className="space-y-1.5">
+                {rules.map((rule, index) => (
+                  <div key={rule.name} className="flex flex-wrap items-center gap-2 text-xs">
+                    <span className="w-44 text-muted-foreground">{rule.name}</span>
+                    <Input
+                      type="number"
+                      min={1}
+                      aria-label={`${rule.name} limit`}
+                      className="h-7 w-20 text-xs"
+                      value={rule.limit}
+                      onChange={(e) => {
+                        const val = Number(e.target.value)
+                        setRules((prev) =>
+                          prev.map((item, i) => (i === index ? { ...item, limit: val } : item)),
+                        )
+                      }}
+                    />
+                    <span className="text-muted-foreground">per</span>
+                    <Input
+                      type="number"
+                      min={1}
+                      aria-label={`${rule.name} window seconds`}
+                      className="h-7 w-20 text-xs"
+                      value={rule.windowSeconds}
+                      onChange={(e) => {
+                        const val = Number(e.target.value)
+                        setRules((prev) =>
+                          prev.map((item, i) => (i === index ? { ...item, windowSeconds: val } : item)),
+                        )
+                      }}
+                    />
+                    <span className="text-muted-foreground">s ({rule.per})</span>
+                  </div>
+                ))}
+              </div>
+              {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+              <div className="flex items-center gap-2 pt-1">
+                <Button type="submit" size="sm" disabled={saving}>
+                  {saving ? 'Saving…' : 'Save limits'}
+                </Button>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={saving}
+                  onClick={() => {
+                    setRules(config.rateLimits)
+                    setEditing(false)
+                    setError(null)
+                  }}
+                >
+                  Cancel
+                </Button>
+              </div>
+            </form>
+          ) : (
+            <div className="space-y-1.5">
+              <ul className="space-y-0.5">
+                {rules.map((rule) => (
+                  <li key={rule.name}>
+                    {rule.name}: {rule.limit} per {formatWindow(rule.windowSeconds)} per {rule.per}
+                  </li>
+                ))}
+              </ul>
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" size="sm" onClick={() => { setEditing(true); setSavedNotice(false) }}>
+                  Edit rate limits
+                </Button>
+                {savedNotice && <span className="text-xs text-muted-foreground">Saved</span>}
+              </div>
+            </div>
+          )}
         </Row>
         <Row label="Dashboards" hint="GRAFANA_URL: a link shown on the health panel.">
           {config.dashboardUrl ? (

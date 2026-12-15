@@ -17,7 +17,13 @@ from core_api.domain.access import Role, Scope
 from core_api.domain.ingestion import IndexedChunk
 from core_api.domain.retrieval import Hit
 from core_api.ports.jobs import Blob, Job
-from core_api.ports.stores import ApiKeyRecord, AuditEvent, DocumentRecord, Workspace
+from core_api.ports.stores import (
+    ApiKeyRecord,
+    AuditEvent,
+    DocumentRecord,
+    RateLimitRule,
+    Workspace,
+)
 from ldk_core.observability.telemetry import operation, telemetry_enabled, trace_headers
 
 _KEY_COLUMNS = """id, workspace_id, user_id, name, prefix, hash, scopes,
@@ -31,6 +37,7 @@ _audit_actions = frozenset(
     {
         "api_key.create",
         "api_key.revoke",
+        "chat.completion",
         "document.delete",
         "document.upload",
         "document.upload_duplicate",
@@ -38,6 +45,7 @@ _audit_actions = frozenset(
         "model.chat",
         "model.denied",
         "model.embed",
+        "rate_limit.updated",
         "workspace.create",
     }
 )
@@ -658,3 +666,29 @@ class PostgresStore:
                     request_id,
                 ),
             )
+
+    # ------------------------------------------------------------ rate limits
+
+    async def rate_limits(self) -> list[RateLimitRule]:
+        """Every runtime rate-limit override stored in ``core.rate_limits``."""
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                "SELECT bucket, capacity, window_seconds FROM core.rate_limits ORDER BY bucket"
+            )
+            return [RateLimitRule(row[0], int(row[1]), int(row[2])) for row in await cur.fetchall()]
+
+    async def upsert_rate_limit(
+        self, bucket: str, *, capacity: int, window_seconds: int
+    ) -> RateLimitRule:
+        """Persist or update one bucket's rate-limit policy."""
+        async with self._pool.connection() as conn:
+            await conn.execute(
+                """INSERT INTO core.rate_limits (bucket, capacity, window_seconds, updated_at)
+                   VALUES (%s, %s, %s, now())
+                   ON CONFLICT (bucket) DO UPDATE
+                     SET capacity = EXCLUDED.capacity,
+                         window_seconds = EXCLUDED.window_seconds,
+                         updated_at = now()""",
+                (bucket, capacity, window_seconds),
+            )
+            return RateLimitRule(bucket=bucket, capacity=capacity, window_seconds=window_seconds)

@@ -61,6 +61,7 @@ def test_head_creates_every_table(conn) -> None:
         "conversations",
         "messages",
         "audit_events",
+        "rate_limits",
         "alembic_version",
     }
 

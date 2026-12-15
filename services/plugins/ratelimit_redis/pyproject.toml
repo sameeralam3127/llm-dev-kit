@@ -1,0 +1,24 @@
+[project]
+name = "ldk-plugin-ratelimit-redis"
+version = "0.1.0"
+description = "llm-dev-kit plugins: distributed Redis token-bucket rate limiter (rate_limiter.redis) and in-memory counterpart (rate_limiter.memory)."
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "ldk-core",
+    "redis>=5.0",
+]
+
+[project.entry-points."llm_dev_kit.plugins"]
+"rate_limiter.redis" = "ldk_plugin_ratelimit_redis:redis_plugin"
+"rate_limiter.memory" = "ldk_plugin_ratelimit_redis:memory_plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+ldk_plugin_ratelimit_redis = ["py.typed", "manifests/*.json"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"

@@ -35,6 +35,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'cache.cleared': 'Cleared cached answers',
   'sso.provider_updated': 'Updated SSO settings',
   'observability.message_viewed': 'Viewed an answer',
+  'rate_limit.updated': 'Updated rate limits',
+  'chat.completed': 'Completed a chat',
 }
 
 /** The filter options of the audit viewer: an action family and its label. */
@@ -45,6 +47,8 @@ export const AUDIT_FILTERS = [
   { prefix: 'document.', label: 'Documents' },
   { prefix: 'cache.', label: 'Cache' },
   { prefix: 'sso.', label: 'SSO' },
+  { prefix: 'rate_limit.', label: 'Rate limits' },
+  { prefix: 'chat.', label: 'Chats' },
   { prefix: 'observability.', label: 'Observability' },
 ] as const
 
@@ -78,6 +82,14 @@ export function describeAudit(event: Pick<AuditEventDTO, 'action' | 'detail'>): 
       return plural(num(d['cleared']), 'cached answer')
     case 'sso.provider_updated':
       return d['enabled'] === true ? 'Enabled' : 'Disabled'
+    case 'rate_limit.updated':
+      return Object.keys(d).join(', ')
+    case 'chat.completed': {
+      const model = text(d['model']) || 'unknown model'
+      const docs = Array.isArray(d['documents']) ? d['documents'].length : 0
+      const locality = d['stayedLocal'] === false ? 'external' : 'stayed local'
+      return docs > 0 ? `${model}, ${plural(docs, 'document')}, ${locality}` : `${model}, ${locality}`
+    }
     default:
       return Object.entries(d)
         .map(([key, value]) => `${key}: ${String(value)}`)

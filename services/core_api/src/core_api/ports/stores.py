@@ -159,3 +159,24 @@ class DocumentStore(Protocol):
         Returns its title (``""`` when it had none), or ``None`` when this
         workspace has no such document: another workspace's id is not found.
         """
+
+
+@dataclass(frozen=True, slots=True)
+class RateLimitRule:
+    """A runtime-configurable token-bucket policy stored in ``core.rate_limits``."""
+
+    bucket: str
+    capacity: int
+    window_seconds: int
+
+
+class RateLimitStore(Protocol):
+    """Runtime rate-limit policies shared across core-api replicas."""
+
+    async def rate_limits(self) -> list[RateLimitRule]:
+        """Return every configured rate-limit override."""
+
+    async def upsert_rate_limit(
+        self, bucket: str, *, capacity: int, window_seconds: int
+    ) -> RateLimitRule:
+        """Persist or update one bucket's limit policy."""

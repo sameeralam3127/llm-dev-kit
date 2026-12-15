@@ -6,7 +6,7 @@ import { sendMessageSchema } from '@/lib/validations/chat'
 import { db } from '@/lib/db'
 import { recordAudit } from '@/server/audit'
 import { ApiError, jsonError, parseBody, requireUser, toApiError } from '@/server/http'
-import { currentTraceId, observeRoute, recordRateRejection } from '@/server/observability'
+import { currentTraceId, logPromptDebug, observeRoute, recordRateRejection } from '@/server/observability'
 import { clientIp, enforceRateLimit } from '@/server/rate-limit'
 import {
   finalizeAssistantMessage,
@@ -58,15 +58,7 @@ async function streamChat(
   }
 
   const provider = getChatProvider()
-  if (process.env.DEBUG_LOG_PROMPTS?.toLowerCase() === 'true') {
-    console.debug(
-      JSON.stringify({
-        event: 'chat.prompt',
-        model: prepared.model,
-        messages: prepared.providerMessages,
-      }),
-    )
-  }
+  logPromptDebug(prepared.model, prepared.providerMessages)
   const upstream = new AbortController()
 
   // The browser aborts this request when the user hits Stop or navigates away;

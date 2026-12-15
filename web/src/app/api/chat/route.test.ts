@@ -74,15 +74,15 @@ describe('stream failures', () => {
 
   it('omits prompts from logs unless DEBUG_LOG_PROMPTS=true', async () => {
     vi.stubGlobal('fetch', async () => new Response('data: [DONE]\n\n'))
-    const debug = vi.spyOn(console, 'debug').mockImplementation(() => undefined)
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
 
     await (await POST(chatRequest())).text()
-    expect(debug).not.toHaveBeenCalled()
+    expect(write).not.toHaveBeenCalled()
 
     process.env.DEBUG_LOG_PROMPTS = 'true'
     await (await POST(chatRequest())).text()
-    expect(debug).toHaveBeenCalledTimes(1)
-    expect(debug.mock.calls[0]?.[0]).toContain('Test question')
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(String(write.mock.calls[0]?.[0])).toContain('Test question')
   })
 
   it('records append-only chat audit event with model, documents, and stayedLocal', async () => {

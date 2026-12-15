@@ -56,6 +56,7 @@ def test_sovereign_mode_blocks_cloud_models_and_writes_no_egress_event(
         "service": "core-api",
         "provider": "openai",
         "reason": "sovereign_mode",
+        "stayed_local": True,
     }
 
 

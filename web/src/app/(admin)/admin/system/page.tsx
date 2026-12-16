@@ -5,7 +5,7 @@ import { HealthPanel } from '@/components/admin/health-panel'
 import { PageHeader } from '@/components/admin/page-header'
 import { PluginsPanel } from '@/components/admin/plugins-panel'
 import { adminPageUser } from '@/server/admin-page'
-import { getConfig } from '@/server/services/admin-service'
+import { getRuntimeConfig } from '@/server/services/admin-service'
 
 export const metadata: Metadata = { title: 'Health & settings' }
 
@@ -13,7 +13,7 @@ export default async function AdminSystemPage() {
   // This page renders configuration on the server, so it checks the role
   // itself rather than relying on the layout, which renders in parallel.
   if (!(await adminPageUser())) return null
-  const config = getConfig()
+  const config = await getRuntimeConfig()
 
   return (
     <>

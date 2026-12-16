@@ -62,8 +62,13 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await registry.aclose()
 
 
-app = FastAPI(title=f"{settings.app_name} — RAG Service", version="0.2.0", lifespan=lifespan)
-install_service(app, service="rag-service", settings=settings)
+app = FastAPI(
+    title=f"{settings.app_name} — RAG Service",
+    version="0.2.0",
+    lifespan=lifespan,
+    telemetry={"tracing": False, "metrics": False, "logs": False},
+)
+install_service(app, service="rag-service", settings=settings, telemetry=True)
 app.include_router(openai_router)
 
 

@@ -2,7 +2,7 @@ import { CredentialsSignin } from 'next-auth'
 
 import { loginSchema } from '@/lib/validations/auth'
 import { recordRateRejection } from '@/server/observability'
-import { clearLimit, clientKey, isLimited, RATE_LIMITS, rateLimit } from '@/server/rate-limit'
+import { clearLimit, clientKey, getRule, isLimited, RATE_LIMITS, rateLimit } from '@/server/rate-limit'
 
 /**
  * Limits on password sign-in, both checked before bcrypt runs.
@@ -51,14 +51,15 @@ export async function authorizePassword(raw: unknown, request: Request, deps: Pa
   const { email, password } = parsed.data // email is trimmed and lower-cased
   const emailKey = `login-email:${email}`
 
-  const { perAddress, perEmail } = SIGN_IN_LIMITS
+  const perAddress = await getRule('signIn')
+  const perEmail = await getRule('signInFailures')
   const addressKey = clientKey(request, 'login')
-  if (!rateLimit(addressKey, perAddress.limit, perAddress.windowMs).ok) {
+  if (!(await rateLimit(addressKey, perAddress.limit, perAddress.windowMs)).ok) {
     recordRateRejection('sign-in')
     console.warn('sign-in refused: too many attempts from one address')
     throw new TooManySignInAttempts()
   }
-  if (isLimited(emailKey, perEmail.limit)) {
+  if (await isLimited(emailKey, perEmail.limit, perEmail.windowMs)) {
     recordRateRejection('sign-in-failures')
     console.warn('sign-in refused: too many failed attempts for one email')
     throw new TooManySignInAttempts()
@@ -67,10 +68,10 @@ export async function authorizePassword(raw: unknown, request: Request, deps: Pa
   const user = await deps.findUser(email)
   const matches = await deps.compare(password, user?.passwordHash ?? deps.dummyHash)
   if (!user?.passwordHash || !matches) {
-    rateLimit(emailKey, perEmail.limit, perEmail.windowMs)
+    await rateLimit(emailKey, perEmail.limit, perEmail.windowMs)
     return null
   }
 
-  clearLimit(emailKey)
+  await clearLimit(emailKey)
   return { id: user.id, name: user.name, email: user.email, image: user.image }
 }

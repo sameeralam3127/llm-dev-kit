@@ -105,6 +105,11 @@ class CoreSettings(BaseSettings):
         default="json",
         description="'json' for machines (the default in containers), 'console' for humans.",
     )
+    debug_log_prompts: bool = Field(
+        default=False,
+        alias="DEBUG_LOG_PROMPTS",
+        description="Log prompts at debug level when true; kept out of logs otherwise.",
+    )
 
 
 class SettingsError(RuntimeError):

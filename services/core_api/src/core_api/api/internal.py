@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from core_api.api.deps import RequestIdDep
 from core_api.domain.access import Role
 from core_api.services.memberships import TeamMembershipService
+from core_api.services.rate_limits import BucketName, RateLimitService
 from ldk_core.auth import bearer_token, unauthorized
 
 
@@ -44,3 +45,52 @@ async def set_team_member(
     """Set the web user's role in the shared team workspace."""
     workspace_id = await _service(request).set_role(user_id, body.role, request_id=rid)
     return {"data": {"workspace_id": str(workspace_id), "role": body.role}}
+
+
+class InternalRateLimitBucketIn(BaseModel):
+    """One bucket's capacity and refill window."""
+
+    limit: int
+    window_seconds: int
+
+
+class InternalRateLimitsIn(BaseModel):
+    """Runtime rate-limit overrides pushed by the web admin console."""
+
+    buckets: dict[BucketName, InternalRateLimitBucketIn]
+    actor: str = "service:web"
+
+
+def _rate_limits(request: Request) -> RateLimitService:
+    service: RateLimitService = request.app.state.rate_limits
+    return service
+
+
+@router.get("/rate-limits")
+async def get_internal_rate_limits(request: Request) -> dict[str, list[dict[str, object]]]:
+    """Return effective rate-limit policies for the web admin console."""
+    rules = await _rate_limits(request).list_rules()
+    return {
+        "data": [
+            {"bucket": r.bucket, "limit": r.capacity, "window_seconds": r.window_seconds}
+            for r in rules
+        ]
+    }
+
+
+@router.put("/rate-limits")
+async def put_internal_rate_limits(
+    body: InternalRateLimitsIn, request: Request, rid: RequestIdDep
+) -> dict[str, list[dict[str, object]]]:
+    """Update runtime rate-limit policies from the web admin console."""
+    rules = await _rate_limits(request).update_rules(
+        {name: (spec.limit, spec.window_seconds) for name, spec in body.buckets.items()},
+        actor=body.actor,
+        request_id=rid,
+    )
+    return {
+        "data": [
+            {"bucket": r.bucket, "limit": r.capacity, "window_seconds": r.window_seconds}
+            for r in rules
+        ]
+    }

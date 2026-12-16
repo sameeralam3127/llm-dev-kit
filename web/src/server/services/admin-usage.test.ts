@@ -80,16 +80,19 @@ describe('configuration shown to admins', () => {
   it('lists exactly the rate limits the routes enforce', () => {
     const { rateLimits } = getConfig()
     expect(rateLimits).toEqual([
-      { name: 'Sign-up', limit: RATE_LIMITS.register.limit, windowSeconds: 3600, per: 'IP address' },
-      { name: 'Password sign-in', limit: 10, windowSeconds: 60, per: 'IP address' },
+      { bucket: 'register', name: 'Sign-up', limit: RATE_LIMITS.register.limit, windowSeconds: 3600, per: 'IP address' },
+      { bucket: 'signIn', name: 'Password sign-in', limit: 10, windowSeconds: 60, per: 'IP address' },
       {
+        bucket: 'signInFailures',
         name: 'Failed password sign-ins',
         limit: 5,
         windowSeconds: 900,
         per: 'email, failed attempts only',
       },
-      { name: 'Chat messages', limit: RATE_LIMITS.chat.limit, windowSeconds: 60, per: 'user' },
+      { bucket: 'chat', name: 'Chat messages', limit: RATE_LIMITS.chat.limit, windowSeconds: 60, per: 'user and IP address' },
+      { bucket: 'ingest', name: 'Document uploads', limit: RATE_LIMITS.ingest.limit, windowSeconds: 3600, per: 'user and IP address' },
       {
+        bucket: 'tokenExchange',
         name: 'Invalid API keys',
         limit: 60,
         windowSeconds: 60,

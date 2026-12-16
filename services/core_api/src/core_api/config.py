@@ -44,3 +44,18 @@ class Settings(CoreSettings):
     #: Candidates from each search before fusion, and chunks given to the model.
     retrieval_top_k: int = Field(default=20, gt=0, alias="RETRIEVAL_TOP_K")
     context_chunks: int = Field(default=5, gt=0, alias="CONTEXT_CHUNKS")
+
+    #: Optional Redis URL for shared token-bucket rate limiting across replicas.
+    redis_url: str | None = Field(default=None, alias="REDIS_URL")
+    rate_limit_chat_limit: int = Field(default=60, gt=0, alias="RATE_LIMIT_CHAT_LIMIT")
+    rate_limit_chat_window_seconds: int = Field(
+        default=60, gt=0, alias="RATE_LIMIT_CHAT_WINDOW_SECONDS"
+    )
+    rate_limit_ingest_limit: int = Field(default=20, gt=0, alias="RATE_LIMIT_INGEST_LIMIT")
+    rate_limit_ingest_window_seconds: int = Field(
+        default=3600, gt=0, alias="RATE_LIMIT_INGEST_WINDOW_SECONDS"
+    )
+    rate_limit_auth_limit: int = Field(default=60, gt=0, alias="RATE_LIMIT_AUTH_LIMIT")
+    rate_limit_auth_window_seconds: int = Field(
+        default=60, gt=0, alias="RATE_LIMIT_AUTH_WINDOW_SECONDS"
+    )

@@ -6,7 +6,12 @@ import { backendOptions, getChatProvider } from '@/lib/llm'
 import { asRole, type Role } from '@/lib/roles'
 import { isServiceErrorCode, serviceErrorMessage } from '@/lib/service-errors'
 import { type Actor, recordAudit } from '@/server/audit'
-import { RATE_LIMITS } from '@/server/rate-limit'
+import {
+  getEffectiveRateLimits,
+  RATE_LIMITS,
+  type RateLimitBucket,
+  saveRateLimitOverrides,
+} from '@/server/rate-limit'
 import { plural } from '@/lib/utils'
 import {
   type CoreCaller,
@@ -789,15 +794,81 @@ export function getConfig(): AdminConfig {
           { name: 'Models', url: env.LLM_SERVICE_URL },
         ],
     rateLimits: [
-      { name: 'Sign-up', ...rateLimitView(RATE_LIMITS.register) },
-      { name: 'Password sign-in', ...rateLimitView(RATE_LIMITS.signIn) },
-      { name: 'Failed password sign-ins', ...rateLimitView(RATE_LIMITS.signInFailures) },
-      { name: 'Chat messages', ...rateLimitView(RATE_LIMITS.chat) },
-      { name: 'Invalid API keys', ...rateLimitView(RATE_LIMITS.tokenExchange) },
+      { bucket: 'register', name: 'Sign-up', ...rateLimitView(RATE_LIMITS.register) },
+      { bucket: 'signIn', name: 'Password sign-in', ...rateLimitView(RATE_LIMITS.signIn) },
+      { bucket: 'signInFailures', name: 'Failed password sign-ins', ...rateLimitView(RATE_LIMITS.signInFailures) },
+      { bucket: 'chat', name: 'Chat messages', ...rateLimitView(RATE_LIMITS.chat) },
+      { bucket: 'ingest', name: 'Document uploads', ...rateLimitView(RATE_LIMITS.ingest) },
+      { bucket: 'tokenExchange', name: 'Invalid API keys', ...rateLimitView(RATE_LIMITS.tokenExchange) },
     ],
     dashboardUrl: dashboardLink(env.GRAFANA_URL),
     retention: retentionPolicy(),
   }
+}
+
+/** Configuration including live runtime-overridden rate limits from the database. */
+export async function getRuntimeConfig(): Promise<AdminConfig> {
+  const base = getConfig()
+  const rules = await getEffectiveRateLimits()
+  return {
+    ...base,
+    rateLimits: rules.map((r) => ({
+      bucket: r.bucket,
+      name: r.label,
+      limit: r.limit,
+      windowSeconds: Math.round(r.windowMs / 1000),
+      per: r.per,
+    })),
+  }
+}
+
+/** Persist runtime rate-limit updates and propagate to core-api when configured. */
+export async function updateAdminRateLimits(
+  actor: Actor,
+  updates: Partial<Record<RateLimitBucket, { limit: number; windowSeconds: number }>>,
+) {
+  const updated = await saveRateLimitOverrides(updates)
+  await recordAudit(actor, {
+    action: 'rate_limit.updated',
+    target: 'rate_limits',
+    detail: Object.fromEntries(
+      Object.entries(updates).map(([k, v]) => [k, { limit: v.limit, windowSeconds: v.windowSeconds }]),
+    ),
+  })
+
+  const env = getEnv()
+  if (env.CORE_API_URL && env.WEB_SERVICE_TOKEN) {
+    const coreBuckets: Record<string, { limit: number; window_seconds: number }> = {}
+    if (updates.chat) {
+      coreBuckets.chat = { limit: updates.chat.limit, window_seconds: updates.chat.windowSeconds }
+    }
+    if (updates.ingest) {
+      coreBuckets.ingest = { limit: updates.ingest.limit, window_seconds: updates.ingest.windowSeconds }
+    }
+    const authRule = updates.tokenExchange ?? updates.signIn ?? updates.register
+    if (authRule) {
+      coreBuckets.auth = { limit: authRule.limit, window_seconds: authRule.windowSeconds }
+    }
+    if (Object.keys(coreBuckets).length > 0) {
+      await fetch(`${env.CORE_API_URL.replace(/\/+$/, '')}/api/v1/internal/rate-limits`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${env.WEB_SERVICE_TOKEN}`,
+        },
+        body: JSON.stringify({ buckets: coreBuckets, actor: actor.email }),
+        signal: AbortSignal.timeout(3000),
+      }).catch(() => undefined)
+    }
+  }
+
+  return updated.map((r) => ({
+    bucket: r.bucket,
+    name: r.label,
+    limit: r.limit,
+    windowSeconds: Math.round(r.windowMs / 1000),
+    per: r.per,
+  }))
 }
 
 function rateLimitView(rule: { limit: number; windowMs: number; per: string }) {

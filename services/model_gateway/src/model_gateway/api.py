@@ -22,7 +22,7 @@ from pydantic import BaseModel, Field
 from devkit_common.streaming import ClosingStreamingResponse, close_stream
 from ldk_core.auth import bearer_token, forbidden, unauthorized
 from ldk_core.errors import bad_request, to_service_error
-from ldk_core.observability import get_correlation_id, get_logger
+from ldk_core.observability import get_correlation_id, get_logger, log_prompt_debug
 from ldk_core.ports import ChatMessage
 from model_gateway.domain.callers import Permission, Service, identify
 from model_gateway.gateway import CallContext, ModelGateway
@@ -107,6 +107,11 @@ async def chat(
     gateway = _gateway(request)
     admitted = await gateway.admit_chat(body.model, ctx)
     messages = [ChatMessage(m.role, m.content) for m in body.messages]
+    log_prompt_debug(
+        _log,
+        model=body.model,
+        prompt="\n".join(f"{m.role}: {m.content}" for m in messages),
+    )
 
     async def events() -> AsyncIterator[str]:
         upstream = gateway.stream(admitted, messages)

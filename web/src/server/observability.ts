@@ -173,8 +173,18 @@ export function internalTraceHeaders(): Record<string, string> {
   return headers
 }
 
-export function recordRateRejection(scope: 'chat' | 'register' | 'sign-in' | 'sign-in-failures' | 'token-exchange') {
+export function recordRateRejection(
+  scope: 'chat' | 'ingest' | 'register' | 'sign-in' | 'sign-in-failures' | 'token-exchange',
+) {
   state.__ldkWebTelemetry?.rateRejections.add(1, { 'ldk.rate_limit.scope': scope }, requestContext.getStore())
+}
+
+/** Emit a structured debug log of the prompt only when `DEBUG_LOG_PROMPTS=true`. */
+export function logPromptDebug(model: string, messages: ReadonlyArray<{ role: string; content: string }>) {
+  if (process.env.DEBUG_LOG_PROMPTS?.toLowerCase() !== 'true') return
+  process.stderr.write(
+    `${JSON.stringify({ level: 'debug', event: 'chat.prompt', model, messages })}\n`,
+  )
 }
 
 type Outcome = 'success' | 'error' | 'cancelled' | 'timeout'

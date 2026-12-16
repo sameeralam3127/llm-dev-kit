@@ -7,7 +7,7 @@ from ldk_core.observability.correlation import (
     new_correlation_id,
     outgoing_headers,
 )
-from ldk_core.observability.logging import configure_logging, get_logger
+from ldk_core.observability.logging import configure_logging, get_logger, log_prompt_debug
 
 __all__ = [
     "CorrelationIdMiddleware",
@@ -15,6 +15,7 @@ __all__ = [
     "correlation_scope",
     "get_correlation_id",
     "get_logger",
+    "log_prompt_debug",
     "new_correlation_id",
     "outgoing_headers",
 ]

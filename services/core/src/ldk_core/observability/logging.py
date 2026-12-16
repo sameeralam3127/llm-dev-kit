@@ -24,16 +24,25 @@ from ldk_core.config.settings import LogFormat, LogLevel
 from ldk_core.observability.correlation import get_correlation_id
 
 
-def configure_logging(*, service: str, level: LogLevel = "INFO", fmt: LogFormat = "json") -> None:
+def configure_logging(
+    *,
+    service: str,
+    level: LogLevel = "INFO",
+    fmt: LogFormat = "json",
+    debug_log_prompts: bool = False,
+) -> None:
     """Configure structlog and the stdlib root logger. Safe to call again.
 
     Args:
         service: Stamped on every line as ``service``.
         level: Minimum level emitted, for both structlog and stdlib loggers.
         fmt: ``"json"`` (one object per line) or ``"console"`` (human-readable).
+        debug_log_prompts: When ``True``, allow prompt fields in debug logs;
+            otherwise strip prompt keys from log events.
     """
-    global _service
+    global _service, _debug_log_prompts
     _service = service
+    _debug_log_prompts = debug_log_prompts
     shared: list[Processor] = [
         structlog.contextvars.merge_contextvars,
         structlog.stdlib.add_log_level,
@@ -42,6 +51,7 @@ def configure_logging(*, service: str, level: LogLevel = "INFO", fmt: LogFormat 
         _stamp_service,
         _add_correlation_id,
         _add_trace_ids,
+        _redact_prompts,
     ]
     renderer: Processor = (
         structlog.processors.JSONRenderer()
@@ -113,6 +123,23 @@ _service = "unknown"
 """The service name ``configure_logging`` last set. Read on every event, because
 loggers cache their processor chain on first use: a stamp holding its own copy
 would keep the first name forever, and reconfiguring would silently not apply."""
+
+_debug_log_prompts = False
+_PROMPT_KEYS = frozenset({"prompt", "prompts", "messages", "question", "query"})
+
+
+def log_prompt_debug(logger: structlog.stdlib.BoundLogger, *, model: str, prompt: str) -> None:
+    """Emit a debug log of ``prompt`` only when ``DEBUG_LOG_PROMPTS=true``."""
+    if _debug_log_prompts:
+        logger.debug("prompt payload", model=model, prompt=prompt)
+
+
+def _redact_prompts(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:
+    """Keep prompts absent from logs unless ``DEBUG_LOG_PROMPTS=true``."""
+    if not _debug_log_prompts:
+        for key in _PROMPT_KEYS:
+            event_dict.pop(key, None)
+    return event_dict
 
 
 def _stamp_service(_: WrappedLogger, __: str, event_dict: EventDict) -> EventDict:

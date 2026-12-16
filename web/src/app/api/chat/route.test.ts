@@ -5,10 +5,11 @@ import { OpenAICompatibleProvider } from '@/lib/llm/openai-compatible'
 
 const mocks = vi.hoisted(() => ({
   finalizeAssistantMessage: vi.fn(async () => undefined),
+  auditCreate: vi.fn(async () => undefined),
 }))
 
-vi.mock('@/lib/auth', () => ({ auth: async () => ({ user: { id: 'user-1' } }) }))
-vi.mock('@/lib/db', () => ({ db: {} }))
+vi.mock('@/lib/auth', () => ({ auth: async () => ({ user: { id: 'user-1', email: 'alice@example.test' } }) }))
+vi.mock('@/lib/db', () => ({ db: { auditEvent: { create: mocks.auditCreate } } }))
 vi.mock('@/lib/llm', () => ({
   backendOptions: async () => ({}),
   noteModelHost: () => undefined,
@@ -36,6 +37,7 @@ function chatRequest() {
 }
 
 afterEach(() => {
+  delete process.env.DEBUG_LOG_PROMPTS
   vi.clearAllMocks()
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
@@ -68,5 +70,46 @@ describe('stream failures', () => {
     const body = await (await POST(chatRequest())).text()
     expect(body).not.toContain(canary)
     expect(log.mock.calls).toEqual([['[chat] failed to persist assistant message']])
+  })
+
+  it('omits prompts from logs unless DEBUG_LOG_PROMPTS=true', async () => {
+    vi.stubGlobal('fetch', async () => new Response('data: [DONE]\n\n'))
+    const write = vi.spyOn(process.stderr, 'write').mockImplementation(() => true)
+
+    await (await POST(chatRequest())).text()
+    expect(write).not.toHaveBeenCalled()
+
+    process.env.DEBUG_LOG_PROMPTS = 'true'
+    await (await POST(chatRequest())).text()
+    expect(write).toHaveBeenCalledTimes(1)
+    expect(String(write.mock.calls[0]?.[0])).toContain('Test question')
+  })
+
+  it('records append-only chat audit event with model, documents, and stayedLocal', async () => {
+    vi.stubGlobal(
+      'fetch',
+      async () =>
+        new Response(
+          `data: ${JSON.stringify({
+            choices: [{ delta: { content: 'Answer' } }],
+            citations: [{ title: 'handbook.pdf', page: 1, snippet: 'policy' }],
+          })}\n\n` + 'data: [DONE]\n\n',
+        ),
+    )
+
+    await (await POST(chatRequest())).text()
+    expect(mocks.auditCreate).toHaveBeenCalledWith({
+      data: expect.objectContaining({
+        actorId: 'user-1',
+        actorEmail: 'alice@example.test',
+        action: 'chat.completed',
+        target: 'chat:chat-1',
+        detail: JSON.stringify({
+          model: 'test-model',
+          documents: ['handbook.pdf'],
+          stayedLocal: true,
+        }),
+      }),
+    })
   })
 })

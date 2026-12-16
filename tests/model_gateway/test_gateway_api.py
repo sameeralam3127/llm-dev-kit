@@ -97,7 +97,7 @@ def test_streams_a_local_answer_and_audits_it_first(client, db_url) -> None:
         "model": "llama3.1",
         "egress": False,
         "request_id": "r1",
-        "detail": {"service": "core-api", "provider": "ollama"},
+        "detail": {"service": "core-api", "provider": "ollama", "stayed_local": True},
     }
     # The audit log records that a call happened, never what was said.
     assert "hello there" not in json.dumps(row)
@@ -143,7 +143,7 @@ def test_embeds_and_audits_counts_not_text(client, db_url) -> None:
         "model.embed",
         False,
     )
-    assert row["detail"] == {"service": "core-api", "texts": 2}
+    assert row["detail"] == {"service": "core-api", "texts": 2, "stayed_local": True}
     assert "confidential" not in json.dumps(row)
 
 

@@ -302,3 +302,12 @@ model IngestionJob {
 
   @@index([startedAt])
 }
+
+/// Runtime-configurable rate limit overrides. Absent rows use the app's
+/// environment/built-in defaults.
+model RateLimitConfig {
+  bucket        String   @id
+  limit         Int
+  windowSeconds Int
+  updatedAt     DateTime @updatedAt
+}

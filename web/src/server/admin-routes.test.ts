@@ -37,6 +37,8 @@ const service = vi.hoisted(() => ({
   clearAnswerCache: vi.fn(async () => 0),
   listIngestionJobs: vi.fn(async () => []),
   getPluginInventory: vi.fn(async () => ({ plugins: [], unreachable: [] })),
+  getRuntimeConfig: vi.fn(async () => ({ rateLimits: [] })),
+  updateAdminRateLimits: vi.fn(async () => []),
 }))
 const audit = vi.hoisted(() => ({
   AUDIT_ACTIONS: ['user.role_changed', 'api_key.revoked', 'document.uploaded', 'cache.cleared'],
@@ -81,7 +83,9 @@ function invoke(handler: (typeof handlers)[number]) {
     init.body = JSON.stringify(
       handler.name === 'PATCH /api/admin/sso'
         ? { id: 'github', enabled: true, clientId: 'test-client', clientSecret: 'test-secret' }
-        : { role: 'viewer' },
+        : handler.name === 'PUT /api/admin/rate-limits'
+          ? { buckets: { chat: { limit: 60, windowSeconds: 60 } } }
+          : { role: 'viewer' },
     )
     init.headers = { 'Content-Type': 'application/json' }
   }
@@ -118,6 +122,7 @@ describe('admin API routes', () => {
       'GET /api/admin/observability/usage',
       'GET /api/admin/overview',
       'GET /api/admin/plugins',
+      'GET /api/admin/rate-limits',
       'GET /api/admin/sso',
       'GET /api/admin/users',
       'PATCH /api/admin/sso',
@@ -125,6 +130,7 @@ describe('admin API routes', () => {
       'POST /api/admin/cache/clear',
       'POST /api/admin/documents',
       'POST /api/admin/documents/clear',
+      'PUT /api/admin/rate-limits',
     ])
   })
 

@@ -25,7 +25,7 @@ from ldk_core.auth import ADMIN, CHAT
 from ldk_core.egress import CLOUD_PROVIDERS as ALWAYS_CLOUD
 from ldk_core.egress import is_ollama_cloud
 from ldk_core.errors import ErrorCode, ServiceError
-from ldk_core.observability import get_logger
+from ldk_core.observability import get_logger, log_prompt_debug
 from ldk_core.plugins import EMBEDDER, LLM, PluginKind, PluginNotFoundError, PluginRegistry
 from ldk_core.plugins.discovery import ENTRY_POINT_GROUP
 from ldk_core.ports import ChatMessage, CompletionRequest, Embedder, LLMProvider
@@ -135,8 +135,19 @@ async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     await registry.aclose()
 
 
-app = FastAPI(title=f"{settings.app_name} — LLM Service", version="0.3.0", lifespan=lifespan)
-install_service(app, service="llm-service", settings=settings)
+app = FastAPI(
+    title=f"{settings.app_name} — LLM Service",
+    version="0.3.0",
+    lifespan=lifespan,
+    telemetry={"tracing": False, "metrics": False, "logs": False},
+)
+install_service(
+    app,
+    service="llm-service",
+    settings=settings,
+    telemetry=True,
+    sovereign=settings.sovereign_mode,
+)
 
 
 MAX_OUTPUT_TOKENS = 4096
@@ -301,6 +312,7 @@ async def models(request: Request) -> dict[str, list[str]]:
 async def generate(req: GenerateRequest, request: Request) -> dict[str, Any]:
     model = req.model or settings.default_chat_model
     provider_name, model_name, provider = _route(request, req, model)
+    log_prompt_debug(_log, model=model, prompt=req.prompt)
     text = await provider.complete(_completion(req, provider_name, model_name))
     return {"response": text, "model": model, "provider": provider_name}
 
@@ -309,6 +321,7 @@ async def generate(req: GenerateRequest, request: Request) -> dict[str, Any]:
 async def generate_stream(req: GenerateRequest, request: Request) -> StreamingResponse:
     model = req.model or settings.default_chat_model
     provider_name, model_name, provider = _route(request, req, model)
+    log_prompt_debug(_log, model=model, prompt=req.prompt)
 
     async def event_gen() -> AsyncIterator[str]:
         try:

@@ -8,6 +8,7 @@ import httpx
 from ldk_core.auth import auth_headers
 from ldk_core.errors import ErrorCode, ServiceError, code_for_status
 from ldk_core.observability import outgoing_headers
+from ldk_core.observability.telemetry import trace_headers
 
 EMBED_BATCH_SIZE = 64
 """Chunks per /embed request. A document never travels as one request, which
@@ -143,7 +144,7 @@ async def _forward_context(request: httpx.Request) -> None:
     One id then spans both logs, and llm-service verifies the same caller
     rather than trusting rag-service.
     """
-    for name, value in {**outgoing_headers(), **auth_headers()}.items():
+    for name, value in {**outgoing_headers(), **trace_headers(), **auth_headers()}.items():
         request.headers.setdefault(name, value)
 
 

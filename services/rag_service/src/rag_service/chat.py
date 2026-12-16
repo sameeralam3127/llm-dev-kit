@@ -13,7 +13,10 @@ from typing import Any
 
 from devkit_common.models import ChatResponse
 from ldk_core.errors import ServiceError
+from ldk_core.observability import get_logger, log_prompt_debug
 from rag_service.prompts import build_prompt
+
+_log = get_logger(__name__)
 
 
 @dataclass(frozen=True)
@@ -79,6 +82,7 @@ class RagPipeline:
         embedding = await self.llm.embed_one(query)
         docs = await self.retriever.retrieve(embedding) if embedding else []
         prompt = build_prompt(question, "\n\n".join(docs) if docs else None)
+        log_prompt_debug(_log, model=model or "", prompt=prompt)
         return Prepared(question=question, revision=revision, sources=docs, prompt=prompt)
 
     async def answer(

@@ -135,7 +135,11 @@ class ModelGateway:
                 model=model,
                 egress=target.egress,
                 request_id=ctx.request_id,
-                detail={"service": ctx.service.name, "provider": target.provider},
+                detail={
+                    "service": ctx.service.name,
+                    "provider": target.provider,
+                    "stayed_local": not target.egress,
+                },
             )
         )
         return Admitted(target, provider)
@@ -166,15 +170,20 @@ class ModelGateway:
             raise bad_request(f"This gateway embeds with '{self._embedder.model}', not '{model}'")
         if not texts or len(texts) > self._embed_max_texts:
             raise bad_request(f"Send between 1 and {self._embed_max_texts} texts")
+        embed_egress = is_ollama_cloud(self._embedder.model)
         await self._record(
             AuditEvent(
                 actor=ctx.actor,
                 action="model.embed",
                 workspace_id=ctx.workspace_id,
                 model=self._embedder.model,
-                egress=is_ollama_cloud(self._embedder.model),
+                egress=embed_egress,
                 request_id=ctx.request_id,
-                detail={"service": ctx.service.name, "texts": len(texts)},
+                detail={
+                    "service": ctx.service.name,
+                    "texts": len(texts),
+                    "stayed_local": not embed_egress,
+                },
             )
         )
         with observe_provider_calls():
@@ -195,6 +204,7 @@ class ModelGateway:
                         "service": ctx.service.name,
                         "provider": target.provider,
                         "reason": "sovereign_mode",
+                        "stayed_local": True,
                     },
                 )
             )

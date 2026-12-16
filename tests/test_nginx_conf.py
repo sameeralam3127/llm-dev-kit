@@ -98,3 +98,26 @@ def test_replicated_upstream_fails_over_quickly(name: str) -> None:
     assert match, f"location {name} needs a short proxy_connect_timeout"
     assert int(match.group(1)) <= 5
     assert not re.search(r"^\s*proxy_next_upstream\s+off;", body, re.MULTILINE)
+
+
+@pytest.mark.parametrize("conf", CONFS, ids=lambda p: p.name)
+def test_outer_rate_limiting_returns_429_with_retry_after(conf: Path) -> None:
+    """Every gateway enforces outer limit_req bounds returning 429 + Retry-After."""
+    text = conf.read_text()
+    assert re.search(r"^\s*limit_req_zone\s+\$binary_remote_addr\s+zone=api_outer:", text, re.M)
+    assert re.search(r"^\s*limit_req_zone\s+\$binary_remote_addr\s+zone=auth_outer:", text, re.M)
+    assert re.search(r"^\s*limit_req_status\s+429;", text, re.M)
+    assert re.search(r"^\s*error_page\s+429\s+=\s+@rate_limited;", text, re.M)
+
+    blocks = dict(_blocks(text, "location"))
+    assert "@rate_limited" in blocks
+    rate_limited_block = blocks["@rate_limited"]
+    assert re.search(r"^\s*add_header\s+Retry-After\s+\S+\s+always;", rate_limited_block, re.M)
+    assert re.search(r"^\s*return\s+429\b", rate_limited_block, re.M)
+
+    for name, body in _proxied_locations(conf):
+        if name == "/":
+            continue
+        assert re.search(r"^\s*limit_req\s+zone=(api_outer|auth_outer)\b", body, re.M), (
+            f"location {name} must apply an outer limit_req bound"
+        )

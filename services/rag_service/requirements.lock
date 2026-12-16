@@ -515,7 +515,9 @@ opentelemetry-exporter-otlp-proto-common==1.45.3 \
 opentelemetry-exporter-otlp-proto-grpc==1.45.3 \
     --hash=sha256:4f81254adc85c63a2119477483c49b1fdaaaa01f42391d6850273bae6424d69f \
     --hash=sha256:636cc0eea9e89e747e555e47a36f5f32e0ed15d331b7e16df4f4e53a197ad378
-    # via chromadb-client
+    # via
+    #   -r services/rag_service/requirements.txt
+    #   chromadb-client
 opentelemetry-proto==1.45.3 \
     --hash=sha256:2d73eba02afff4d353d07b6c185762cdbf7af8376dd9a6674296e32a9992e6d2 \
     --hash=sha256:5dcb9235a521ad06cdcf0931aa4c2bd51e620967925b567311a92180b79c9b49

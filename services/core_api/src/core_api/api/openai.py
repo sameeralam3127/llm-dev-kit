@@ -24,7 +24,7 @@ from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 
-from core_api.api.deps import CurrentWorkspaceDep, RequestIdDep, authenticated
+from core_api.api.deps import CurrentWorkspaceDep, RequestIdDep, authenticated, client_ip
 from core_api.domain.retrieval import ChatMessage, Citation
 from core_api.ports.models import Delta
 from core_api.services.chat import Answered, ChatService, PreparedChat
@@ -89,6 +89,9 @@ async def chat_completions(
     body: ChatCompletionIn, access: CurrentWorkspaceDep, request: Request, rid: RequestIdDep
 ) -> dict[str, Any] | StreamingResponse:
     """Answer from the workspace's documents, with citations."""
+    limiter = getattr(request.app.state, "rate_limits", None)
+    if limiter is not None:
+        await limiter.check("chat", user_id=access.user_id, client_ip=client_ip(request))
     with rag_stage("validation"):
         *history, last = body.messages
         if last.role != "user":

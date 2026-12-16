@@ -1,0 +1,31 @@
+{
+  "schema_version": 1,
+  "name": "redis",
+  "version": "0.1.0",
+  "kind": "rate_limiter",
+  "description": "Shared token-bucket rate limiter backed by Redis Lua scripts, failing open when Redis is unreachable.",
+  "permissions": ["network", "secrets"],
+  "config_schema": {
+    "type": "object",
+    "properties": {
+      "redis_url": {"type": "string", "minLength": 1},
+      "key_prefix": {"type": "string", "minLength": 1, "default": "ldk:rl:"},
+      "timeout_seconds": {"type": "number", "exclusiveMinimum": 0, "default": 0.5},
+      "buckets": {
+        "type": "object",
+        "additionalProperties": {
+          "type": "object",
+          "properties": {
+            "capacity": {"type": "integer", "minimum": 1},
+            "window_seconds": {"type": "number", "exclusiveMinimum": 0},
+            "refill_per_second": {"type": "number", "exclusiveMinimum": 0}
+          },
+          "required": ["capacity", "window_seconds"],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": ["redis_url"],
+    "additionalProperties": false
+  }
+}

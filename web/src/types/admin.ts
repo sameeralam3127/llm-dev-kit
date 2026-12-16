@@ -125,8 +125,8 @@ export interface AdminConfig {
   identity: { issuer: string; audience: string }
   /** The services this web app calls: the rag-service and model service, or core-api (lite profile). */
   services: { name: string; url: string }[]
-  /** What the app enforces today, read-only (see server/rate-limit.ts). */
-  rateLimits: { name: string; limit: number; windowSeconds: number; per: string }[]
+  /** What the app enforces today (see server/rate-limit.ts). */
+  rateLimits: { bucket?: string; name: string; limit: number; windowSeconds: number; per: string }[]
   /** Link to an external dashboard such as Grafana, when GRAFANA_URL is set. */
   dashboardUrl: string | null
   /** Data retention in days; 0 keeps data forever. */

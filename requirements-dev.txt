@@ -7,7 +7,7 @@
 -r services/core_api/requirements.txt
 -r services/ingest_worker/requirements.txt
 -r services/model_gateway/requirements.txt
-opentelemetry-exporter-otlp-proto-grpc>=1.45.2,<1.46
+opentelemetry-exporter-otlp-proto-grpc>=1.45.2,<1.47
 -r services/llm_service/requirements.txt
 -r services/rag_service/requirements.txt
 -r services/mcp_service/requirements.txt

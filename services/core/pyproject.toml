@@ -18,7 +18,7 @@ dependencies = [
 testing = ["pytest>=8"]
 # The SDK supplies background processors and the gRPC exporter sends all signals.
 # Match FastAPI 0.165's OpenTelemetry API compatibility range.
-telemetry = ["opentelemetry-exporter-otlp-proto-grpc>=1.45.2,<1.46"]
+telemetry = ["opentelemetry-exporter-otlp-proto-grpc>=1.45.2,<1.47"]
 
 [tool.setuptools.packages.find]
 where = ["src"]

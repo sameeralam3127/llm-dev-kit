@@ -6,6 +6,24 @@ release, `feat:` a minor one, and a breaking change a major one. Entries are
 written by [release-please](https://github.com/googleapis/release-please) from
 the [Conventional Commits](https://www.conventionalcommits.org) on `main`.
 
+## [1.4.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.3.0...v1.4.0) (2026-12-16)
+
+
+### Features
+
+* distributed rate limits, full OTel, prompt redaction, and document audit ([#243](https://github.com/sameeralam3127/llm-dev-kit/issues/243)) ([639d20a](https://github.com/sameeralam3127/llm-dev-kit/commit/639d20a39c02b27f8e617181185e58f3f21fcd8f))
+
+
+### Bug fixes
+
+* **deps:** bump node in /web in the base-images group across 1 directory ([#232](https://github.com/sameeralam3127/llm-dev-kit/issues/232)) ([e3dfd69](https://github.com/sameeralam3127/llm-dev-kit/commit/e3dfd69ec6f58e9dd8d5f841b6824c26334bba19))
+* **deps:** bump the web-minor-and-patch group in /web with 20 updates ([#234](https://github.com/sameeralam3127/llm-dev-kit/issues/234)) ([916868a](https://github.com/sameeralam3127/llm-dev-kit/commit/916868a584fe786a4a4e9888447bb750aa745b15))
+* **deps:** update opentelemetry-api requirement ([#236](https://github.com/sameeralam3127/llm-dev-kit/issues/236)) ([26edacf](https://github.com/sameeralam3127/llm-dev-kit/commit/26edacfc4a5b5584c271785c6ed0cec42aeefdc9))
+* **deps:** update opentelemetry-api requirement in /services ([#237](https://github.com/sameeralam3127/llm-dev-kit/issues/237)) ([a628e3d](https://github.com/sameeralam3127/llm-dev-kit/commit/a628e3da94edc810c1017447958ecb3ec9a611dd))
+* **deps:** update opentelemetry-api requirement in /services/core ([#238](https://github.com/sameeralam3127/llm-dev-kit/issues/238)) ([bd743df](https://github.com/sameeralam3127/llm-dev-kit/commit/bd743df2a2b819900e28a2d1b86939d0cb95f628))
+* **deps:** update opentelemetry-api requirement in /services/core_api ([#240](https://github.com/sameeralam3127/llm-dev-kit/issues/240)) ([892469a](https://github.com/sameeralam3127/llm-dev-kit/commit/892469ab6c2b87933e13da354c796638f4d6d4da))
+* **deps:** update opentelemetry-exporter-otlp-proto-grpc requirement ([#235](https://github.com/sameeralam3127/llm-dev-kit/issues/235)) ([90d1c9c](https://github.com/sameeralam3127/llm-dev-kit/commit/90d1c9c4e60dff7784c7b8ae8e6ce422dedd3a3d))
+
 ## [1.3.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.2.0...v1.3.0) (2026-12-13)
 
 

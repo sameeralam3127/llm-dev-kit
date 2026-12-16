@@ -1,6 +1,6 @@
 [project]
 name = "llm-dev-kit"
-version = "1.3.0"
+version = "1.4.0"
 description = "Local-first microservices LLM development kit: offline Ollama plus cloud providers via LiteLLM, RAG, Next.js chat UI, and an Nginx gateway."
 readme = "README.md"
 requires-python = ">=3.12"

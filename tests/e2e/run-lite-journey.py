@@ -292,6 +292,23 @@ def main() -> int:
             f"missing {sorted(missing)}"
         )
 
+    creds_out = os.environ.get("E2E_CREDENTIALS_OUT")
+    if creds_out:
+        creds_path = Path(creds_out)
+        creds_path.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(
+            {
+                "email": email,
+                "password": password,
+                "phrase": phrase,
+                "documentTitle": "lite-journey.pdf",
+            }
+        )
+        fd = os.open(creds_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(payload)
+        os.chmod(creds_path, 0o600)
+
     print(
         f"Lite journey passed: registered admin {email}, indexed {ready_doc['chunks']} chunk(s), "
         "received a cited SSE answer, verified cloud model refusals (403), "

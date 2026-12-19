@@ -4,7 +4,7 @@
 PYTHON ?= python
 
 .DEFAULT_GOAL := help
-.PHONY: help install lock lock-check audit-deps lint typecheck test test-python test-web build-web check up down wipe smoke gateway-check replica-check backup restore restore-check quickstart e2e lite-secrets lite-up lite-down lite-wipe lite-backup lite-restore lite-smoke
+.PHONY: help install lock lock-check audit-deps lint typecheck test test-python test-web build-web check up down wipe smoke gateway-check replica-check backup restore restore-check quickstart e2e lite-secrets lite-up lite-down lite-wipe lite-backup lite-restore lite-restore-check lite-smoke
 
 help: ## List the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -97,6 +97,9 @@ lite-backup: ## Back up the v3 lite Postgres database (app + core schemas) into 
 lite-restore: ## Restore ARCHIVE=backups/<file>.dump[.enc] into a fresh v3 lite stack
 	@test -n "$(ARCHIVE)" || { echo "usage: make lite-restore ARCHIVE=backups/<file>.dump[.enc]"; exit 1; }
 	scripts/restore-lite.sh "$(ARCHIVE)"
+
+lite-restore-check: ## Back up (encrypted), wipe, restore and verify RAG on the v3 lite stack
+	scripts/restore-lite-check.sh
 
 lite-smoke: ## Smoke test the running v3 lite stack (auth, 401s, sovereign egress, secrets)
 	COMPOSE="docker compose -p llm-dev-kit-lite -f compose.lite.yml" scripts/smoke-lite.sh

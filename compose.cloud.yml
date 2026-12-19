@@ -1,0 +1,24 @@
+# Opt-in cloud egress overlay for the v3 Compose stack (compose.lite.yml).
+#
+#   docker compose -f compose.lite.yml -f compose.cloud.yml up -d
+#
+# Attaches only `model-gateway` to the routable `lite-egress` network and
+# switches SOVEREIGN_MODE off (unless overridden) so cloud provider APIs can be
+# reached. Deliberately not named docker-compose.override.yml so plain
+# `compose.lite.yml` keeps every backend container strictly on the
+# `internal: true` network with zero outbound route. Publishes no ports of its
+# own and leaves all other services untouched.
+services:
+  model-gateway:
+    environment:
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-false}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    networks:
+      - lite-internal
+      - lite-egress
+
+networks:
+  lite-egress:
+    name: llm-dev-kit-lite-egress

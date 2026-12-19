@@ -80,6 +80,7 @@ def test_lite_stack_is_hardened_and_isolated() -> None:
     lite = yaml.safe_load((ROOT / "compose.lite.yml").read_text())
     services = lite["services"]
     assert lite["networks"]["lite-internal"]["internal"] is True
+    assert "lite-egress" not in lite["networks"]
 
     secret_env_keys = {
         "AUTH_SECRET",
@@ -122,8 +123,96 @@ def test_lite_stack_is_hardened_and_isolated() -> None:
         if name == "edge":
             assert nets <= {"lite-internal", "lite-edge"}
         elif name == "model-gateway":
-            assert nets <= {"lite-internal", "lite-egress"}
+            assert nets == {"lite-internal"}, (
+                "model-gateway must sit strictly on lite-internal "
+                "unless layered with compose.cloud.yml"
+            )
         else:
+            assert nets == {"lite-internal"}, f"{name} must not attach to non-internal networks"
+
+
+@pytest.mark.parametrize(
+    "overlay_rel",
+    ["compose.cloud.yml", "deploy/compose.cloud.yml"],
+)
+def test_cloud_overlay_only_gives_model_gateway_egress(overlay_rel: str) -> None:
+    """The opt-in cloud overlay only grants egress to model-gateway and publishes no ports."""
+    overlay = yaml.safe_load((ROOT / overlay_rel).read_text())
+    services = overlay.get("services") or {}
+    assert set(services) == {"model-gateway"}, (
+        f"{overlay_rel} must only configure model-gateway, got {sorted(services)}"
+    )
+    gw = services["model-gateway"]
+    assert not gw.get("ports"), f"{overlay_rel} must not publish ports"
+    assert set(gw.get("networks") or []) == {"lite-internal", "lite-egress"}
+    assert set(overlay.get("networks") or {}) == {"lite-egress"}
+
+
+def test_deploy_compose_is_production_shaped() -> None:
+    """deploy/compose.yml uses published images, zero bind mounts, and no default egress."""
+    deploy = yaml.safe_load((ROOT / "deploy/compose.yml").read_text())
+    services = deploy["services"]
+    assert deploy["networks"]["lite-internal"]["internal"] is True
+    assert "lite-egress" not in deploy["networks"]
+
+    secret_env_keys = {
+        "AUTH_SECRET",
+        "API_KEY_PEPPER",
+        "DATABASE_URL",
+        "MIGRATION_DATABASE_URL",
+        "MODEL_GATEWAY_TOKEN",
+        "WEB_SERVICE_TOKEN",
+        "CORE_API_TOKEN",
+        "INGEST_WORKER_TOKEN",
+        "POSTGRES_PASSWORD",
+        "REDIS_PASSWORD",
+        "REDIS_URL",
+    }
+    for name, svc in services.items():
+        assert "build" not in svc, f"{name} must use a published image, not build:"
+        assert svc.get("image"), f"{name} must declare image:"
+        for vol in svc.get("volumes") or []:
+            if isinstance(vol, dict):
+                assert vol.get("type") != "bind", f"{name} must not use bind mount {vol!r}"
+            else:
+                src = str(vol).split(":", 1)[0]
+                assert not src.startswith(("/", ".", "~")), (
+                    f"{name} must not bind-mount host path {vol!r}"
+                )
+        assert svc.get("read_only") is True, f"{name} must set read_only: true"
+        assert svc.get("user") and svc["user"] not in {"root", "0", "0:0"}, (
+            f"{name} must run as a non-root user"
+        )
+        assert "ALL" in (svc.get("cap_drop") or []), f"{name} must drop ALL capabilities"
+        assert "no-new-privileges:true" in (svc.get("security_opt") or []), (
+            f"{name} must set no-new-privileges:true"
+        )
+        logging = svc.get("logging") or {}
+        options = logging.get("options") or {}
+        assert logging.get("driver") == "json-file", f"{name}: no log rotation"
+        assert _default(str(options.get("max-size", ""))) == "10m", name
+        assert _default(str(options.get("max-file", ""))) == "3", name
+        limits = ((svc.get("deploy") or {}).get("resources") or {}).get("limits") or {}
+        assert limits.get("cpus"), f"{name} must set deploy.resources.limits.cpus"
+        assert limits.get("memory"), f"{name} must set deploy.resources.limits.memory"
+        if name != "core-migrate":
+            assert svc.get("healthcheck"), f"{name} must define a healthcheck"
+        env = svc.get("environment") or {}
+        assert not (set(env) & secret_env_keys), (
+            f"{name} must load secrets from Docker secrets, not environment"
+        )
+        nets = set(svc.get("networks") or [])
+        assert "lite-internal" in nets
+        assert "lite-egress" not in nets
+        if name == "edge":
+            assert nets <= {"lite-internal", "lite-edge"}
+            ports = svc.get("ports") or []
+            assert ports, "edge must publish its port"
+            assert all(_host_ip(p) == "127.0.0.1" for p in ports), (
+                f"edge ports must default to 127.0.0.1, got {ports!r}"
+            )
+        else:
+            assert not svc.get("ports"), f"{name} must not publish ports"
             assert nets == {"lite-internal"}, f"{name} must not attach to non-internal networks"
 
 

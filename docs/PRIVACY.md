@@ -13,11 +13,11 @@ service topology, see [ARCHITECTURE.md](ARCHITECTURE.md) and
 
 ## What stays local vs. what can leave the machine
 
-| Capability | v1 default (`docker-compose.yml`) | v3 stack (`compose.lite.yml`) |
+| Capability | v1 default (`docker-compose.yml`) | v3 stack (`compose.lite.yml` / `deploy/compose.yml`) |
 | --- | --- | --- |
-| **Default (`SOVEREIGN_MODE=true`)** | `llm-service` refuses cloud providers and Ollama cloud models; traffic stays on your machine and configured `OLLAMA_HOST` | `model-gateway` is the sole model caller, refuses cloud providers and Ollama cloud models, and does not import `litellm`. All other application services sit on `lite-internal` (`internal: true`) with no outbound route |
-| **Network boundary** | Services share the default bridge network `llm-dev-kit-network`; `llm-service` reaches host Ollama via `host.docker.internal` | `edge` binds `127.0.0.1:8080` only. `web`, `core-api`, `ingest-worker`, `postgres`, `core-migrate`, `ollama`, and `redis` attach only to `lite-internal` (`internal: true`). Only `model-gateway` attaches to `lite-egress` |
-| **Opted-in cloud mode (`SOVEREIGN_MODE=false`)** | Setting provider keys (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`) or `ALLOW_REQUEST_API_KEYS=true` routes those chat calls to the provider through LiteLLM | Only `model-gateway` loads cloud plugins for configured keys; every external call is recorded in `core.audit_events` with `egress = true` |
+| **Default (`SOVEREIGN_MODE=true`)** | `llm-service` refuses cloud providers and Ollama cloud models; traffic stays on your machine and configured `OLLAMA_HOST` | `model-gateway` is the sole model caller, refuses cloud providers and Ollama cloud models, and does not import `litellm`. Every backend container, including `model-gateway`, sits on `lite-internal` (`internal: true`) with no outbound route |
+| **Network boundary** | Services share the default bridge network `llm-dev-kit-network`; `llm-service` reaches host Ollama via `host.docker.internal` | `edge` binds `127.0.0.1:8080` only. `web`, `core-api`, `ingest-worker`, `postgres`, `core-migrate`, `ollama`, `redis`, and `model-gateway` attach only to `lite-internal` (`internal: true`) by default. `lite-egress` is attached solely to `model-gateway` when layering the opt-in `compose.cloud.yml` (or `deploy/compose.cloud.yml`) overlay |
+| **Opted-in cloud mode (`SOVEREIGN_MODE=false`)** | Setting provider keys (`OPENAI_API_KEY`, `GEMINI_API_KEY`, `ANTHROPIC_API_KEY`) or `ALLOW_REQUEST_API_KEYS=true` routes those chat calls to the provider through LiteLLM | Layering `compose.cloud.yml` (or `deploy/compose.cloud.yml`) attaches `lite-egress` to `model-gateway` for outbound provider calls; only `model-gateway` loads cloud plugins for configured keys, and every external call is recorded in `core.audit_events` with `egress = true` |
 | **External sign-in (optional)** | Setting `AUTH_GOOGLE_*`, `AUTH_KEYCLOAK_*`, `AUTH_OIDC_*`, or adding a provider in **Admin → Sign-in providers** sends sign-in traffic to the identity provider you configure | Same when configured in `web` |
 | **Observability (optional)** | `OTEL_SDK_DISABLED=true` by default; the `observability` profile uses an `internal: true` network | `OTEL_SDK_DISABLED=true` by default. Even when enabled, `SOVEREIGN_MODE=true` restricts OTLP destinations to literal loopback and the private `otel-collector` service alias (see [docs/v3/OBSERVABILITY.md](v3/OBSERVABILITY.md)) |
 | **Prompt logging** | `DEBUG_LOG_PROMPTS=false` by default; prompts are not written to logs unless explicitly enabled | Same |
@@ -26,6 +26,12 @@ service topology, see [ARCHITECTURE.md](ARCHITECTURE.md) and
 > `lite-internal` (CPU-only on macOS). Pointing `OLLAMA_HOST` at host Ollama via
 > `host.docker.internal` restores GPU acceleration but trades network-level
 > isolation for code-level enforcement only.
+>
+> **Production-shaped deployments:** `deploy/compose.yml` provides the
+> image-based equivalent of `compose.lite.yml` with the same `lite-internal`
+> default, paired with the opt-in `deploy/compose.cloud.yml` egress overlay for
+> `model-gateway`. GHCR publishing for the v3 service images lands with
+> `2.0.0`.
 
 ---
 
@@ -141,12 +147,13 @@ Run the static and runtime checks included in the repository:
    ```
 
 3. **Runtime `lite` stack smoke test** (confirms `Internal=true` on attached
-   networks, verifies external DNS and TCP both fail inside `core-api` and
-   `ingest-worker`, checks `model-gateway` `/health` reports
-   `"sovereign_mode":true`, confirms live HTTP `403` refusal of `openai/gpt-4o`
-   and `llama3.1-cloud`, and checks container `Config.Env` across `edge`, `web`,
-   `core-migrate`, `core-api`, `model-gateway`, `ingest-worker`, and `postgres`
-   for leaked secrets):
+   networks, verifies external DNS and TCP both fail inside `core-api`,
+   `ingest-worker`, and `model-gateway`—unless `SMOKE_ALLOW_EGRESS=1` is set to
+   skip `model-gateway` for the opt-in cloud overlay—checks `model-gateway`
+   `/health` reports `"sovereign_mode":true`, confirms live HTTP `403` refusal
+   of `openai/gpt-4o` and `llama3.1-cloud`, and checks container `Config.Env`
+   across `edge`, `web`, `core-migrate`, `core-api`, `model-gateway`,
+   `ingest-worker`, and `postgres` for leaked secrets):
 
    ```bash
    make lite-smoke
@@ -170,4 +177,14 @@ Run the static and runtime checks included in the repository:
    docker compose -p llm-dev-kit-lite -f compose.lite.yml exec postgres \
      psql -U postgres -d llm_dev_kit \
      -c "SELECT occurred_at, actor, action, model, egress FROM core.audit_events WHERE egress = true;"
+   ```
+
+6. **Encrypted backup, wipe, restore, and RAG verification** (runs an encrypted
+   backup → wipe → restore → sign-in → RAG query cycle; also exercised in CI's
+   `lite-stack` job—see [docs/backup.md](backup.md)):
+
+   ```bash
+   make lite-restore-check
+   # or directly:
+   scripts/restore-lite-check.sh
    ```

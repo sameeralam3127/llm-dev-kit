@@ -10,9 +10,9 @@ LLM Dev Kit ships two runnable Docker Compose stacks in this repository:
 | Background ingestion | `ingest-worker` (`FOR UPDATE SKIP LOCKED` Postgres job queue) | Synchronous HTTP in `rag-service` |
 | Model access | `model-gateway` (sole model caller, `SOVEREIGN_MODE=true`, DB audit) | `llm-service` |
 | System of record | Postgres 16 + pgvector (`app` + `core` schemas, least-privilege roles) | SQLite + ChromaDB + Redis |
-| Network isolation | `lite-internal` (`internal: true`); `model-gateway` on `lite-egress` | Compose default bridge network |
+| Network isolation | `lite-internal` (`internal: true`) for all backend services including `model-gateway`; `lite-egress` only with opt-in `compose.cloud.yml` | Compose default bridge network |
 
-v1 remains the default for `docker compose up` until `2.0.0`; `compose.lite.yml` runs the v3 stack alongside it with its own Postgres volume and Docker secrets.
+v1 remains the default for `docker compose up` until `2.0.0`; `compose.lite.yml` runs the v3 stack alongside it with its own Postgres volume and Docker secrets. For production-shaped deployments, `deploy/compose.yml` provides the image-based equivalent (GHCR v3 image publishing lands with `2.0.0`), paired with the opt-in `deploy/compose.cloud.yml` overlay mirroring `compose.cloud.yml`.
 
 ---
 
@@ -32,12 +32,13 @@ flowchart LR
   I -->|chunk embeddings| G
   G -->|audit every call| PG
   G --> O[Ollama]
-  G -. blocked when SOVEREIGN_MODE=true .-> CL[Cloud providers]
+  G -. opt-in compose.cloud.yml .-> CL[Cloud providers]
 
   subgraph internal [lite-internal: internal: true, no outbound route]
     W
     C
     I
+    G
     PG
     O
   end
@@ -123,7 +124,7 @@ One Postgres 16 + pgvector database holds two isolated schemas:
 
 - **Docker secrets, not environment variables:** Passwords, database URLs, `AUTH_SECRET`, `API_KEY_PEPPER`, `WEB_SERVICE_TOKEN`, `CORE_API_TOKEN`, and `INGEST_WORKER_TOKEN` are mounted under `/run/secrets/` via Compose `secrets:` (`scripts/init-secrets.sh` generates local files under `./secrets/`).
 - **Read-only root filesystems & dropped capabilities:** Every service in `compose.lite.yml` sets `read_only: true`, a non-root `user`, `cap_drop: [ALL]`, and `no-new-privileges:true`, using bounded `tmpfs` mounts only where runtime temp files are required.
-- **Egress isolation (`SOVEREIGN_MODE=true`):** `web`, `core-api`, `ingest-worker`, `postgres`, and `ollama` sit solely on `lite-internal` (`internal: true`). Only `model-gateway` attaches to `lite-egress`, and in sovereign mode it neither loads cloud plugins nor permits `-cloud` models.
+- **Egress isolation (`SOVEREIGN_MODE=true`):** `web`, `core-api`, `ingest-worker`, `postgres`, `redis`, `ollama`, and `model-gateway` sit solely on `lite-internal` (`internal: true`) by default in `compose.lite.yml` and `deploy/compose.yml`. `lite-egress` is attached to `model-gateway` only when layering the opt-in `compose.cloud.yml` (or `deploy/compose.cloud.yml`) overlay, and in sovereign mode `model-gateway` neither loads cloud plugins nor permits `-cloud` models.
 - **Telemetry kill list:** `DO_NOT_TRACK`, Next.js telemetry, `HF_HUB_DISABLE_TELEMETRY`, `ANONYMIZED_TELEMETRY`, `OTEL_SDK_DISABLED`, and `LITELLM_LOCAL_MODEL_COST_MAP` are disabled by default in every image.
 
 See [PRIVACY.md](PRIVACY.md) for the privacy model, telemetry kill list, data inventory, and verification commands, and the Architecture Decision Records in [`docs/adr/`](adr/):

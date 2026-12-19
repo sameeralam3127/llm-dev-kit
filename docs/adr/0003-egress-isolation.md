@@ -11,10 +11,10 @@ Users running local models on sensitive documents need verifiable guarantees tha
 
 Enforce sovereignty in **three independent layers**:
 
-1. **Network isolation (`compose.lite.yml`):**
-   - `postgres`, `core-migrate`, `core-api`, `ingest-worker`, `web`, and `ollama` attach only to `lite-internal`, declared `internal: true`, giving them zero route to the internet.
+1. **Network isolation (`compose.lite.yml` and `deploy/compose.yml`):**
+   - Every backend container—`postgres`, `core-migrate`, `core-api`, `ingest-worker`, `web`, `ollama`, `redis`, and `model-gateway`—attaches only to `lite-internal`, declared `internal: true`, giving them zero route to the internet by default.
    - `edge` attaches to `lite-edge` (inbound `127.0.0.1:8080` only) and `lite-internal`.
-   - `model-gateway` is the sole application service attached to `lite-egress` alongside `lite-internal`.
+   - `lite-egress` is attached solely to `model-gateway` and only when an operator explicitly layers the opt-in `compose.cloud.yml` or `deploy/compose.cloud.yml` overlay.
 2. **Code-level enforcement (`SOVEREIGN_MODE=true` default):**
    - `model-gateway` is the only service allowed to load `LLM` and `EMBEDDER` plugins (`tests/test_architecture.py`).
    - When `SOVEREIGN_MODE=true`, `model-gateway` refuses all non-local models and Ollama `-cloud` models (`ldk_core.egress`), never registers cloud providers, and never even imports `ldk_plugin_litellm` / `litellm`.
@@ -25,5 +25,5 @@ Enforce sovereignty in **three independent layers**:
 
 ## Consequences
 
-- **Positive:** Compromising `web`, `core-api`, `ingest-worker`, or `postgres` gives an attacker no outbound network path to exfiltrate data; sovereign mode is verifiable both statically (Compose config + AST import tests) and dynamically (`scripts/smoke-lite.sh`).
+- **Positive:** Compromising any backend container—including `web`, `core-api`, `ingest-worker`, `postgres`, or `model-gateway` under the default stack—gives an attacker no outbound network path to exfiltrate data; sovereign mode is verifiable both statically (Compose config + AST import tests) and dynamically (`scripts/smoke-lite.sh`, which checks `model-gateway` for no egress unless `SMOKE_ALLOW_EGRESS=1` is set for the cloud overlay).
 - **Negative / Trade-offs:** On macOS, running `ollama` inside the `lite-internal` Docker network runs CPU-only; operators who want host GPU acceleration via `host.docker.internal` trade network-level isolation for code-level enforcement only.

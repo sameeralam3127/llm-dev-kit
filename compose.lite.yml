@@ -8,8 +8,11 @@
 # - Postgres 16 + pgvector is the single system of record (schemas `core` and `app`).
 # - Every service runs non-root, on a read-only root filesystem, with dropped
 #   capabilities and Docker secrets mounted under /run/secrets.
-# - Every container except `edge` (inbound :8080) and `model-gateway` (outbound
-#   only when SOVEREIGN_MODE=false) sits on the `internal: true` network.
+# - Every backend container (including `model-gateway`) sits strictly on the
+#   `internal: true` network with zero outbound route; only `edge` joins the
+#   ingress network (:8080). To grant `model-gateway` outbound egress for cloud
+#   providers, layer the opt-in overlay:
+#   docker compose -f compose.lite.yml -f compose.cloud.yml up -d
 
 x-python-healthcheck: &python-healthcheck
   interval: 15s
@@ -183,7 +186,6 @@ services:
           memory: 768M
     networks:
       - lite-internal
-      - lite-egress
     depends_on:
       core-migrate:
         condition: service_completed_successfully
@@ -474,5 +476,3 @@ networks:
   lite-internal:
     name: llm-dev-kit-lite-internal
     internal: true
-  lite-egress:
-    name: llm-dev-kit-lite-egress

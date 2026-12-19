@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Smoke test for the v3 `lite` stack (`compose.lite.yml`) through `edge`.
 # Verifies health, mandatory 401 authentication on `/v1` and `/api/v1`,
-# sovereign egress isolation on the internal network, and no secret leaks in
-# container environment metadata.
+# sovereign egress isolation on the internal network (including model-gateway
+# unless SMOKE_ALLOW_EGRESS=1), and no secret leaks in container environment
+# metadata.
 set -euo pipefail
 
 BASE="${BASE:-http://127.0.0.1:8080}"
 COMPOSE="${COMPOSE:-docker compose -f compose.lite.yml}"
 WAIT_SECONDS="${WAIT_SECONDS:-60}"
+SMOKE_ALLOW_EGRESS="${SMOKE_ALLOW_EGRESS:-0}"
 failures=0
 
 pass() { printf '  ok    %s\n' "$1"; }
@@ -147,6 +149,11 @@ except urllib.error.HTTPError as exc:
 
 check_no_egress core-api
 check_no_egress ingest-worker
+if [[ "$SMOKE_ALLOW_EGRESS" == "1" ]]; then
+  printf '  skip  model-gateway no-egress check (SMOKE_ALLOW_EGRESS=1)\n'
+else
+  check_no_egress model-gateway
+fi
 
 # Verify model-gateway reports sovereign_mode=true and refuses cloud models.
 gw_cid=$($COMPOSE ps -q model-gateway)

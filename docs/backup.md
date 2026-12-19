@@ -237,6 +237,26 @@ credentials. Never use it on an instance people use.
 
 Run it after changing how you back up, and every few months anyway.
 
+## Prove a backup restores (v3 lite stack)
+
+```bash
+make lite-restore-check           # scripts/restore-lite-check.sh
+```
+
+This exercises a full encrypted recovery drill against the v3 `lite` stack:
+
+1. creates an encrypted `pg_dump` backup (`app` and `core` schemas, including
+   `core.document_blobs` and `pgvector` embeddings in `core.chunks`);
+2. wipes the stack's database volume (preserving `./secrets/` and the encrypted
+   archive);
+3. restores the encrypted archive into the wiped stack;
+4. signs in and executes a RAG query to confirm accounts, uploaded documents,
+   embeddings, and cited retrieval all survive the round trip.
+
+Restore requires the original `./secrets/` and passphrase. CI runs this check
+automatically in the `lite-stack` job alongside `scripts/smoke-lite.sh` and
+`tests/e2e/run-lite-journey.py`.
+
 ## Protect the archives
 
 Backups hold personal data: names, email addresses, every chat, and the text of

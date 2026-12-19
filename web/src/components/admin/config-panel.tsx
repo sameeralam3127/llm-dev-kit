@@ -98,6 +98,16 @@ export function ConfigPanel({ config }: { config: AdminConfig }) {
         <Row label="Open registration" hint="ALLOW_REGISTRATION controls account creation through passwords and external providers. AUTH_SSO_CREATE_USERS can allow first-time internal SSO users when registration is closed.">
           <OnOff on={config.registrationOpen} />
         </Row>
+        <Row
+          label="Sovereign mode"
+          hint="SOVEREIGN_MODE: when enabled, cloud models and remote egress are blocked so prompts stay on this machine."
+        >
+          <StatusLabel
+            status={config.sovereignMode ? 'ok' : 'off'}
+            label={config.sovereignMode ? 'Enabled' : 'Disabled'}
+            className="text-sm text-foreground"
+          />
+        </Row>
         <Row label="Sign-in methods">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant="secondary" className="font-normal">Password</Badge>
@@ -235,7 +245,7 @@ const MODEL_GROUPS = [
   {
     id: 'provider',
     title: 'Cloud providers',
-    note: 'Always listed; they answer only with a key in .env or in the request.',
+    note: 'Blocked while sovereign mode is on. When SOVEREIGN_MODE=false, only server-side keys in .env are used; per-request keys are not accepted by model-gateway.',
   },
 ] as const
 

@@ -137,3 +137,70 @@ def test_cloud_plugins_load_only_when_allowed_and_keyed() -> None:
     assert names(OPENAI_API_KEY=CLOUD_KEY) == local
     assert names(SOVEREIGN_MODE=False) == local
     assert names(SOVEREIGN_MODE=False, OPENAI_API_KEY=CLOUD_KEY) == local | {"llm.openai"}
+
+
+def test_sovereign_mode_blocks_normalized_cloud_prefixes_and_multicolon_tags(
+    client, db_url, ollama, cloud
+) -> None:
+    for model in ("OpenAI/gpt-4o", " openai/gpt-4o", "foo:bar:cloud"):
+        res = client.post("/chat", json=chat(model), headers=as_core_api())
+        assert res.status_code == 403, res.text
+        assert res.json()["error"]["code"] == "forbidden"
+
+    assert cloud.calls == []
+    assert model_calls(ollama) == []
+    rows = audit_rows(db_url)
+    assert [(r["action"], r["model"], r["egress"]) for r in rows] == [
+        ("model.denied", "OpenAI/gpt-4o", False),
+        ("model.denied", " openai/gpt-4o", False),
+        ("model.denied", "foo:bar:cloud", False),
+    ]
+
+
+def test_sovereign_mode_refuses_cloud_embedder_at_runtime() -> None:
+    import asyncio
+
+    import pytest
+
+    from ldk_core.errors import ErrorCode, ServiceError
+    from model_gateway.domain.callers import ingest_worker
+    from model_gateway.gateway import CallContext, ModelGateway
+
+    class CloudEmbedder:
+        model = "embeddinggemma:cloud"
+        dimension = 768
+        called = False
+
+        async def embed(self, texts):
+            self.called = True
+            return [[0.0] * 768 for _ in texts]
+
+    class RecordingAudit:
+        def __init__(self) -> None:
+            self.events = []
+
+        async def record(self, event) -> None:
+            self.events.append(event)
+
+    embedder = CloudEmbedder()
+    audit = RecordingAudit()
+    gw = ModelGateway(llms={}, embedder=embedder, audit=audit, sovereign=True)
+    ctx = CallContext(service=ingest_worker(WORKER_TOKEN), request_id="req-emb-1")
+
+    with pytest.raises(ServiceError) as exc_info:
+        asyncio.run(gw.embed(["secret"], model=None, ctx=ctx))
+
+    assert exc_info.value.code is ErrorCode.FORBIDDEN
+    assert not embedder.called
+    assert len(audit.events) == 1
+    assert audit.events[0].action == "model.denied"
+    assert audit.events[0].egress is False
+    assert audit.events[0].model == "embeddinggemma:cloud"
+
+
+def test_health_reports_offline_ready(client, gateway) -> None:
+    assert client.get("/health").json()["offline_ready"] is True
+    with TestClient(gateway(sovereign=False, EMBED_MODEL="embeddinggemma:cloud")) as c:
+        health = c.get("/health").json()
+        assert health["sovereign_mode"] is False
+        assert health["offline_ready"] is False

@@ -4,7 +4,7 @@
 PYTHON ?= python
 
 .DEFAULT_GOAL := help
-.PHONY: help install lock lock-check audit-deps lint typecheck test test-python test-web build-web check up down smoke gateway-check replica-check backup restore restore-check quickstart e2e lite-secrets lite-up lite-down lite-smoke
+.PHONY: help install lock lock-check audit-deps lint typecheck test test-python test-web build-web check up down wipe smoke gateway-check replica-check backup restore restore-check quickstart e2e lite-secrets lite-up lite-down lite-wipe lite-backup lite-restore lite-smoke
 
 help: ## List the targets
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F':.*## ' '{printf "  make %-13s %s\n", $$1, $$2}'
@@ -55,6 +55,9 @@ up: ## Build and start the stack, waiting until every service is healthy
 down: ## Stop the stack and remove containers left behind by removed services (volumes are kept)
 	docker compose down --remove-orphans
 
+wipe: ## Stop the stack and remove containers, networks, and named volumes (keeps ./secrets and .env)
+	scripts/wipe.sh
+
 smoke: ## Read-only smoke test of the running stack, through the gateway
 	scripts/smoke.sh
 
@@ -67,8 +70,8 @@ replica-check: ## Kill one rag-service replica and check the gateway fails over 
 backup: ## Back up the running stack into backups/ (Chroma pauses for seconds; see docs/backup.md)
 	scripts/backup.sh
 
-restore: ## Restore ARCHIVE=backups/<file>.tar.gz into a fresh stack
-	@test -n "$(ARCHIVE)" || { echo "usage: make restore ARCHIVE=backups/<file>.tar.gz"; exit 1; }
+restore: ## Restore ARCHIVE=backups/<file>.tar.gz[.enc] into a fresh stack
+	@test -n "$(ARCHIVE)" || { echo "usage: make restore ARCHIVE=backups/<file>.tar.gz[.enc]"; exit 1; }
 	scripts/restore.sh "$(ARCHIVE)"
 
 restore-check: ## Back up, restore into a throwaway stack and compare (see docs/backup.md)
@@ -84,6 +87,16 @@ lite-up: lite-secrets ## Build and start the v3 lite stack (Postgres, core-api, 
 
 lite-down: ## Stop the v3 lite stack (volumes and ./secrets are kept)
 	docker compose -p llm-dev-kit-lite -f compose.lite.yml down --remove-orphans
+
+lite-wipe: ## Stop the v3 lite stack and remove containers, networks, and named volumes (keeps ./secrets and .env)
+	COMPOSE="docker compose -p llm-dev-kit-lite -f compose.lite.yml" scripts/wipe.sh
+
+lite-backup: ## Back up the v3 lite Postgres database (app + core schemas) into backups/
+	scripts/backup-lite.sh
+
+lite-restore: ## Restore ARCHIVE=backups/<file>.dump[.enc] into a fresh v3 lite stack
+	@test -n "$(ARCHIVE)" || { echo "usage: make lite-restore ARCHIVE=backups/<file>.dump[.enc]"; exit 1; }
+	scripts/restore-lite.sh "$(ARCHIVE)"
 
 lite-smoke: ## Smoke test the running v3 lite stack (auth, 401s, sovereign egress, secrets)
 	COMPOSE="docker compose -p llm-dev-kit-lite -f compose.lite.yml" scripts/smoke-lite.sh

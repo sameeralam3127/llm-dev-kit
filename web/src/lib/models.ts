@@ -1,4 +1,8 @@
-const CLOUD_PROVIDER_PREFIXES = new Set([
+/**
+ * Prefixes that always identify a remote cloud provider (`openai/gpt-4o`, etc.),
+ * whether or not the provider is loaded in the backend.
+ */
+export const CLOUD_PROVIDERS = new Set([
   'openai',
   'anthropic',
   'gemini',
@@ -15,11 +19,15 @@ const CLOUD_PROVIDER_PREFIXES = new Set([
 
 /**
  * Ollama names the models it runs on ollama.com, not locally, with a `cloud`
- * tag or a `-cloud` suffix (`gpt-oss:120b-cloud`, `minimax-m2:cloud`). Same
- * rule as model-gateway's `is_ollama_cloud`.
+ * tag or a `-cloud` suffix (`gpt-oss:120b-cloud`, `minimax-m2:cloud`). Uses
+ * `lastIndexOf(':')` so multi-colon names like `foo:bar:cloud` or
+ * `registry:5000/model:cloud` keep their tag intact.
  */
 export function isOllamaCloud(id: string): boolean {
-  const [base = '', tag = ''] = id.trim().toLowerCase().split(':', 2)
+  const normalized = id.trim().toLowerCase()
+  const colon = normalized.lastIndexOf(':')
+  const base = colon >= 0 ? normalized.slice(0, colon) : normalized
+  const tag = colon >= 0 ? normalized.slice(colon + 1) : ''
   return tag === 'cloud' || tag.endsWith('-cloud') || base.endsWith('-cloud')
 }
 
@@ -27,6 +35,6 @@ export function isOllamaCloud(id: string): boolean {
 export function isLocalModel(id: string): boolean {
   const normalized = id.trim().toLowerCase()
   const slash = normalized.indexOf('/')
-  if (slash > 0 && CLOUD_PROVIDER_PREFIXES.has(normalized.slice(0, slash))) return false
+  if (slash > 0 && CLOUD_PROVIDERS.has(normalized.slice(0, slash))) return false
   return !isOllamaCloud(normalized)
 }

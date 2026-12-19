@@ -121,6 +121,8 @@ export interface UploadResult {
 export interface AdminConfig {
   publicUrl: string | null
   registrationOpen: boolean
+  /** True unless SOVEREIGN_MODE is explicitly set to `false`. */
+  sovereignMode: boolean
   defaultModel: string
   identity: { issuer: string; audience: string }
   /** The services this web app calls: the rag-service and model service, or core-api (lite profile). */

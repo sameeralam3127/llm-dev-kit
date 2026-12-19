@@ -93,6 +93,34 @@ def test_http_and_stream_failures_omit_backend_details() -> None:
     asyncio.run(check())
 
 
+@pytest.mark.parametrize(
+    ("status", "expected_code"),
+    [
+        (403, ErrorCode.FORBIDDEN),
+        (401, ErrorCode.UNAUTHORIZED),
+        (400, ErrorCode.INVALID_REQUEST),
+        (500, ErrorCode.UPSTREAM_ERROR),
+    ],
+)
+def test_generate_stream_preserves_4xx_status_codes(status: int, expected_code: ErrorCode) -> None:
+    def handle(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(status, json={"error": {"message": "synthetic-secret-detail"}})
+
+    async def check() -> None:
+        client = LLMServiceClient("http://llm.test", 5, transport=httpx.MockTransport(handle))
+        try:
+            with pytest.raises(ServiceError) as exc_info:
+                async for _ in client.generate_stream("prompt"):
+                    pass
+            assert exc_info.value.code is expected_code
+            assert exc_info.value.message == f"LLM service stream failed (HTTP {status})"
+            assert "synthetic-secret-detail" not in exc_info.value.message
+        finally:
+            await client.close()
+
+    asyncio.run(check())
+
+
 # ------------------------------------------------------------------ batching
 # A document's chunks go to llm-service in bounded batches, never as one
 # request that has to finish inside a single timeout.

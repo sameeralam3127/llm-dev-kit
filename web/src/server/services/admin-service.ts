@@ -213,31 +213,26 @@ async function getCoreHealth(adminId: string, coreApiUrl: string): Promise<Admin
     db.signingKey.findFirst({ orderBy: { createdAt: 'desc' }, select: { createdAt: true } }),
     observabilityCheck(),
   ])
-  const [models, documents] = workspace
-    ? await Promise.all([
-        backendOptions(adminId)
+  const [coreBody, models, documents] = await Promise.all([
+    json(core),
+    workspace
+      ? backendOptions(adminId)
           .then((options) =>
             getChatProvider().listModels({ ...options, signal: AbortSignal.timeout(CHECK_TIMEOUT_MS) }),
           )
-          .catch(() => null),
-        listTeamDocuments({ ...workspace, timeoutMs: CHECK_TIMEOUT_MS }).catch(() => null),
-      ])
-    : [null, null]
+          .catch(() => null)
+      : Promise.resolve(null),
+    workspace
+      ? listTeamDocuments({ ...workspace, timeoutMs: CHECK_TIMEOUT_MS }).catch(() => null)
+      : Promise.resolve(null),
+  ])
   const [users, chats, apiKeys] = counts
 
   const checks: HealthCheck[] = [
     { name: 'Web app', status: 'ok', detail: 'Serving this page; database reachable' },
     reachable('core-api', core, 'Answering'),
     observability,
-    models
-      ? { name: 'Models', status: 'ok', detail: `${plural(models.length, 'model')} through model-gateway` }
-      : {
-          name: 'Models',
-          status: 'down',
-          detail: workspace
-            ? 'core-api could not list models: model-gateway or Ollama unreachable'
-            : 'Not checked: core-api refused the web app',
-        },
+    coreModelsCheck(models, workspace !== null, coreBody),
     documentIndexCheck(documents, workspace !== null),
     { name: 'Answer cache', status: 'off', detail: 'core-api keeps no answer cache' },
     ...(ssoChecks.length
@@ -250,6 +245,41 @@ async function getCoreHealth(adminId: string, coreApiUrl: string): Promise<Admin
     checkedAt: new Date().toISOString(),
     checks,
     counts: { users, chats, apiKeys, indexedChunks: documents ? readyChunks(documents) : null },
+  }
+}
+
+/**
+ * Surface model-gateway's `sovereign_mode` and `offline_ready` flags when
+ * core-api includes them in its `/health` payload.
+ */
+function coreModelsCheck(
+  models: { length: number } | null,
+  acting: boolean,
+  coreBody: Record<string, unknown> | null,
+): HealthCheck {
+  if (!models) {
+    return {
+      name: 'Models',
+      status: 'down',
+      detail: acting
+        ? 'core-api could not list models: model-gateway or Ollama unreachable'
+        : 'Not checked: core-api refused the web app',
+    }
+  }
+  const base = `${plural(models.length, 'model')} through model-gateway`
+  const sovereignMode =
+    typeof coreBody?.['sovereign_mode'] === 'boolean' ? coreBody['sovereign_mode'] : null
+  const offlineReady =
+    typeof coreBody?.['offline_ready'] === 'boolean' ? coreBody['offline_ready'] : null
+  const notes: string[] = []
+  if (sovereignMode === true) notes.push('sovereign mode on')
+  if (sovereignMode === false) notes.push('sovereign mode off')
+  if (offlineReady === true) notes.push('offline ready')
+  if (offlineReady === false) notes.push('not offline ready')
+  return {
+    name: 'Models',
+    status: offlineReady === false ? 'degraded' : 'ok',
+    detail: notes.length ? `${base}; ${notes.join(', ')}` : base,
   }
 }
 
@@ -785,6 +815,7 @@ export function getConfig(): AdminConfig {
   return {
     publicUrl: env.AUTH_URL ?? null,
     registrationOpen: env.ALLOW_REGISTRATION,
+    sovereignMode: process.env.SOVEREIGN_MODE?.trim().toLowerCase() !== 'false',
     defaultModel: env.DEFAULT_MODEL,
     identity: { issuer: env.IDENTITY_ISSUER, audience: env.IDENTITY_AUDIENCE },
     services: env.CORE_API_URL

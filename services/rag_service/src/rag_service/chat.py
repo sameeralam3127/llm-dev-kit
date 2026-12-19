@@ -65,7 +65,12 @@ class RagPipeline:
         self.retriever = retriever
 
     async def prepare(
-        self, query: str, model: str | None, *, history: str | None = None
+        self,
+        query: str,
+        model: str | None,
+        *,
+        history: str | None = None,
+        skip_cache: bool = False,
     ) -> Prepared:
         """Look the question up in the cache, else retrieve and build the prompt.
 
@@ -74,10 +79,13 @@ class RagPipeline:
         """
         query = query.strip()
         question = query if not history else f"{history}\n\nCurrent question: {query}"
-        revision = await self.cache.revision()
-        cached = await self.cache.get(question, model, revision=revision)
-        if cached:
-            return Prepared(question=question, revision=revision, cached=cached)
+        if skip_cache:
+            revision: int | None = None
+        else:
+            revision = await self.cache.revision()
+            cached = await self.cache.get(question, model, revision=revision)
+            if cached:
+                return Prepared(question=question, revision=revision, cached=cached)
 
         embedding = await self.llm.embed_one(query)
         docs = await self.retriever.retrieve(embedding) if embedding else []
@@ -94,13 +102,14 @@ class RagPipeline:
         history: str | None = None,
     ) -> Answer:
         """The whole answer at once."""
-        prepared = await self.prepare(query, model, history=history)
+        skip_cache = api_key is not None
+        prepared = await self.prepare(query, model, history=history, skip_cache=skip_cache)
         if prepared.cached is not None:
             return Answer(prepared.cached, model or "", None, [], cached=True)
 
         result = await self.llm.generate(prepared.prompt, model=model, api_key=api_key)
         text = result.get("response", "")
-        if text:
+        if text and not skip_cache:
             await self.cache.set(prepared.question, model, text, revision=prepared.revision)
         return Answer(
             text,
@@ -127,7 +136,7 @@ class RagPipeline:
             parts.append(piece)
             yield piece
         text = "".join(parts)
-        if text:
+        if text and api_key is None:
             await self.cache.set(prepared.question, model, text, revision=prepared.revision)
 
 
@@ -170,7 +179,7 @@ async def stream_answer(
     """
     pipeline = RagPipeline(llm=llm, cache=cache, retriever=retriever)
     try:
-        prepared = await pipeline.prepare(query, model)
+        prepared = await pipeline.prepare(query, model, skip_cache=api_key is not None)
     except ServiceError as exc:
         yield json.dumps({"error": exc.message}) + "\n"
         return

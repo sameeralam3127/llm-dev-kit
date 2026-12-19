@@ -103,7 +103,7 @@ services:
       OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
       OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
       OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-15000}
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}redis:6379/0
       DEBUG_LOG_PROMPTS: ${DEBUG_LOG_PROMPTS:-false}
       DEFAULT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
       DATABASE_URL: file:/data/web.db
@@ -240,8 +240,10 @@ services:
       OTEL_TRACES_SAMPLER: ${OTEL_TRACES_SAMPLER:-parentbased_traceidratio}
       OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
       OTEL_METRIC_EXPORT_INTERVAL: ${OTEL_METRIC_EXPORT_INTERVAL:-15000}
+      # On by default: no model call leaves the machine (see .env.example).
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
       LLM_SERVICE_URL: http://llm-service:8010
-      REDIS_URL: redis://redis:6379/0
+      REDIS_URL: redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}redis:6379/0
       CHROMA_HOST: chroma
       CHROMA_PORT: 8000
       DEFAULT_CHAT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
@@ -274,7 +276,7 @@ services:
       LOG_FORMAT: ${LOG_FORMAT:-json}
       DEBUG_LOG_PROMPTS: ${DEBUG_LOG_PROMPTS:-false}
       OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
-      OTEL_SERVICE_NAME: rag-service
+      OTEL_SERVICE_NAME: mcp-service
       OTEL_RESOURCE_ATTRIBUTES: ${OTEL_RESOURCE_ATTRIBUTES:-}
       OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
       OTEL_EXPORTER_OTLP_PROTOCOL: grpc
@@ -302,13 +304,25 @@ services:
 
   # ----------------------------------------------------------- infrastructure
   # Redis, Chroma and Ollama are reachable only on the Compose network: the
-  # services talk to them by name, and none of them has authentication. For
+  # services talk to them by name. Redis enforces authentication whenever
+  # REDIS_PASSWORD is set in .env (optional for zero-config local runs). For
   # host access while debugging, see docs/setup.md ("Reaching Redis or Chroma
   # from the host").
   redis:
     logging: *default-logging
     image: redis:7.4.11-alpine
-    command: redis-server --save "" --appendonly no
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          umask 077
+          printf 'requirepass %s\n' "$$REDIS_PASSWORD" > /tmp/redis.conf
+          exec redis-server /tmp/redis.conf --save "" --appendonly no
+        fi
+        exec redis-server --save "" --appendonly no
     deploy:
       resources:
         reservations:
@@ -318,7 +332,14 @@ services:
           cpus: "0.5"
           memory: 512M
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test:
+        - CMD-SHELL
+        - |
+          if [ -n "$$REDIS_PASSWORD" ]; then
+            REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG
+          else
+            redis-cli ping | grep -q PONG
+          fi
       interval: 10s
       timeout: 3s
       retries: 10

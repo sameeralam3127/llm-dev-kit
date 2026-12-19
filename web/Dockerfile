@@ -56,6 +56,7 @@ RUN useradd --system --uid 1001 --create-home nextjs
 ENV NODE_ENV=production
 ENV NEXT_TELEMETRY_DISABLED=1
 ENV DO_NOT_TRACK=1
+ENV OTEL_SDK_DISABLED=true
 # The Prisma CLI (run by prisma/migrate.mjs) otherwise asks checkpoint.prisma.io
 # for updates on every run.
 ENV CHECKPOINT_DISABLE=1

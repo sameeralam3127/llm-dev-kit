@@ -134,6 +134,9 @@ def create_app(
         if models is None:
             gateway_models = GatewayModelClient(settings.model_gateway_url, token)
             owned.append(gateway_models)
+            app.state.gateway_health = gateway_models.health
+        else:
+            app.state.gateway_health = None
         app.state.chat = ChatService(
             index=store,
             embedder=embedder or gateway_embedder,
@@ -163,8 +166,15 @@ def create_app(
     install_service(app, service="core-api", settings=settings, telemetry=True)
 
     @app.get("/health")
-    async def health() -> dict[str, str]:
-        return {"status": "ok", "service": "core-api"}
+    async def health() -> dict[str, object]:
+        payload: dict[str, object] = {"status": "ok", "service": "core-api"}
+        probe = getattr(app.state, "gateway_health", None)
+        if probe is not None:
+            gw = await probe()
+            for key in ("sovereign_mode", "offline_ready"):
+                if isinstance(gw.get(key), bool):
+                    payload[key] = gw[key]
+        return payload
 
     app.include_router(workspaces.router)
     app.include_router(api_keys.router)

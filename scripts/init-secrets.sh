@@ -46,6 +46,10 @@ write_if_missing ingest_worker_database_url "postgresql://ldk_ingest_worker:${wo
 write_if_missing model_gateway_database_url "postgresql://ldk_model_gateway:${gw_db_pw}@postgres:5432/llm_dev_kit"
 write_if_missing web_database_url "postgresql://ldk_web:${web_db_pw}@postgres:5432/llm_dev_kit?schema=app"
 
+write_if_missing redis_password "$(rand_hex)"
+redis_pw=$(cat "$SECRETS_DIR/redis_password")
+write_if_missing redis_url "redis://:${redis_pw}@redis:6379/0"
+
 write_if_missing auth_secret "$(rand_b64)"
 write_if_missing api_key_pepper "$(rand_hex)"
 write_if_missing core_api_token "$(rand_hex)"

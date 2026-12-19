@@ -22,7 +22,7 @@ from ldk_core.observability.genai import observe_provider_calls
 from ldk_core.observability.telemetry import telemetry_enabled
 from ldk_core.ports import ChatMessage, CompletionRequest, Embedder, LLMProvider
 from model_gateway.domain.callers import Service
-from model_gateway.domain.egress import LOCAL_PROVIDER, Route, is_ollama_cloud, route
+from model_gateway.domain.egress import LOCAL_PROVIDER, Route, route
 
 _log = get_logger(__name__)
 _meter = metrics.get_meter(__name__)
@@ -170,19 +170,27 @@ class ModelGateway:
             raise bad_request(f"This gateway embeds with '{self._embedder.model}', not '{model}'")
         if not texts or len(texts) > self._embed_max_texts:
             raise bad_request(f"Send between 1 and {self._embed_max_texts} texts")
-        embed_egress = is_ollama_cloud(self._embedder.model)
+        target = route(self._embedder.model, self._cloud())
+        if target.egress and self.sovereign:
+            if telemetry_enabled():
+                _sovereign_rejections.add(1, {"gen_ai.operation.name": "embeddings"})
+            await self._deny(self._embedder.model, target, ctx)
+            raise ServiceError(
+                ErrorCode.FORBIDDEN,
+                f"Sovereign mode is on: '{self._embedder.model}' would send data off the network",
+            )
         await self._record(
             AuditEvent(
                 actor=ctx.actor,
                 action="model.embed",
                 workspace_id=ctx.workspace_id,
                 model=self._embedder.model,
-                egress=embed_egress,
+                egress=target.egress,
                 request_id=ctx.request_id,
                 detail={
                     "service": ctx.service.name,
                     "texts": len(texts),
-                    "stayed_local": not embed_egress,
+                    "stayed_local": not target.egress,
                 },
             )
         )

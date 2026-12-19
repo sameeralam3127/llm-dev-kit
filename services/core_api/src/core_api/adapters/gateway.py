@@ -153,6 +153,20 @@ class GatewayModelClient:
             models: list[str] = res.json()["models"]
             return models
 
+    async def health(self) -> dict[str, object]:
+        """Best-effort fetch of model-gateway's ``/health`` status fields."""
+        try:
+            res = await self._client.get("/health", timeout=2.0)
+        except httpx.HTTPError:
+            return {}
+        if res.is_error:
+            return {}
+        try:
+            data = res.json()
+        except ValueError:
+            return {}
+        return data if isinstance(data, dict) else {}
+
     def stream_chat(
         self, messages: Sequence[ChatMessage], *, model: str, caller: OnBehalfOf
     ) -> AsyncIterator[StreamEvent]:

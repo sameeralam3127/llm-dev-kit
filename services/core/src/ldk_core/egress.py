@@ -25,5 +25,8 @@ def is_ollama_cloud(model: str) -> bool:
     Ollama names them with a ``cloud`` tag or a ``-cloud`` suffix:
     ``gpt-oss:120b-cloud``, ``glm-4.6:cloud``, ``kimi-k2-cloud``.
     """
-    base, _, tag = model.strip().lower().partition(":")
+    normalized = model.strip().lower()
+    base, sep, tag = normalized.rpartition(":")
+    if not sep:
+        return normalized.endswith("-cloud")
     return tag == "cloud" or tag.endswith("-cloud") or base.endswith("-cloud")

@@ -176,6 +176,8 @@ MAX_EMBED_TEXTS = 256
 
 
 class EmbedRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
     texts: list[str] = Field(min_length=1, max_length=MAX_EMBED_TEXTS)
     model: str | None = None
 

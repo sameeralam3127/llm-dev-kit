@@ -6,6 +6,14 @@ release, `feat:` a minor one, and a breaking change a major one. Entries are
 written by [release-please](https://github.com/googleapis/release-please) from
 the [Conventional Commits](https://www.conventionalcommits.org) on `main`.
 
+## [1.5.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.4.0...v1.5.0) (2026-12-19)
+
+
+### Features
+
+* add cloud egress overlay, deploy/compose.yml, and lite restore-after-wipe CI ([#13](https://github.com/sameeralam3127/llm-dev-kit/issues/13)) ([#248](https://github.com/sameeralam3127/llm-dev-kit/issues/248)) ([1129f9d](https://github.com/sameeralam3127/llm-dev-kit/commit/1129f9dd3df503a940127ea176e23d24402c300d))
+* harden sovereign mode, backups, egress checks, and privacy docs ([#13](https://github.com/sameeralam3127/llm-dev-kit/issues/13)) ([#246](https://github.com/sameeralam3127/llm-dev-kit/issues/246)) ([0177b68](https://github.com/sameeralam3127/llm-dev-kit/commit/0177b682a80f70a1ef30e94484afb41a7c02f875))
+
 ## [1.4.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.3.0...v1.4.0) (2026-12-16)
 
 

@@ -4,6 +4,7 @@ import { z } from 'zod'
 
 const SECRET_KEYS = [
   'DATABASE_URL',
+  'REDIS_URL',
   'AUTH_SECRET',
   'AUTH_SECRET_PREVIOUS',
   'WEB_SERVICE_TOKEN',

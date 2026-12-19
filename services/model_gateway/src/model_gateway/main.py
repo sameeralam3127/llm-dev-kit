@@ -27,7 +27,7 @@ from ldk_core.ports import Embedder, LLMProvider
 from model_gateway import api
 from model_gateway.config import Settings
 from model_gateway.domain import callers
-from model_gateway.domain.egress import LOCAL_PROVIDER
+from model_gateway.domain.egress import LOCAL_PROVIDER, route
 from model_gateway.gateway import ModelGateway
 
 _log = get_logger(__name__)
@@ -146,6 +146,7 @@ def create_app(
             "status": "ok",
             "service": "model-gateway",
             "sovereign_mode": settings.sovereign_mode,
+            "offline_ready": settings.sovereign_mode or not route(settings.embed_model).egress,
         }
 
     app.include_router(api.router)

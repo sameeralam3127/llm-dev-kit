@@ -25,9 +25,16 @@ x-hardened: &hardened
   security_opt:
     - no-new-privileges:true
 
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+
 services:
   edge:
     <<: *hardened
+    logging: *default-logging
     build:
       context: .
       target: edge
@@ -37,6 +44,14 @@ services:
     tmpfs:
       - /tmp:uid=101,gid=101,mode=0700
       - /var/cache/nginx:uid=101,gid=101,mode=0700
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.1"
+          memory: 64M
+        limits:
+          cpus: "0.5"
+          memory: 128M
     networks:
       - lite-edge
       - lite-internal
@@ -51,6 +66,7 @@ services:
 
   postgres:
     <<: *hardened
+    logging: *default-logging
     image: pgvector/pgvector:0.8.1-pg16
     user: "999:999"
     environment:
@@ -66,6 +82,14 @@ services:
     tmpfs:
       - /var/run/postgresql:uid=999,gid=999,mode=0755
       - /tmp:uid=999,gid=999,mode=0777
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+        limits:
+          cpus: "2.0"
+          memory: 2048M
     networks:
       - lite-internal
     healthcheck:
@@ -79,6 +103,7 @@ services:
 
   core-migrate:
     <<: *hardened
+    logging: *default-logging
     build:
       context: .
       target: core-api
@@ -100,6 +125,14 @@ services:
         target: WEB_DB_PASSWORD
     tmpfs:
       - /tmp:size=32m,mode=1777
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.1"
+          memory: 128M
+        limits:
+          cpus: "1.0"
+          memory: 512M
     networks:
       - lite-internal
     depends_on:
@@ -109,6 +142,7 @@ services:
 
   model-gateway:
     <<: *hardened
+    logging: *default-logging
     build:
       context: .
       target: model-gateway
@@ -139,6 +173,14 @@ services:
         target: INGEST_WORKER_TOKEN
     tmpfs:
       - /tmp:size=64m,mode=1777
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+        limits:
+          cpus: "1.0"
+          memory: 768M
     networks:
       - lite-internal
       - lite-egress
@@ -152,6 +194,7 @@ services:
 
   core-api:
     <<: *hardened
+    logging: *default-logging
     build:
       context: .
       target: core-api
@@ -160,7 +203,6 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_FORMAT: ${LOG_FORMAT:-json}
       DEBUG_LOG_PROMPTS: ${DEBUG_LOG_PROMPTS:-false}
-      REDIS_URL: redis://redis:6379/0
       SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
       OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
       OTEL_SERVICE_NAME: core-api
@@ -179,6 +221,8 @@ services:
     secrets:
       - source: core_api_database_url
         target: DATABASE_URL
+      - source: redis_url
+        target: REDIS_URL
       - source: api_key_pepper
         target: API_KEY_PEPPER
       - source: core_api_token
@@ -187,6 +231,14 @@ services:
         target: WEB_SERVICE_TOKEN
     tmpfs:
       - /tmp:size=64m,mode=1777
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+        limits:
+          cpus: "1.5"
+          memory: 1536M
     networks:
       - lite-internal
     depends_on:
@@ -201,6 +253,7 @@ services:
 
   ingest-worker:
     <<: *hardened
+    logging: *default-logging
     build:
       context: .
       target: ingest-worker
@@ -227,6 +280,14 @@ services:
         target: MODEL_GATEWAY_TOKEN
     tmpfs:
       - /tmp:size=64m,mode=1777
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+        limits:
+          cpus: "1.0"
+          memory: 1024M
     networks:
       - lite-internal
     depends_on:
@@ -241,6 +302,7 @@ services:
 
   web:
     <<: *hardened
+    logging: *default-logging
     build:
       context: ./web
       args:
@@ -249,7 +311,6 @@ services:
     user: "1001:1001"
     environment:
       CORE_API_URL: http://core-api:8030
-      REDIS_URL: redis://redis:6379/0
       AUTH_URL: ${WEB_PUBLIC_URL:-http://localhost:8080}
       AUTH_TRUST_HOST: "true"
       ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
@@ -268,6 +329,8 @@ services:
     secrets:
       - source: web_database_url
         target: DATABASE_URL
+      - source: redis_url
+        target: REDIS_URL
       - source: auth_secret
         target: AUTH_SECRET
       - source: web_service_token
@@ -275,6 +338,14 @@ services:
     tmpfs:
       - /tmp:size=64m,mode=1777
       - /app/.next/cache:uid=1001,gid=1001,mode=0755
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+        limits:
+          cpus: "1.0"
+          memory: 768M
     networks:
       - lite-internal
     depends_on:
@@ -291,6 +362,7 @@ services:
 
   ollama:
     <<: *hardened
+    logging: *default-logging
     image: ollama/ollama:0.32.14
     user: "1000:1000"
     environment:
@@ -301,6 +373,14 @@ services:
       - lite_ollama_data:/ollama
     tmpfs:
       - /tmp:size=64m,mode=1777
+    deploy:
+      resources:
+        reservations:
+          cpus: "1.0"
+          memory: 1024M
+        limits:
+          cpus: "4.0"
+          memory: 6144M
     networks:
       - lite-internal
     healthcheck:
@@ -314,15 +394,33 @@ services:
 
   redis:
     <<: *hardened
+    logging: *default-logging
     image: redis:7.4.11-alpine
     user: "999:999"
-    command: redis-server --save "" --appendonly no --dir /tmp
+    command:
+      - sh
+      - -c
+      - |
+        umask 077
+        printf 'requirepass %s\n' "$$(cat /run/secrets/redis_password)" > /tmp/redis.conf
+        exec redis-server /tmp/redis.conf --save "" --appendonly no --dir /tmp
+    secrets:
+      - source: redis_password
+        target: redis_password
     tmpfs:
       - /tmp:uid=999,gid=999,mode=0700
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.1"
+          memory: 64M
+        limits:
+          cpus: "0.5"
+          memory: 512M
     networks:
       - lite-internal
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(cat /run/secrets/redis_password)\" redis-cli ping | grep -q PONG"]
       interval: 10s
       timeout: 3s
       retries: 10
@@ -351,6 +449,10 @@ secrets:
     file: ./secrets/model_gateway_database_url
   web_database_url:
     file: ./secrets/web_database_url
+  redis_password:
+    file: ./secrets/redis_password
+  redis_url:
+    file: ./secrets/redis_url
   auth_secret:
     file: ./secrets/auth_secret
   api_key_pepper:

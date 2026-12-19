@@ -1,4 +1,7 @@
 // @vitest-environment node
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const BASE = {
@@ -59,5 +62,20 @@ describe('retention settings', () => {
   it.each(['-1', '1.5', 'forever'])('refuse %s', async (value) => {
     const getEnv = await loadWith({ API_KEY_MAX_AGE_DAYS: value })
     expect(() => getEnv()).toThrow(/API_KEY_MAX_AGE_DAYS/)
+  })
+})
+
+describe('REDIS_URL secret loading', () => {
+  it('reads REDIS_URL from REDIS_URL_FILE when REDIS_URL is unset', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ldk-env-'))
+    try {
+      const secretFile = join(dir, 'redis_url')
+      writeFileSync(secretFile, 'redis://:secret@redis:6379/0\n', 'utf8')
+      vi.stubEnv('REDIS_URL', '')
+      const env = (await loadWith({ REDIS_URL_FILE: secretFile }))()
+      expect(env.REDIS_URL).toBe('redis://:secret@redis:6379/0')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

@@ -91,6 +91,8 @@ def test_lite_stack_is_hardened_and_isolated() -> None:
         "CORE_API_TOKEN",
         "INGEST_WORKER_TOKEN",
         "POSTGRES_PASSWORD",
+        "REDIS_PASSWORD",
+        "REDIS_URL",
     }
     for name, svc in services.items():
         assert svc.get("read_only") is True, f"{name} must set read_only: true"
@@ -101,6 +103,14 @@ def test_lite_stack_is_hardened_and_isolated() -> None:
         assert "no-new-privileges:true" in (svc.get("security_opt") or []), (
             f"{name} must set no-new-privileges:true"
         )
+        logging = svc.get("logging") or {}
+        options = logging.get("options") or {}
+        assert logging.get("driver") == "json-file", f"{name}: no log rotation"
+        assert _default(str(options.get("max-size", ""))) == "10m", name
+        assert _default(str(options.get("max-file", ""))) == "3", name
+        limits = ((svc.get("deploy") or {}).get("resources") or {}).get("limits") or {}
+        assert limits.get("cpus"), f"{name} must set deploy.resources.limits.cpus"
+        assert limits.get("memory"), f"{name} must set deploy.resources.limits.memory"
         if name != "core-migrate":
             assert svc.get("healthcheck"), f"{name} must define a healthcheck"
         env = svc.get("environment") or {}
@@ -187,3 +197,24 @@ def test_web_waits_for_its_schema_step() -> None:
     dockerfile = (ROOT / "web/Dockerfile").read_text()
     assert 'CMD ["node", "server.js"]' in dockerfile
     assert "db push" not in dockerfile.split("FROM base AS runtime")[1].split("CMD")[-1]
+
+
+def test_sovereign_mode_defaults_to_true() -> None:
+    """Every app/model service defaults SOVEREIGN_MODE to true in both stacks."""
+    expected = {
+        "docker-compose.yml": ("web", "llm-service", "rag-service"),
+        "compose.lite.yml": ("model-gateway", "core-api", "ingest-worker", "web"),
+    }
+    for filename, service_names in expected.items():
+        services = _services(ROOT / filename)
+        for name in service_names:
+            raw = str((services[name].get("environment") or {}).get("SOVEREIGN_MODE", ""))
+            assert _default(raw) == "true", (
+                f"{filename}: {name} must default SOVEREIGN_MODE to true (got {raw!r})"
+            )
+
+
+def test_mcp_service_otel_name() -> None:
+    """mcp must report its own OTEL_SERVICE_NAME rather than rag-service."""
+    mcp = _services(ROOT / "docker-compose.yml")["mcp"]
+    assert mcp["environment"]["OTEL_SERVICE_NAME"] == "mcp-service"

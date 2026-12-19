@@ -161,6 +161,12 @@ def test_embed_refuses_a_different_model(client) -> None:
     assert "embeds with 'nomic-embed-text'" in res.json()["error"]["message"]
 
 
+def test_embed_rejects_unexpected_fields(client) -> None:
+    res = client.post("/embed", json={"texts": ["a"], "api_key": "sk-caller"})
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "invalid_request"
+
+
 def test_validation_uses_the_envelope(client) -> None:
     res = client.post("/embed", json={"texts": []})
     assert res.status_code == 400
@@ -331,7 +337,17 @@ def test_sovereign_models_are_local_only(sovereign) -> None:
     assert sovereign.get("/models").json()["models"] == ["llama3.1"]
 
 
-@pytest.mark.parametrize("model", [CLOUD_OLLAMA, "openai/gpt-4o", "anthropic/claude-sonnet-5"])
+@pytest.mark.parametrize(
+    "model",
+    [
+        CLOUD_OLLAMA,
+        "foo:bar:cloud",
+        "openai/gpt-4o",
+        "OpenAI/gpt-4o",
+        " openai/gpt-4o",
+        "anthropic/claude-sonnet-5",
+    ],
+)
 @pytest.mark.parametrize("route", ["/generate", "/generate/stream"])
 def test_sovereign_refuses_models_that_leave_the_machine(
     sovereign, ollama: FakeOllama, cloud: FakeLiteLLM, route: str, model: str

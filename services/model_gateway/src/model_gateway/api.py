@@ -17,7 +17,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from devkit_common.streaming import ClosingStreamingResponse, close_stream
 from ldk_core.auth import bearer_token, forbidden, unauthorized
@@ -73,6 +73,8 @@ class MessageIn(BaseModel):
 class ChatIn(BaseModel):
     """``POST /chat``. Only streaming exists; ``stream`` is there to say so."""
 
+    model_config = ConfigDict(extra="forbid")
+
     model: str = Field(min_length=1, max_length=200)
     messages: list[MessageIn] = Field(min_length=1)
     stream: Literal[True] = True
@@ -80,6 +82,8 @@ class ChatIn(BaseModel):
 
 class EmbedIn(BaseModel):
     """``POST /embed``. The text count is capped by ``EMBED_MAX_TEXTS``."""
+
+    model_config = ConfigDict(extra="forbid")
 
     texts: list[str]
     model: str | None = None

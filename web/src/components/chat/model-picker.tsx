@@ -2,6 +2,7 @@
 
 import { Cpu } from 'lucide-react'
 
+import { Badge } from '@/components/ui/badge'
 import {
   Select,
   SelectContent,
@@ -13,7 +14,12 @@ import {
 } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useModels } from '@/hooks/use-models'
+import { isLocalModel, isOllamaCloud } from '@/lib/models'
 import type { ModelInfo } from '@/types/chat'
+
+function isRemoteModel(model: ModelInfo): boolean {
+  return isOllamaCloud(model.id) || !isLocalModel(model.id)
+}
 
 interface ModelPickerProps {
   value: string
@@ -56,11 +62,31 @@ export function ModelPicker({ value, onChange, disabled }: ModelPickerProps) {
         {Object.entries(grouped).map(([provider, entries]) => (
           <SelectGroup key={provider}>
             <SelectLabel className="capitalize">{provider}</SelectLabel>
-            {entries.map((model) => (
-              <SelectItem key={model.id} value={model.id} className="text-xs">
-                {model.label}
-              </SelectItem>
-            ))}
+            {entries.map((model) => {
+              const cloud = isRemoteModel(model)
+              return (
+                <SelectItem
+                  key={model.id}
+                  value={model.id}
+                  textValue={model.label}
+                  className="text-xs"
+                >
+                  <span className="inline-flex min-w-0 items-center gap-1.5">
+                    <span className="truncate">{model.label}</span>
+                    {cloud && (
+                      <Badge
+                        variant="outline"
+                        title="Runs outside this machine"
+                        className="shrink-0 px-1.5 py-0 text-[10px] font-normal leading-4 text-muted-foreground"
+                      >
+                        Cloud
+                        <span className="sr-only"> (leaves this machine)</span>
+                      </Badge>
+                    )}
+                  </span>
+                </SelectItem>
+              )
+            })}
           </SelectGroup>
         ))}
       </SelectContent>

@@ -36,21 +36,99 @@ def _compose_cmd() -> list[str]:
     return shlex.split(os.environ.get("COMPOSE", "docker compose -f compose.lite.yml"))
 
 
-def _web_container_id() -> str:
+def _container_id(service: str) -> str:
     result = subprocess.run(
-        [*_compose_cmd(), "ps", "-q", "web"],
+        [*_compose_cmd(), "ps", "-q", service],
         capture_output=True,
         text=True,
         check=True,
     )
     cid = result.stdout.strip()
     if not cid:
-        raise RuntimeError("web container is not running")
+        raise RuntimeError(f"{service} container is not running")
     return cid
 
 
+def _sql_quote(value: str) -> str:
+    return "'" + value.replace("'", "''") + "'"
+
+
+def _psql(sql: str) -> str:
+    pg_cid = _container_id("postgres")
+    result = subprocess.run(
+        [
+            "docker",
+            "exec",
+            pg_cid,
+            "psql",
+            "-U",
+            "postgres",
+            "-d",
+            "llm_dev_kit",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-At",
+            "-c",
+            sql,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        detail = result.stderr.strip() or result.stdout.strip()
+        raise RuntimeError(f"psql failed (exit {result.returncode}): {detail}")
+    return result.stdout.strip()
+
+
+def _assert_gateway_refuses(model: str, *, user_id: str, workspace_id: str) -> None:
+    core_cid = _container_id("core-api")
+    probe = (
+        "import json, pathlib, sys, urllib.error, urllib.request\n"
+        "token = pathlib.Path('/run/secrets/MODEL_GATEWAY_TOKEN').read_text().strip()\n"
+        "model, user_id, workspace_id = sys.argv[1:4]\n"
+        "payload = json.dumps({\n"
+        "    'model': model,\n"
+        "    'messages': [{'role': 'user', 'content': 'ping'}],\n"
+        "    'stream': True,\n"
+        "}).encode()\n"
+        "req = urllib.request.Request(\n"
+        "    'http://model-gateway:8010/chat',\n"
+        "    data=payload,\n"
+        "    headers={\n"
+        "        'Authorization': f'Bearer {token}',\n"
+        "        'Content-Type': 'application/json',\n"
+        "        'X-On-Behalf-Of': user_id,\n"
+        "        'X-Workspace-Id': workspace_id,\n"
+        "    },\n"
+        "    method='POST',\n"
+        ")\n"
+        "try:\n"
+        "    with urllib.request.urlopen(req, timeout=5) as resp:\n"
+        "        print(resp.status)\n"
+        "except urllib.error.HTTPError as exc:\n"
+        "    print(exc.code)\n"
+    )
+    result = subprocess.run(
+        ["docker", "exec", core_cid, "python", "-c", probe, model, user_id, workspace_id],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        raise RuntimeError(
+            f"model-gateway probe for {model!r} failed (exit {result.returncode}): "
+            f"{result.stderr.strip() or result.stdout.strip()}"
+        )
+    status = result.stdout.strip()
+    if status != "403":
+        raise RuntimeError(
+            f"Expected model-gateway to refuse {model!r} with HTTP 403, got {status!r}"
+        )
+
+
 def _issue_setup_code(email: str) -> str:
-    cid = _web_container_id()
+    cid = _container_id("web")
     result = subprocess.run(
         ["docker", "exec", "-t", cid, "node", "prisma/issue-admin-setup.mjs", email],
         capture_output=True,
@@ -75,6 +153,7 @@ def main() -> int:
     password = f"Lite-{secrets.token_hex(12)}-Pw1!"
     phrase = f"The lite journey phrase is cerulean beacon {suffix}."
 
+    start_audit_id = int(_psql("SELECT COALESCE(MAX(id), 0) FROM core.audit_events;"))
     setup_code = _issue_setup_code(email)
 
     with httpx.Client(base_url=base_url, timeout=30.0, trust_env=False) as client:
@@ -104,7 +183,8 @@ def main() -> int:
             raise RuntimeError(f"Sign-in failed ({signin.status_code}): {signin.text}")
 
         session = client.get("/api/auth/session").raise_for_status().json()
-        if not session.get("user", {}).get("id"):
+        user_id = session.get("user", {}).get("id")
+        if not user_id:
             raise RuntimeError(f"Expected signed-in session, got: {session}")
         overview = client.get("/api/admin/overview")
         if overview.status_code != 200:
@@ -168,9 +248,54 @@ def main() -> int:
                 f"Expected cited phrase in sources, got: {sources} (frames={frames})"
             )
 
+    workspace_id = _psql(
+        f"SELECT workspace_id FROM core.memberships WHERE user_id = {_sql_quote(user_id)} LIMIT 1;"
+    )
+    if not workspace_id:
+        raise RuntimeError(f"No workspace membership found for user {user_id!r}")
+
+    blocked_models = ("openai/gpt-4o", "llama3.1-cloud")
+    for model in blocked_models:
+        _assert_gateway_refuses(model, user_id=user_id, workspace_id=workspace_id)
+
+    egress_count = int(
+        _psql(f"SELECT COUNT(*) FROM core.audit_events WHERE id > {start_audit_id} AND egress;")
+    )
+    if egress_count != 0:
+        raise RuntimeError(f"Expected 0 egress audit events in sovereign mode, got {egress_count}")
+
+    permitted_rows = _psql(
+        "SELECT action, COUNT(*) FROM core.audit_events "
+        f"WHERE id > {start_audit_id} AND action IN ('model.chat', 'model.embed') AND NOT egress "
+        "GROUP BY action;"
+    )
+    permitted = {}
+    for line in permitted_rows.splitlines():
+        if "|" in line:
+            action, count = line.split("|", 1)
+            permitted[action] = int(count)
+    if permitted.get("model.chat", 0) < 1 or permitted.get("model.embed", 0) < 1:
+        raise RuntimeError(
+            f"Expected local model.chat and model.embed audit rows, got {permitted!r}"
+        )
+
+    denied_rows = _psql(
+        "SELECT model FROM core.audit_events "
+        f"WHERE id > {start_audit_id} AND action = 'model.denied' "
+        f"AND actor = {_sql_quote(user_id)} AND NOT egress;"
+    )
+    denied_models = set(denied_rows.splitlines())
+    missing = set(blocked_models) - denied_models
+    if missing:
+        raise RuntimeError(
+            f"Expected model.denied audit events for {sorted(blocked_models)}, "
+            f"missing {sorted(missing)}"
+        )
+
     print(
         f"Lite journey passed: registered admin {email}, indexed {ready_doc['chunks']} chunk(s), "
-        "and received a cited SSE answer."
+        "received a cited SSE answer, verified cloud model refusals (403), "
+        "and confirmed zero-egress audit records."
     )
     return 0
 

@@ -47,6 +47,7 @@ def route(model: str, cloud: Collection[str] = ()) -> Route:
             :data:`CLOUD_PROVIDERS`.
     """
     prefix, sep, rest = model.partition("/")
-    if sep and rest and (prefix in CLOUD_PROVIDERS or prefix in cloud):
-        return Route(prefix, rest, egress=True)
+    normalized_prefix = prefix.strip().lower()
+    if sep and rest and (normalized_prefix in CLOUD_PROVIDERS or normalized_prefix in cloud):
+        return Route(normalized_prefix, rest, egress=True)
     return Route(LOCAL_PROVIDER, model, egress=is_ollama_cloud(model))

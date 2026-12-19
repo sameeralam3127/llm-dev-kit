@@ -161,6 +161,25 @@ def test_embed_refuses_bad_batches(gateway, ollama, db_url) -> None:
     assert len(audit_rows(db_url)) == 1
 
 
+def test_chat_and_embed_reject_unexpected_fields(client, db_url) -> None:
+    chat_res = client.post(
+        "/chat",
+        json={**chat("llama3.1"), "api_key": "sk-caller"},
+        headers=as_core_api(),
+    )
+    assert chat_res.status_code == 400, chat_res.text
+    assert chat_res.json()["error"]["code"] == "invalid_request"
+
+    embed_res = client.post(
+        "/embed",
+        json={"texts": ["a"], "api_key": "sk-caller"},
+        headers=as_worker(),
+    )
+    assert embed_res.status_code == 400, embed_res.text
+    assert embed_res.json()["error"]["code"] == "invalid_request"
+    assert audit_rows(db_url) == []
+
+
 # ------------------------------------------------------------ fail closed
 
 

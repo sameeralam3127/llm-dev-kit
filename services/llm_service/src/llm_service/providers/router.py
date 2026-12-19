@@ -16,6 +16,7 @@ def split_model(model: str, cloud: Collection[str] = CLOUD_PROVIDERS) -> tuple[s
     routable without touching this function.
     """
     provider, sep, name = model.partition("/")
-    if sep and provider in cloud and name:
-        return provider, name
+    normalized = provider.strip().lower()
+    if sep and normalized in cloud and name:
+        return normalized, name
     return LOCAL_PROVIDER, model

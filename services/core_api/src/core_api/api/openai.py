@@ -30,7 +30,7 @@ from core_api.ports.models import Delta
 from core_api.services.chat import Answered, ChatService, PreparedChat
 from core_api.services.rag_telemetry import rag_stage
 from devkit_common.streaming import ClosingStreamingResponse, close_stream
-from ldk_core.errors import ServiceError, bad_request, to_service_error
+from ldk_core.errors import ErrorCode, ServiceError, bad_request, to_service_error
 
 _CONVERSATION_ID = re.compile(r"[A-Za-z0-9._:-]{1,128}")
 
@@ -56,6 +56,7 @@ class ChatCompletionIn(BaseModel):
     model: str | None = None
     messages: list[MessageIn] = Field(min_length=1)
     stream: bool = False
+    api_key: str | None = None
 
 
 def _service(request: Request) -> ChatService:
@@ -89,6 +90,8 @@ async def chat_completions(
     body: ChatCompletionIn, access: CurrentWorkspaceDep, request: Request, rid: RequestIdDep
 ) -> dict[str, Any] | StreamingResponse:
     """Answer from the workspace's documents, with citations."""
+    if body.api_key is not None:
+        raise ServiceError(ErrorCode.FORBIDDEN, "Per-request API keys are not allowed")
     limiter = getattr(request.app.state, "rate_limits", None)
     if limiter is not None:
         await limiter.check("chat", user_id=access.user_id, client_ip=client_ip(request))

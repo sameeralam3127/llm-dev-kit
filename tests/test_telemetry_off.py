@@ -38,3 +38,5 @@ def test_web_image_turns_telemetry_off(stage: str) -> None:
     text = _stage(ROOT / "web/Dockerfile", stage)
     assert "NEXT_TELEMETRY_DISABLED=1" in text
     assert "DO_NOT_TRACK=1" in text
+    if stage == "runtime":
+        assert "OTEL_SDK_DISABLED=true" in text

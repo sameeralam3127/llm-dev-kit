@@ -239,3 +239,96 @@ def test_an_answer_generated_across_an_ingest_is_saved_under_the_old_revision():
     asyncio.run(answer_query("q", "m", llm=llm, cache=cache, retriever=FakeRetriever([])))
 
     assert cache.saved == [("stale", 0)]
+
+
+class SpyCache(FakeCache):
+    def __init__(self, preset=None):
+        super().__init__(preset=preset)
+        self.gets = 0
+        self.sets = 0
+
+    async def get(self, prompt, model=None, *, revision=None):
+        self.gets += 1
+        return await super().get(prompt, model, revision=revision)
+
+    async def set(self, prompt, model, value, *, revision=None):
+        self.sets += 1
+        await super().set(prompt, model, value, revision=revision)
+
+
+class ForbiddenLLM(FakeLLM):
+    async def generate(self, prompt, model=None, api_key=None, options=None):
+        raise ServiceError(ErrorCode.FORBIDDEN, "Per-request API keys are off")
+
+    async def generate_stream(self, prompt, model=None, api_key=None, options=None):
+        raise ServiceError(ErrorCode.FORBIDDEN, "Per-request API keys are off")
+        yield  # pragma: no cover
+
+
+def test_answer_skips_cache_when_api_key_is_provided():
+    cache = SpyCache(preset="cached answer")
+    with pytest.raises(ServiceError) as exc_info:
+        asyncio.run(
+            answer_query(
+                "hello",
+                "openai/gpt-4o",
+                llm=ForbiddenLLM(),
+                cache=cache,
+                retriever=FakeRetriever([]),
+                api_key="sk-caller",
+            )
+        )
+    assert exc_info.value.code is ErrorCode.FORBIDDEN
+    assert cache.gets == 0
+    assert cache.sets == 0
+
+    fresh_cache = SpyCache()
+    result = asyncio.run(
+        answer_query(
+            "hello",
+            "openai/gpt-4o",
+            llm=FakeLLM(response="fresh"),
+            cache=fresh_cache,
+            retriever=FakeRetriever([]),
+            api_key="sk-caller",
+        )
+    )
+    assert result.response == "fresh"
+    assert fresh_cache.gets == 0
+    assert fresh_cache.sets == 0
+
+
+def test_stream_answer_skips_cache_when_api_key_is_provided():
+    cache = SpyCache(preset="cached answer")
+    events = asyncio.run(
+        _collect(
+            stream_answer(
+                "hello",
+                "openai/gpt-4o",
+                llm=ForbiddenLLM(),
+                cache=cache,
+                retriever=FakeRetriever([]),
+                api_key="sk-caller",
+            )
+        )
+    )
+    assert events[-1] == {"error": "Per-request API keys are off"}
+    assert cache.gets == 0
+    assert cache.sets == 0
+
+    fresh_cache = SpyCache()
+    events = asyncio.run(
+        _collect(
+            stream_answer(
+                "hello",
+                "openai/gpt-4o",
+                llm=FakeLLM(response="fresh"),
+                cache=fresh_cache,
+                retriever=FakeRetriever([]),
+                api_key="sk-caller",
+            )
+        )
+    )
+    assert events[0]["meta"]["cached"] is False
+    assert fresh_cache.gets == 0
+    assert fresh_cache.sets == 0

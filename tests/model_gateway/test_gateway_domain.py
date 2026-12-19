@@ -16,11 +16,16 @@ from model_gateway.domain.egress import Route, is_ollama_cloud, route
         ("llama3.1:8b-instruct-q4_K_M", Route("ollama", "llama3.1:8b-instruct-q4_K_M", False)),
         ("hf.co/org/model:Q4_K_M", Route("ollama", "hf.co/org/model:Q4_K_M", False)),
         ("openai/gpt-4o", Route("openai", "gpt-4o", egress=True)),
+        ("OpenAI/gpt-4o", Route("openai", "gpt-4o", egress=True)),
+        (" openai/gpt-4o", Route("openai", "gpt-4o", egress=True)),
         ("anthropic/claude-sonnet-5", Route("anthropic", "claude-sonnet-5", egress=True)),
+        (" ANTHROPIC/claude-sonnet-5", Route("anthropic", "claude-sonnet-5", egress=True)),
         ("gemini/gemini-2.5-flash", Route("gemini", "gemini-2.5-flash", egress=True)),
         # Ollama cloud models run on ollama.com.
         ("gpt-oss:120b-cloud", Route("ollama", "gpt-oss:120b-cloud", egress=True)),
         ("glm-4.6:cloud", Route("ollama", "glm-4.6:cloud", egress=True)),
+        ("foo:bar:cloud", Route("ollama", "foo:bar:cloud", egress=True)),
+        ("foo:bar:120b-cloud", Route("ollama", "foo:bar:120b-cloud", egress=True)),
         ("kimi-k2-cloud", Route("ollama", "kimi-k2-cloud", egress=True)),
         ("GPT-OSS:120B-CLOUD", Route("ollama", "GPT-OSS:120B-CLOUD", egress=True)),
         # An unknown prefix is a local model name; the local Ollama cannot
@@ -76,3 +81,50 @@ def test_refuses_unsafe_settings() -> None:
         settings(EMBED_MODEL="embeddinggemma:cloud")
     with pytest.raises(ValidationError):
         settings(CORE_API_TOKEN="too-short")
+
+
+def test_chat_and_embed_schemas_forbid_extra_fields() -> None:
+    from model_gateway.api import ChatIn, EmbedIn
+
+    with pytest.raises(ValidationError):
+        ChatIn(
+            model="llama3.1",
+            messages=[{"role": "user", "content": "hi"}],
+            api_key="sk-caller",  # type: ignore[call-arg]
+        )
+    with pytest.raises(ValidationError):
+        EmbedIn(texts=["hello"], api_key="sk-caller")  # type: ignore[call-arg]
+
+
+def test_gateway_health_offline_ready_without_docker() -> None:
+    from fastapi.testclient import TestClient
+
+    from model_gateway.main import create_app
+
+    class NoopAudit:
+        async def record(self, event) -> None:
+            pass
+
+    class StubEmbedder:
+        model = "nomic-embed-text"
+        dimension = 768
+
+        async def embed(self, texts):
+            return [[0.0] * 768 for _ in texts]
+
+    app_sov = create_app(settings(), llms={}, embedder=StubEmbedder(), audit=NoopAudit())
+    with TestClient(app_sov) as c:
+        health = c.get("/health").json()
+        assert health["sovereign_mode"] is True
+        assert health["offline_ready"] is True
+
+    app_cloud_emb = create_app(
+        settings(SOVEREIGN_MODE=False, EMBED_MODEL="embeddinggemma:cloud"),
+        llms={},
+        embedder=StubEmbedder(),
+        audit=NoopAudit(),
+    )
+    with TestClient(app_cloud_emb) as c:
+        health = c.get("/health").json()
+        assert health["sovereign_mode"] is False
+        assert health["offline_ready"] is False

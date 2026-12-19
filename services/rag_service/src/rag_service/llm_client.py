@@ -120,7 +120,9 @@ class LLMServiceClient:
         try:
             async with self._client.stream("POST", "/generate/stream", json=payload) as res:
                 if res.status_code >= 400:
-                    raise ServiceError(ErrorCode.UPSTREAM_ERROR, "LLM service stream failed")
+                    status = res.status_code
+                    code = code_for_status(status) if status < 500 else ErrorCode.UPSTREAM_ERROR
+                    raise ServiceError(code, f"LLM service stream failed (HTTP {status})")
                 async for line in res.aiter_lines():
                     if not line:
                         continue

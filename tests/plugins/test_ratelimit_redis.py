@@ -75,19 +75,25 @@ class _FakeRedis:
         self.closed = True
 
 
+_CONTRACT_BUCKET = "chat"
+_CONTRACT_CAPACITY = 4
+
+
 class TestMemoryRateLimiterContract(RateLimiterContract):
     @pytest.fixture
     def capacity(self) -> int:
-        return 4
+        return _CONTRACT_CAPACITY
 
     @pytest.fixture
     def bucket(self) -> str:
-        return "chat"
+        return _CONTRACT_BUCKET
 
     @pytest.fixture
-    def limiter(self, bucket: str, capacity: int) -> MemoryRateLimiter:
+    def limiter(self) -> MemoryRateLimiter:
         return MemoryRateLimiter(
-            buckets={bucket: BucketPolicy(capacity=capacity, window_seconds=600.0)},
+            buckets={
+                _CONTRACT_BUCKET: BucketPolicy(capacity=_CONTRACT_CAPACITY, window_seconds=600.0)
+            },
             clock=_FakeClock(),
         )
 
@@ -95,17 +101,19 @@ class TestMemoryRateLimiterContract(RateLimiterContract):
 class TestRedisRateLimiterContract(RateLimiterContract):
     @pytest.fixture
     def capacity(self) -> int:
-        return 4
+        return _CONTRACT_CAPACITY
 
     @pytest.fixture
     def bucket(self) -> str:
-        return "chat"
+        return _CONTRACT_BUCKET
 
     @pytest.fixture
-    def limiter(self, bucket: str, capacity: int) -> RedisRateLimiter:
+    def limiter(self) -> RedisRateLimiter:
         return RedisRateLimiter(
             "redis://localhost:6379/0",
-            buckets={bucket: BucketPolicy(capacity=capacity, window_seconds=600.0)},
+            buckets={
+                _CONTRACT_BUCKET: BucketPolicy(capacity=_CONTRACT_CAPACITY, window_seconds=600.0)
+            },
             client=_FakeRedis(),
         )
 

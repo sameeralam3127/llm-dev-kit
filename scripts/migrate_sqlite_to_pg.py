@@ -730,6 +730,7 @@ def migrate(
                 if dry_run:
                     raise _DryRunRollback()
         except _DryRunRollback:
+            # Raised deliberately to roll back the dry-run transaction cleanly.
             pass
 
     return report

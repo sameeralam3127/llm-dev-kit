@@ -14,7 +14,7 @@ from fastapi.testclient import TestClient
 from core_api.api import documents, internal, openai, rate_limits
 from core_api.config import Settings
 from core_api.domain.access import Access, Caller
-from core_api.ports.models import Delta, Done
+from core_api.ports.models import Delta
 from core_api.ports.stores import AuditEvent, DocumentRecord, RateLimitRule
 from core_api.services.rate_limits import BucketPolicy, RateLimitService
 from devkit_common.http import install_service
@@ -131,14 +131,6 @@ def _test_app(limiter: RateLimitService) -> TestClient:
                 scopes=frozenset({"chat", "ingest", "manage"}),
                 via=caller.via,
             )
-
-    class _Chat:
-        async def prepare(self, access, **_kwargs):
-            return {"access": access}
-
-        async def stream(self, _prepared):
-            yield Delta("ok")
-            yield Done(model="llama3.1", citations=[], tokens_in=1, tokens_out=1)
 
     # Minimal mock matching DocumentService.upload + ChatService.
     doc_service = AsyncMock()

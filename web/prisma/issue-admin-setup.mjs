@@ -1,21 +1,36 @@
 import { randomBytes } from 'node:crypto'
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { PrismaClient } from '@prisma/client'
 
 import { hashSetupCode, SETUP_CODE_MINUTES, SETUP_ID } from './setup-code.mjs'
 
+function readSecretFile(filePath) {
+  let fd
+  try {
+    fd = openSync(filePath, 'r')
+  } catch (err) {
+    if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR' || err?.code === 'EISDIR') {
+      return undefined
+    }
+    throw err
+  }
+  try {
+    if (!fstatSync(fd).isFile()) return undefined
+    return readFileSync(fd, 'utf8').replace(/\r?\n$/, '')
+  } finally {
+    closeSync(fd)
+  }
+}
+
 function resolveDatabaseUrl() {
   if (process.env.DATABASE_URL) return process.env.DATABASE_URL
   const filePath = process.env.DATABASE_URL_FILE
-  if (filePath && existsSync(filePath) && statSync(filePath).isFile()) {
-    return readFileSync(filePath, 'utf8').replace(/\r?\n$/, '')
+  if (filePath) {
+    const fromFile = readSecretFile(filePath)
+    if (fromFile !== undefined) return fromFile
   }
-  const mounted = join(process.env.LDK_SECRETS_DIR || '/run/secrets', 'DATABASE_URL')
-  if (existsSync(mounted) && statSync(mounted).isFile()) {
-    return readFileSync(mounted, 'utf8').replace(/\r?\n$/, '')
-  }
-  return ''
+  return readSecretFile(join(process.env.LDK_SECRETS_DIR || '/run/secrets', 'DATABASE_URL')) ?? ''
 }
 
 if (!process.stdin.isTTY || !process.stdout.isTTY) {

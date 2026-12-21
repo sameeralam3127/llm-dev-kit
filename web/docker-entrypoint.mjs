@@ -2,27 +2,46 @@
 // Loads Docker secrets from /run/secrets (and *_FILE env vars) into the child
 // environment when unset, prepares/pushes the Prisma schema, then starts server.js.
 import { spawn, spawnSync } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, fstatSync, openSync, readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
+
+function readSecretFile(filePath) {
+  let fd
+  try {
+    fd = openSync(filePath, 'r')
+  } catch (err) {
+    if (err?.code === 'ENOENT' || err?.code === 'ENOTDIR' || err?.code === 'EISDIR') {
+      return undefined
+    }
+    throw err
+  }
+  try {
+    if (!fstatSync(fd).isFile()) return undefined
+    return readFileSync(fd, 'utf8').replace(/\r?\n$/, '')
+  } finally {
+    closeSync(fd)
+  }
+}
 
 function loadSecrets(env) {
   const secretsDir = env.LDK_SECRETS_DIR || '/run/secrets'
-  if (existsSync(secretsDir)) {
-    for (const entry of readdirSync(secretsDir)) {
-      if (entry.startsWith('.')) continue
-      const fullPath = join(secretsDir, entry)
-      if (!statSync(fullPath).isFile()) continue
-      if (!env[entry]) {
-        env[entry] = readFileSync(fullPath, 'utf8').replace(/\r?\n$/, '')
-      }
-    }
+  let entries = []
+  try {
+    entries = readdirSync(secretsDir)
+  } catch (err) {
+    if (err?.code !== 'ENOENT' && err?.code !== 'ENOTDIR') throw err
+  }
+  for (const entry of entries) {
+    if (entry.startsWith('.') || env[entry]) continue
+    const value = readSecretFile(join(secretsDir, entry))
+    if (value !== undefined) env[entry] = value
   }
   for (const [key, value] of Object.entries(env)) {
     if (!key.endsWith('_FILE') || !value) continue
     const target = key.slice(0, -'_FILE'.length)
-    if (!env[target] && existsSync(value)) {
-      env[target] = readFileSync(value, 'utf8').replace(/\r?\n$/, '')
-    }
+    if (env[target]) continue
+    const fromFile = readSecretFile(value)
+    if (fromFile !== undefined) env[target] = fromFile
   }
   return env
 }

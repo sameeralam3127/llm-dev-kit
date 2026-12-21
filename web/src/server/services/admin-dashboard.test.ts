@@ -323,7 +323,7 @@ describe('getPluginInventory', () => {
     const seen: string[] = []
     vi.stubGlobal('fetch', async (url: string, init: RequestInit) => {
       seen.push(`${url} ${new Headers(init.headers).get('authorization')}`)
-      if (url.startsWith('http://llm.test')) return Response.json([row('ollama'), row('openai')])
+      if (new URL(url).origin === 'http://llm.test') return Response.json([row('ollama'), row('openai')])
       throw new TypeError('fetch failed') // rag-service is down
     })
 

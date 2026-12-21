@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, statSync } from 'node:fs'
+import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 
@@ -13,19 +13,39 @@ const SECRET_KEYS = [
   'AUTH_KEYCLOAK_SECRET',
 ] as const
 
+function readSecretFile(filePath: string): string | undefined {
+  let fd: number
+  try {
+    fd = openSync(filePath, 'r')
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException).code
+    if (code === 'ENOENT' || code === 'ENOTDIR' || code === 'EISDIR') return undefined
+    throw err
+  }
+  try {
+    if (!fstatSync(fd).isFile()) return undefined
+    return readFileSync(fd, 'utf8').replace(/\r?\n$/, '')
+  } finally {
+    closeSync(fd)
+  }
+}
+
 function readEnvWithSecrets(): Record<string, string | undefined> {
   const merged: Record<string, string | undefined> = { ...process.env }
   const secretsDir = merged.LDK_SECRETS_DIR || '/run/secrets'
   for (const key of SECRET_KEYS) {
     if (merged[key]) continue
     const filePath = merged[`${key}_FILE`]
-    if (filePath && existsSync(filePath) && statSync(filePath).isFile()) {
-      merged[key] = readFileSync(filePath, 'utf8').replace(/\r?\n$/, '')
-      continue
+    if (filePath) {
+      const fromFile = readSecretFile(filePath)
+      if (fromFile !== undefined) {
+        merged[key] = fromFile
+        continue
+      }
     }
-    const mounted = join(secretsDir, key)
-    if (existsSync(mounted) && statSync(mounted).isFile()) {
-      merged[key] = readFileSync(mounted, 'utf8').replace(/\r?\n$/, '')
+    const fromMounted = readSecretFile(join(secretsDir, key))
+    if (fromMounted !== undefined) {
+      merged[key] = fromMounted
     }
   }
   return merged

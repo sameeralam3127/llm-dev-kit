@@ -15,10 +15,13 @@ import {
 import { plural } from '@/lib/utils'
 import {
   type CoreCaller,
+  listDocumentChunks,
   listTeamDocuments,
+  openDocumentEventsStream,
   removeTeamDocument,
   uploadTeamDocument,
 } from '@/server/core-api/documents'
+import type { DocumentChunker, DocumentChunksPageDTO } from '@/types/documents'
 import { listCorePlugins } from '@/server/core-api/plugins'
 import { ApiError, notFound } from '@/server/http'
 import { getSsoProviders } from '@/server/identity/sso-providers'
@@ -637,9 +640,13 @@ export async function clearDocumentIndex(actor: Actor): Promise<{ cacheCleared: 
  * Index one PDF, then drop cached answers so none predates it. The upload is
  * recorded as a job from start to finish, and as an audit entry either way.
  */
-export async function uploadDocument(actor: Actor, file: File): Promise<UploadResult> {
+export async function uploadDocument(
+  actor: Actor,
+  file: File,
+  options?: { chunker?: DocumentChunker },
+): Promise<UploadResult> {
   const caller = await teamCaller(actor.id)
-  if (caller) return queueInCoreApi(actor, file, caller)
+  if (caller) return queueInCoreApi(actor, file, caller, options)
 
   const job = await db.ingestionJob.create({
     data: { uploadedBy: actor.email, filename: file.name, sizeBytes: file.size, status: 'running' },
@@ -686,9 +693,16 @@ export async function uploadDocument(actor: Actor, file: File): Promise<UploadRe
  * no web-side job is kept: one would read "running" until it timed out.
  * core-api keeps no answer cache, so there is nothing to clear.
  */
-async function queueInCoreApi(actor: Actor, file: File, caller: CoreCaller): Promise<UploadResult> {
+async function queueInCoreApi(
+  actor: Actor,
+  file: File,
+  caller: CoreCaller,
+  options?: { chunker?: DocumentChunker },
+): Promise<UploadResult> {
   try {
-    const { document, duplicate } = await uploadTeamDocument(file, caller)
+    const { document, duplicate } = options?.chunker
+      ? await uploadTeamDocument(file, caller, { chunker: options.chunker })
+      : await uploadTeamDocument(file, caller)
     await recordAudit(actor, {
       action: 'document.uploaded',
       target: file.name,
@@ -732,6 +746,25 @@ export async function removeDocument(actor: Actor, documentId: string): Promise<
     detail: { documentId },
   })
   return { title }
+}
+
+export async function getAdminDocumentChunks(
+  adminId: string,
+  documentId: string,
+  params: { limit?: number; offset?: number } = {},
+): Promise<DocumentChunksPageDTO> {
+  const caller = await teamCaller(adminId)
+  if (!caller) throw new ApiError('conflict', 'Previewing chunks needs core-api (the lite profile)')
+  return listDocumentChunks(documentId, caller, params)
+}
+
+export async function openAdminDocumentEvents(
+  adminId: string,
+  signal?: AbortSignal,
+): Promise<Response> {
+  const caller = await teamCaller(adminId)
+  if (!caller) throw new ApiError('conflict', 'Live document updates need core-api (the lite profile)')
+  return openDocumentEventsStream(caller, signal)
 }
 
 /** A "running" job older than this outlived any possible upload: the web app restarted mid-way. */

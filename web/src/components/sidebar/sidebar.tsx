@@ -1,7 +1,8 @@
 'use client'
 
-import { FolderPlus, PanelLeftClose, PanelLeftOpen, PenSquare, Search } from 'lucide-react'
-import { useParams } from 'next/navigation'
+import { FileText, FolderPlus, PanelLeftClose, PanelLeftOpen, PenSquare, Search } from 'lucide-react'
+import Link from 'next/link'
+import { useParams, usePathname } from 'next/navigation'
 import * as React from 'react'
 
 import { BrandMark } from '@/components/brand/brand-mark'
@@ -14,6 +15,7 @@ import { Kbd } from '@/components/ui/kbd'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useChats, useCreateChat } from '@/hooks/use-chats'
 import { useFolders } from '@/hooks/use-folders'
+import { ROUTES } from '@/lib/constants'
 import { groupChatsByDate } from '@/lib/date-groups'
 import { cn } from '@/lib/utils'
 import { useUiStore } from '@/stores/ui-store'
@@ -32,17 +34,21 @@ interface SidebarProps {
 
 export function Sidebar({ user, collapsed = false, onToggleCollapsed, onNavigate }: SidebarProps) {
   const createChat = useCreateChat()
+  const pathname = usePathname()
   const setPaletteOpen = useUiStore((state) => state.setPaletteOpen)
   const setNewFolderOpen = useUiStore((state) => state.setNewFolderOpen)
+  const documentsActive = pathname === ROUTES.documents
 
   if (collapsed) {
     return (
       <Rail
         user={user}
+        documentsActive={documentsActive}
         onNewChat={() => createChat.mutate({})}
         newChatPending={createChat.isPending}
         onSearch={() => setPaletteOpen(true)}
         onNewFolder={() => setNewFolderOpen(true)}
+        {...(onNavigate ? { onNavigate } : {})}
         {...(onToggleCollapsed ? { onExpand: onToggleCollapsed } : {})}
       />
     )
@@ -103,6 +109,21 @@ export function Sidebar({ user, collapsed = false, onToggleCollapsed, onNavigate
             <Kbd>K</Kbd>
           </span>
         </button>
+
+        <Link
+          href={ROUTES.documents}
+          onClick={onNavigate}
+          aria-current={documentsActive ? 'page' : undefined}
+          className={cn(
+            'flex h-9 items-center gap-2 rounded-lg px-3 text-sm font-medium transition-colors',
+            documentsActive
+              ? 'bg-sidebar-accent text-foreground'
+              : 'text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground',
+          )}
+        >
+          <FileText className="size-3.5" />
+          Documents
+        </Link>
       </div>
 
       <ChatNavigation onNewFolder={() => setNewFolderOpen(true)} {...(onNavigate ? { onNavigate } : {})} />
@@ -253,17 +274,21 @@ function IconTip({
 /** The collapsed sidebar: the same actions as icons, labelled by tooltips. */
 function Rail({
   user,
+  documentsActive,
   onNewChat,
   newChatPending,
   onSearch,
   onNewFolder,
+  onNavigate,
   onExpand,
 }: {
   user: SidebarProps['user']
+  documentsActive: boolean
   onNewChat: () => void
   newChatPending: boolean
   onSearch: () => void
   onNewFolder: () => void
+  onNavigate?: () => void
   onExpand?: () => void
 }) {
   return (
@@ -302,6 +327,23 @@ function Rail({
         <Button variant="ghost" size="icon" onClick={onSearch} className="text-muted-foreground hover:bg-foreground/5">
           <Search />
           <span className="sr-only">Search chats</span>
+        </Button>
+      </IconTip>
+
+      <IconTip label="Documents" side="right">
+        <Button
+          variant="ghost"
+          size="icon"
+          asChild
+          className={cn(
+            'text-muted-foreground hover:bg-foreground/5',
+            documentsActive && 'bg-sidebar-accent text-foreground',
+          )}
+        >
+          <Link href={ROUTES.documents} onClick={onNavigate} aria-current={documentsActive ? 'page' : undefined}>
+            <FileText />
+            <span className="sr-only">Documents</span>
+          </Link>
         </Button>
       </IconTip>
 

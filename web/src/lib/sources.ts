@@ -30,8 +30,27 @@ export function parseSources(value: unknown): MessageSource[] {
       typeof raw['page'] === 'number' && Number.isInteger(raw['page']) && raw['page'] > 0
         ? raw['page']
         : null
+    const chunkId =
+      typeof raw['chunk_id'] === 'string' && raw['chunk_id'].trim()
+        ? raw['chunk_id'].trim()
+        : typeof raw['chunkId'] === 'string' && raw['chunkId'].trim()
+          ? raw['chunkId'].trim()
+          : undefined
+    const documentId =
+      typeof raw['document_id'] === 'string' && raw['document_id'].trim()
+        ? raw['document_id'].trim()
+        : typeof raw['documentId'] === 'string' && raw['documentId'].trim()
+          ? raw['documentId'].trim()
+          : undefined
 
-    sources.push({ index, title, page, snippet: snippet.slice(0, MAX_SNIPPET_CHARS) })
+    sources.push({
+      index,
+      title,
+      page,
+      snippet: snippet.slice(0, MAX_SNIPPET_CHARS),
+      ...(chunkId ? { chunkId } : {}),
+      ...(documentId ? { documentId } : {}),
+    })
     if (sources.length === MAX_SOURCES) break
   }
   return sources

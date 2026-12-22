@@ -1,4 +1,5 @@
 import hashlib
+import json
 from typing import cast
 
 from redis.asyncio import Redis
@@ -9,14 +10,71 @@ logger = get_logger(__name__)
 
 CHAT_PREFIX = "chat:"
 REVISION_KEY = CHAT_PREFIX + "rev"
-"""Counter of the document set's revision. It lives under the chat prefix but is
-not an answer: clear() and stats() skip it, so a clear never resets it."""
+COLLECTION_REVISION_PREFIX = CHAT_PREFIX + "rev:"
+"""Counters of document-set revisions. They live under the chat prefix but are
+not answers: clear() and stats() skip them, so a clear never resets them."""
+DEFAULT_USER_SCOPE = "global"
 
 
-def make_key(prompt: str, model: str | None = None, revision: int = 0) -> str:
-    raw = f"{prompt.strip()}::{model}"
-    digest = hashlib.md5(raw.encode(), usedforsecurity=False).hexdigest()
-    return f"{CHAT_PREFIX}{revision}:{digest}"
+def _normalize_scope(user_scope: str | None) -> str:
+    if user_scope is None:
+        return DEFAULT_USER_SCOPE
+    cleaned = user_scope.strip()
+    return cleaned or DEFAULT_USER_SCOPE
+
+
+def _hash_token(value: str) -> str:
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()[:16]
+
+
+def _scope_token(user_scope: str | None) -> str:
+    """Hash arbitrary user scopes so colons or special characters cannot collide."""
+    return _hash_token(_normalize_scope(user_scope))
+
+
+def _version_token(collection_version: str | int | None) -> str:
+    if collection_version is None:
+        return "0"
+    if isinstance(collection_version, int) and not isinstance(collection_version, bool):
+        return str(collection_version)
+    cleaned = str(collection_version).strip()
+    if not cleaned:
+        return "0"
+    return f"v{_hash_token(cleaned)}"
+
+
+def _is_revision_key(key: str) -> bool:
+    return key == REVISION_KEY or key.startswith(COLLECTION_REVISION_PREFIX)
+
+
+def make_key(
+    prompt: str,
+    model: str | None = None,
+    revision: int = 0,
+    *,
+    user_scope: str = DEFAULT_USER_SCOPE,
+    collection_version: str | int | None = None,
+) -> str:
+    """Build a collision-free, user- and version-scoped cache key.
+
+    Format: ``chat:{rev}:{collection_version}:{user_scope_hash}:{sha256}``.
+    """
+    normalized_scope = _normalize_scope(user_scope)
+    normalized_version: str | int | None = collection_version
+    if isinstance(collection_version, str):
+        normalized_version = collection_version.strip() or None
+    elif isinstance(collection_version, bool):
+        normalized_version = str(collection_version)
+
+    version_tok = _version_token(normalized_version)
+    scope_tok = _scope_token(normalized_scope)
+    payload = json.dumps(
+        [normalized_scope, normalized_version, model, prompt.strip()],
+        ensure_ascii=False,
+        separators=(",", ":"),
+    )
+    digest = hashlib.sha256(payload.encode("utf-8")).hexdigest()
+    return f"{CHAT_PREFIX}{revision}:{version_tok}:{scope_tok}:{digest}"
 
 
 class ChatCache:
@@ -28,7 +86,9 @@ class ChatCache:
     Keys are namespaced under "chat:" so clearing the chat cache never touches
     other tenants of the Redis instance (e.g. the GitHub sync worker's keys).
 
-    Every key also carries the document-set revision ("chat:{rev}:{md5}").
+    Every key also carries the document-set revision, optional collection
+    version, and hashed user scope
+    (``"chat:{rev}:{collection_version}:{user_scope_hash}:{sha256}"``).
     Ingesting or clearing documents bumps the revision, which orphans every
     older answer at once (they expire by TTL), whoever made the change.
 
@@ -43,44 +103,76 @@ class ChatCache:
         self.client = Redis.from_url(redis_url, decode_responses=True)
         self.ttl = ttl
 
-    async def revision(self) -> int | None:
+    def _revision_key(self, collection: str | None = None) -> str:
+        if collection is None:
+            return REVISION_KEY
+        return f"{COLLECTION_REVISION_PREFIX}{_hash_token(collection.strip())}"
+
+    async def revision(self, collection: str | None = None) -> int | None:
         """The current document-set revision, or None if Redis is unavailable."""
         try:
-            value = await self.client.get(REVISION_KEY)
+            value = await self.client.get(self._revision_key(collection))
             return int(value) if value else 0
         except Exception as exc:  # noqa: BLE001 - never fail a chat over the cache
             _warn("revision", exc)
             return None
 
-    async def bump_revision(self) -> None:
+    async def bump_revision(self, collection: str | None = None) -> None:
         try:
-            await self.client.incr(REVISION_KEY)
+            await self.client.incr(self._revision_key(collection))
         except Exception as exc:  # noqa: BLE001 - never fail an upload over the cache
             _warn("bump_revision", exc)
 
     async def get(
-        self, prompt: str, model: str | None = None, *, revision: int | None = None
+        self,
+        prompt: str,
+        model: str | None = None,
+        *,
+        revision: int | None = None,
+        user_scope: str = DEFAULT_USER_SCOPE,
+        collection_version: str | int | None = None,
     ) -> str | None:
         if revision is None:
             revision = await self.revision()
         if revision is None:
             return None
+        key = make_key(
+            prompt,
+            model,
+            revision,
+            user_scope=user_scope,
+            collection_version=collection_version,
+        )
         try:
             # decode_responses=True, so redis returns str, not bytes
-            return cast(str | None, await self.client.get(make_key(prompt, model, revision)))
+            return cast(str | None, await self.client.get(key))
         except Exception as exc:  # noqa: BLE001 - never fail a chat over the cache
             _warn("get", exc)
             return None
 
     async def set(
-        self, prompt: str, model: str | None, value: str, *, revision: int | None = None
+        self,
+        prompt: str,
+        model: str | None,
+        value: str,
+        *,
+        revision: int | None = None,
+        user_scope: str = DEFAULT_USER_SCOPE,
+        collection_version: str | int | None = None,
     ) -> None:
         if revision is None:
             revision = await self.revision()
         if revision is None:
             return
+        key = make_key(
+            prompt,
+            model,
+            revision,
+            user_scope=user_scope,
+            collection_version=collection_version,
+        )
         try:
-            await self.client.setex(make_key(prompt, model, revision), self.ttl, value)
+            await self.client.setex(key, self.ttl, value)
         except Exception as exc:  # noqa: BLE001 - never fail a chat over the cache
             _warn("set", exc)
 
@@ -88,7 +180,7 @@ class ChatCache:
         cleared = 0
         try:
             async for key in self.client.scan_iter(match=CHAT_PREFIX + "*"):
-                if key == REVISION_KEY:
+                if _is_revision_key(key):
                     continue
                 await self.client.delete(key)
                 cleared += 1
@@ -100,7 +192,7 @@ class ChatCache:
         try:
             keys = 0
             async for key in self.client.scan_iter(match=CHAT_PREFIX + "*"):
-                if key != REVISION_KEY:
+                if not _is_revision_key(key):
                     keys += 1
             return {"status": "connected", "keys": keys}
         except Exception as exc:  # noqa: BLE001 - stats report "offline" rather than fail

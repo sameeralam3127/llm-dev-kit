@@ -22,6 +22,7 @@ class Job:
     locked_by: str
     created_at: datetime | None = None
     traceparent: str | None = None
+    chunker: str = "fixed"
 
 
 @dataclass(frozen=True, slots=True)
@@ -47,6 +48,11 @@ class JobQueue(Protocol):
 
     async def fail(self, job: Job, error: str) -> bool:
         """Give up on the job for good. ``False`` if the lease was lost."""
+
+    async def report_progress(
+        self, job: Job, stage: str, *, current: int = 0, total: int = 0
+    ) -> bool:
+        """Update the job's current stage and counters. ``False`` if the lease was lost."""
 
 
 class IngestionStore(Protocol):

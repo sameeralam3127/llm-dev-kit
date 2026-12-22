@@ -80,14 +80,19 @@ export type StoreStatus = 'connected' | 'offline' | 'unreachable'
  */
 export type DocumentBackend = 'rag' | 'core'
 
-/** A document in core-api's team workspace. The ingest-worker moves it along by itself. */
+/** A document in core-api's workspace. The ingest-worker moves it along by itself. */
 export type TeamDocumentStatus = 'pending' | 'indexing' | 'ready' | 'failed'
 
 export interface TeamDocumentDTO {
   id: string
+  workspaceId?: string
   title: string
   status: TeamDocumentStatus
   chunks: number
+  chunker?: 'fixed' | 'recursive'
+  stage?: 'queued' | 'download' | 'parse' | 'chunk' | 'embed' | 'index' | 'ready' | 'failed'
+  progressCurrent?: number
+  progressTotal?: number
   /** Fixed public text from core-api, set only when the document failed. */
   error: string | null
   createdAt: string

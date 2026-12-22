@@ -13,7 +13,12 @@ vi.mock('@/server/http', () => {
   return { ApiError }
 })
 
-import { listTeamDocuments, removeTeamDocument, uploadTeamDocument } from './documents'
+import {
+  listDocumentChunks,
+  listTeamDocuments,
+  removeTeamDocument,
+  uploadTeamDocument,
+} from './documents'
 
 const BASE = 'http://core-api.test:8030'
 // A placeholder, not a credential: the fake core-api only echoes it back.
@@ -58,14 +63,24 @@ describe('listTeamDocuments', () => {
     expect(documents).toEqual([
       {
         id: '0b9d7c1e-0000-4000-8000-000000000001',
+        workspaceId: 'ws-team',
         title: 'handbook.pdf',
         status: 'ready',
         chunks: 12,
+        chunker: 'fixed',
+        stage: 'ready',
+        progressCurrent: 0,
+        progressTotal: 0,
         error: null,
         createdAt: '2026-12-04T10:00:00Z',
         updatedAt: '2026-12-04T10:00:05Z',
       },
-      expect.objectContaining({ status: 'failed', chunks: 0, error: 'Document processing failed' }),
+      expect.objectContaining({
+        status: 'failed',
+        stage: 'failed',
+        chunks: 0,
+        error: 'Document processing failed',
+      }),
     ])
   })
 
@@ -115,6 +130,28 @@ describe('uploadTeamDocument', () => {
       duplicate: false,
       document: expect.objectContaining({ title: 'handbook.pdf', status: 'pending', chunks: 0 }),
     })
+  })
+
+  it('forwards the chosen chunker when provided', async () => {
+    const core = fakeCore(() =>
+      Response.json(
+        { data: row({ status: 'pending', chunk_count: 0, chunker: 'recursive', stage: 'queued' }), duplicate: false },
+        { status: 202 },
+      ),
+    )
+    const docx = new File(
+      ['PK\x03\x04'],
+      'notes.docx',
+      { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' },
+    )
+
+    const result = await uploadTeamDocument(docx, { ...CALLER, fetch: core.fetch }, { chunker: 'recursive' })
+
+    const body = core.calls[0]!.init.body as FormData
+    expect(body.get('chunker')).toBe('recursive')
+    expect((body.get('file') as File).name).toBe('notes.docx')
+    expect(result.document.chunker).toBe('recursive')
+    expect(result.document.stage).toBe('queued')
   })
 
   it('recognises the same file uploaded twice', async () => {
@@ -167,6 +204,41 @@ describe('removeTeamDocument', () => {
     )
     await expect(removeTeamDocument('d1', { ...CALLER, fetch: core.fetch })).rejects.toMatchObject({
       code: 'not_found',
+    })
+  })
+})
+
+describe('listDocumentChunks', () => {
+  it('fetches paginated chunks scoped to the workspace', async () => {
+    const core = fakeCore(() =>
+      Response.json({
+        data: {
+          document_id: 'd1',
+          title: 'handbook.pdf',
+          total: 2,
+          limit: 50,
+          offset: 0,
+          chunks: [
+            { id: '0b9d7c1e-0000-4000-8000-000000000010', ord: 0, page: 1, text: 'First chunk', embed_model: 'nomic-embed-text' },
+            { id: '0b9d7c1e-0000-4000-8000-000000000011', ord: 1, page: null, text: 'Second chunk', embed_model: 'nomic-embed-text' },
+          ],
+        },
+      }),
+    )
+
+    const page = await listDocumentChunks('d1', { ...CALLER, fetch: core.fetch }, { limit: 50, offset: 0 })
+
+    expect(core.calls[0]!.url).toBe(`${BASE}/api/v1/documents/d1/chunks?limit=50&offset=0`)
+    expect(page).toEqual({
+      documentId: 'd1',
+      title: 'handbook.pdf',
+      total: 2,
+      limit: 50,
+      offset: 0,
+      chunks: [
+        { id: '0b9d7c1e-0000-4000-8000-000000000010', ord: 0, page: 1, text: 'First chunk', embedModel: 'nomic-embed-text' },
+        { id: '0b9d7c1e-0000-4000-8000-000000000011', ord: 1, page: null, text: 'Second chunk', embedModel: 'nomic-embed-text' },
+      ],
     })
   })
 })

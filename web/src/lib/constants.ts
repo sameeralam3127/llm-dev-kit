@@ -34,6 +34,7 @@ export const ROUTES = {
   home: '/',
   login: '/login',
   register: '/register',
+  documents: '/documents',
   chat: (id: string) => `/c/${id}`,
   share: (shareId: string) => `/share/${shareId}`,
   admin: '/admin',

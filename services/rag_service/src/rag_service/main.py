@@ -97,6 +97,15 @@ async def models(request: Request) -> list[str]:
     return result
 
 
+def _user_scope(request: Request) -> str:
+    """Scope cached answers to the authenticated caller's verified subject."""
+    principal = getattr(request.state, "principal", None)
+    subject = getattr(principal, "subject", None)
+    if isinstance(subject, str) and subject.strip():
+        return subject.strip()
+    return "anonymous"
+
+
 @app.post("/chat", response_model=ChatResponse, dependencies=[Depends(require(CHAT))])
 async def chat(body: ChatRequest, request: Request) -> ChatResponse:
     return await answer_query(
@@ -106,6 +115,7 @@ async def chat(body: ChatRequest, request: Request) -> ChatResponse:
         cache=request.app.state.cache,
         retriever=request.app.state.retriever,
         api_key=body.api_key,
+        user_scope=_user_scope(request),
     )
 
 
@@ -119,6 +129,7 @@ async def chat_stream(body: ChatRequest, request: Request) -> StreamingResponse:
             cache=request.app.state.cache,
             retriever=request.app.state.retriever,
             api_key=body.api_key,
+            user_scope=_user_scope(request),
         ),
         media_type="application/x-ndjson",
     )

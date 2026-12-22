@@ -20,6 +20,7 @@ from core_api.ports.jobs import Blob, Job
 from core_api.ports.stores import (
     ApiKeyRecord,
     AuditEvent,
+    ChunkPreview,
     DocumentRecord,
     RateLimitRule,
     Workspace,
@@ -68,11 +69,25 @@ def _key(row: dict[str, Any]) -> ApiKeyRecord:
 
 
 _DOCUMENT_COLUMNS = """d.id, d.workspace_id, d.source_type, d.source_uri, d.title, d.status,
-                       d.created_by, d.created_at, d.updated_at,
+                       d.chunker, d.created_by, d.created_at, d.updated_at,
                        (SELECT count(*) FROM core.chunks c
                         WHERE c.document_id = d.id) AS chunk_count,
-                       (SELECT j.last_error FROM core.ingestion_jobs j WHERE j.document_id = d.id
-                        ORDER BY j.id DESC LIMIT 1) AS last_error"""
+                       j.last_error,
+                       coalesce(j.stage, CASE d.status
+                           WHEN 'ready' THEN 'ready'
+                           WHEN 'failed' THEN 'failed'
+                           ELSE 'queued'
+                       END) AS stage,
+                       coalesce(j.progress_current, 0) AS progress_current,
+                       coalesce(j.progress_total, 0) AS progress_total"""
+
+_DOCUMENT_JOIN = """LEFT JOIN LATERAL (
+                        SELECT last_error, stage, progress_current, progress_total
+                        FROM core.ingestion_jobs
+                        WHERE document_id = d.id
+                        ORDER BY id DESC
+                        LIMIT 1
+                    ) j ON true"""
 
 _JOB_COLUMNS = (
     "id, document_id, workspace_id, attempts, max_attempts, locked_by, created_at, traceparent"
@@ -305,22 +320,24 @@ class PostgresStore:
         media_type: str,
         data: bytes,
         content_hash: bytes,
+        chunker: str = "fixed",
     ) -> tuple[DocumentRecord, bool]:
         """Document, blob and job in one transaction; a duplicate creates nothing."""
         async with self._pool.connection() as conn, conn.transaction():
             cur = conn.cursor(row_factory=dict_row)
             await cur.execute(
                 """INSERT INTO core.documents
-                       (workspace_id, source_type, source_uri, title, content_hash, created_by)
-                   VALUES (%s, 'upload', %s, %s, %s, %s)
+                       (workspace_id, source_type, source_uri, title, content_hash,
+                        chunker, created_by)
+                   VALUES (%s, 'upload', %s, %s, %s, %s, %s)
                    ON CONFLICT (workspace_id, content_hash) DO NOTHING
                    RETURNING id""",
-                (workspace_id, f"upload:{filename}", filename, content_hash, user_id),
+                (workspace_id, f"upload:{filename}", filename, content_hash, chunker, user_id),
             )
             inserted = await cur.fetchone()
             if inserted is None:
                 await cur.execute(
-                    f"""SELECT {_DOCUMENT_COLUMNS} FROM core.documents d
+                    f"""SELECT {_DOCUMENT_COLUMNS} FROM core.documents d {_DOCUMENT_JOIN}
                         WHERE d.workspace_id = %s AND d.content_hash = %s""",  # noqa: S608
                     (workspace_id, content_hash),
                 )
@@ -339,7 +356,8 @@ class PostgresStore:
                 (inserted["id"], workspace_id, trace_headers().get("traceparent")),
             )
             await cur.execute(
-                f"SELECT {_DOCUMENT_COLUMNS} FROM core.documents d WHERE d.id = %s",  # noqa: S608
+                f"SELECT {_DOCUMENT_COLUMNS} FROM core.documents d {_DOCUMENT_JOIN}"  # noqa: S608
+                " WHERE d.id = %s",
                 (inserted["id"],),
             )
             row = await cur.fetchone()
@@ -351,11 +369,41 @@ class PostgresStore:
         async with self._pool.connection() as conn:
             cur = conn.cursor(row_factory=dict_row)
             await cur.execute(
-                f"""SELECT {_DOCUMENT_COLUMNS} FROM core.documents d
+                f"""SELECT {_DOCUMENT_COLUMNS} FROM core.documents d {_DOCUMENT_JOIN}
                     WHERE d.workspace_id = %s ORDER BY d.created_at DESC""",  # noqa: S608
                 (workspace_id,),
             )
             return [DocumentRecord(**row) for row in await cur.fetchall()]
+
+    async def chunks_of(
+        self, workspace_id: UUID, document_id: UUID, *, limit: int, offset: int
+    ) -> tuple[str | None, int, list[ChunkPreview]] | None:
+        """Return ``(title, total, chunks)`` ordered by ``ord``, or ``None`` if not found."""
+        async with self._pool.connection() as conn:
+            doc_cur = await conn.execute(
+                "SELECT title FROM core.documents WHERE workspace_id = %s AND id = %s",
+                (workspace_id, document_id),
+            )
+            doc = await doc_cur.fetchone()
+            if doc is None:
+                return None
+            count_cur = await conn.execute(
+                "SELECT count(*) FROM core.chunks WHERE workspace_id = %s AND document_id = %s",
+                (workspace_id, document_id),
+            )
+            count_row = await count_cur.fetchone()
+            total = int(count_row[0]) if count_row is not None else 0
+            cur = conn.cursor(row_factory=dict_row)
+            await cur.execute(
+                """SELECT id, ord, page, text, embed_model
+                   FROM core.chunks
+                   WHERE workspace_id = %s AND document_id = %s
+                   ORDER BY ord ASC
+                   LIMIT %s OFFSET %s""",
+                (workspace_id, document_id, limit, offset),
+            )
+            rows = await cur.fetchall()
+            return doc[0], total, [ChunkPreview(**row) for row in rows]
 
     async def delete_document(self, workspace_id: UUID, document_id: UUID) -> str | None:
         """One DELETE; ON DELETE CASCADE removes chunks, blob and job with it.
@@ -408,9 +456,11 @@ class PostgresStore:
                     )
                     UPDATE core.ingestion_jobs j
                     SET state = 'running', attempts = j.attempts + 1,
+                        stage = 'download', progress_current = 0, progress_total = 0,
                         locked_by = %s, locked_at = now(), updated_at = now()
-                    FROM next WHERE j.id = next.id
-                    RETURNING {", ".join("j." + c for c in _JOB_COLUMNS.split(", "))}""",  # noqa: S608
+                    FROM next, core.documents d
+                    WHERE j.id = next.id AND d.id = j.document_id
+                    RETURNING {", ".join("j." + c for c in _JOB_COLUMNS.split(", "))}, d.chunker""",  # noqa: S608
                 (worker_id,),
             )
             row = await cur.fetchone()
@@ -422,6 +472,20 @@ class PostgresStore:
             )
             return Job(**row)
 
+    async def report_progress(
+        self, job: Job, stage: str, *, current: int = 0, total: int = 0
+    ) -> bool:
+        """Persist ingestion progress while this worker holds the lease."""
+        async with self._pool.connection() as conn:
+            cur = await conn.execute(
+                """UPDATE core.ingestion_jobs
+                   SET stage = %s, progress_current = %s, progress_total = %s,
+                       updated_at = now()
+                   WHERE id = %s AND state = 'running' AND locked_by = %s""",
+                (stage, max(0, current), max(0, total), job.id, job.locked_by),
+            )
+            return cur.rowcount == 1
+
     async def reclaim_expired(self, lease_seconds: float) -> int:
         """Requeue jobs whose lease ran out (the worker crashed or hung).
 
@@ -432,6 +496,8 @@ class PostgresStore:
             cur = await conn.execute(
                 """UPDATE core.ingestion_jobs
                    SET state = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
+                       stage = CASE WHEN attempts >= max_attempts THEN 'failed' ELSE 'queued' END,
+                       progress_current = 0, progress_total = 0,
                        last_error = 'worker stopped before finishing (lease expired)',
                        locked_by = NULL, locked_at = NULL, updated_at = now()
                    WHERE state = 'running'
@@ -452,7 +518,8 @@ class PostgresStore:
         async with self._pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 """UPDATE core.ingestion_jobs
-                   SET state = 'queued', run_after = %s, last_error = %s,
+                   SET state = 'queued', stage = 'queued', progress_current = 0,
+                       progress_total = 0, run_after = %s, last_error = %s,
                        locked_by = NULL, locked_at = NULL, updated_at = now()
                    WHERE id = %s AND state = 'running' AND locked_by = %s""",
                 (run_after, error, job.id, job.locked_by),
@@ -470,7 +537,7 @@ class PostgresStore:
         async with self._pool.connection() as conn, conn.transaction():
             cur = await conn.execute(
                 """UPDATE core.ingestion_jobs
-                   SET state = 'failed', last_error = %s,
+                   SET state = 'failed', stage = 'failed', last_error = %s,
                        locked_by = NULL, locked_at = NULL, updated_at = now()
                    WHERE id = %s AND state = 'running' AND locked_by = %s""",
                 (error, job.id, job.locked_by),
@@ -542,10 +609,11 @@ class PostgresStore:
             )
             await conn.execute(
                 """UPDATE core.ingestion_jobs
-                   SET state = 'succeeded', last_error = NULL,
+                   SET state = 'succeeded', stage = 'ready',
+                       progress_current = %s, progress_total = %s, last_error = NULL,
                        locked_by = NULL, locked_at = NULL, updated_at = now()
                    WHERE id = %s""",
-                (job.id,),
+                (len(chunks), len(chunks), job.id),
             )
             return True
 

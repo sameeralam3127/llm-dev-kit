@@ -28,7 +28,16 @@ import type {
 } from '@/lib/validations/chat'
 import type { UpdateSsoProviderInput } from '@/lib/validations/sso'
 import type { FeedbackInput } from '@/lib/validations/feedback'
+import type { CreateWorkspaceInput } from '@/lib/validations/documents'
 import type { ObsRange, ObsUsage, RequestDetail, RequestFilter, RequestPage } from '@/types/observability'
+import type {
+  DocumentChunker,
+  DocumentChunksPageDTO,
+  DocumentUploadResponse,
+  WorkspaceDTO,
+  WorkspaceDocumentsResponse,
+  WorkspacesResponse,
+} from '@/types/documents'
 
 export class ApiClientError extends Error {
   readonly status: number
@@ -176,6 +185,60 @@ export const api = {
     },
   },
 
+  workspaces: {
+    list(signal?: AbortSignal): Promise<WorkspacesResponse> {
+      return request('/api/workspaces', { signal })
+    },
+
+    create(input: CreateWorkspaceInput): Promise<WorkspaceDTO> {
+      return request('/api/workspaces', {
+        method: 'POST',
+        body: JSON.stringify(input),
+      })
+    },
+  },
+
+  documents: {
+    list(workspaceId?: string | null, signal?: AbortSignal): Promise<WorkspaceDocumentsResponse> {
+      const query = new URLSearchParams()
+      if (workspaceId) query.set('workspaceId', workspaceId)
+      const suffix = query.size ? `?${query}` : ''
+      return request(`/api/documents${suffix}`, { signal })
+    },
+
+    upload(input: {
+      file: File
+      workspaceId?: string | null
+      chunker?: DocumentChunker
+    }): Promise<DocumentUploadResponse> {
+      const body = new FormData()
+      body.append('file', input.file)
+      if (input.workspaceId) body.append('workspaceId', input.workspaceId)
+      if (input.chunker) body.append('chunker', input.chunker)
+      return request('/api/documents', { method: 'POST', body })
+    },
+
+    remove(id: string, workspaceId?: string | null): Promise<{ title: string | null }> {
+      const query = new URLSearchParams()
+      if (workspaceId) query.set('workspaceId', workspaceId)
+      const suffix = query.size ? `?${query}` : ''
+      return request(`/api/documents/${encodeURIComponent(id)}${suffix}`, { method: 'DELETE' })
+    },
+
+    chunks(
+      id: string,
+      params: { workspaceId?: string | null; limit?: number; offset?: number } = {},
+      signal?: AbortSignal,
+    ): Promise<DocumentChunksPageDTO> {
+      const query = new URLSearchParams()
+      if (params.workspaceId) query.set('workspaceId', params.workspaceId)
+      if (params.limit !== undefined) query.set('limit', String(params.limit))
+      if (params.offset !== undefined) query.set('offset', String(params.offset))
+      const suffix = query.size ? `?${query}` : ''
+      return request(`/api/documents/${encodeURIComponent(id)}/chunks${suffix}`, { signal })
+    },
+  },
+
   admin: {
     users(signal?: AbortSignal): Promise<AdminUser[]> {
       return request('/api/admin/users', { signal })
@@ -216,10 +279,23 @@ export const api = {
       return request('/api/admin/documents', { signal })
     },
 
-    uploadDocument(file: File): Promise<UploadResult> {
+    uploadDocument(file: File, options?: { chunker?: DocumentChunker }): Promise<UploadResult> {
       const body = new FormData()
       body.append('file', file)
+      if (options?.chunker) body.append('chunker', options.chunker)
       return request('/api/admin/documents', { method: 'POST', body })
+    },
+
+    documentChunks(
+      id: string,
+      params: { limit?: number; offset?: number } = {},
+      signal?: AbortSignal,
+    ): Promise<DocumentChunksPageDTO> {
+      const query = new URLSearchParams()
+      if (params.limit !== undefined) query.set('limit', String(params.limit))
+      if (params.offset !== undefined) query.set('offset', String(params.offset))
+      const suffix = query.size ? `?${query}` : ''
+      return request(`/api/admin/documents/${encodeURIComponent(id)}/chunks${suffix}`, { signal })
     },
 
     removeDocument(id: string): Promise<{ title: string | null }> {
@@ -308,6 +384,12 @@ export const queryKeys = {
   folders: () => ['folders'] as const,
   models: () => ['models'] as const,
   status: () => ['status'] as const,
+  workspaces: () => ['workspaces'] as const,
+  documents: (workspaceId: string | null) => ['documents', workspaceId ?? 'personal'] as const,
+  documentChunks: (workspaceId: string | null, documentId: string, limit: number, offset: number) =>
+    ['documents', workspaceId ?? 'personal', documentId, 'chunks', limit, offset] as const,
+  adminDocumentChunks: (documentId: string, limit: number, offset: number) =>
+    ['admin', 'documents', documentId, 'chunks', limit, offset] as const,
   apiKeys: () => ['api-keys'] as const,
   adminUsers: () => ['admin', 'users'] as const,
   adminHealth: () => ['admin', 'health'] as const,

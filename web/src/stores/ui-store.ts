@@ -27,6 +27,10 @@ interface UiState {
   /** API keys dialog, opened from the account menu. Never persisted. */
   apiKeysOpen: boolean
   setApiKeysOpen: (open: boolean) => void
+
+  /** Active core-api workspace for chat RAG and the /documents page. Persisted. */
+  selectedWorkspaceId: string | null
+  setSelectedWorkspaceId: (workspaceId: string | null) => void
 }
 
 export const useUiStore = create<UiState>()(
@@ -57,12 +61,16 @@ export const useUiStore = create<UiState>()(
 
       apiKeysOpen: false,
       setApiKeysOpen: (open) => set({ apiKeysOpen: open }),
+
+      selectedWorkspaceId: null,
+      setSelectedWorkspaceId: (workspaceId) => set({ selectedWorkspaceId: workspaceId }),
     }),
     {
       name: 'llm-dev-kit.ui',
       partialize: (state) => ({
         sidebarCollapsed: state.sidebarCollapsed,
         expandedFolderIds: state.expandedFolderIds,
+        selectedWorkspaceId: state.selectedWorkspaceId,
       }),
     },
   ),

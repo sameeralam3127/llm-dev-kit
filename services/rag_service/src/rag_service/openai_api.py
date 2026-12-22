@@ -88,6 +88,15 @@ async def list_models(request: Request) -> dict:
     }
 
 
+def _user_scope(request: Request) -> str:
+    """Scope cached answers to the authenticated caller's verified subject."""
+    principal = getattr(request.state, "principal", None)
+    subject = getattr(principal, "subject", None)
+    if isinstance(subject, str) and subject.strip():
+        return subject.strip()
+    return "anonymous"
+
+
 @router.post("/chat/completions")
 async def chat_completions(request: Request):
     body = await request.json()
@@ -95,6 +104,7 @@ async def chat_completions(request: Request):
     model = body.get("model") or settings.default_chat_model
     messages = body.get("messages") or []
     stream = bool(body.get("stream"))
+    user_scope = _user_scope(request)
 
     query, history = _extract_query(messages)
     if not query.strip():
@@ -107,11 +117,11 @@ async def chat_completions(request: Request):
     )
 
     if not stream:
-        answer = await pipeline.answer(query, model, history=history)
+        answer = await pipeline.answer(query, model, history=history, user_scope=user_scope)
         return _completion_body(answer.model or model, answer.text)
 
     # Retrieval happens here, before any response: an outage is an HTTP error.
-    prepared = await pipeline.prepare(query, model, history=history)
+    prepared = await pipeline.prepare(query, model, history=history, user_scope=user_scope)
 
     # Not part of OpenAI's format: the passages retrieved for this answer, in
     # the shape core-api sends, so the web app can show where it came from.

@@ -1,7 +1,26 @@
 // @vitest-environment node
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-import { coreRole, resetWorkspaceCache, teamWorkspaceId } from './workspaces'
+vi.mock('@/server/http', () => {
+  class ApiError extends Error {
+    constructor(
+      readonly code: string,
+      message: string,
+    ) {
+      super(message)
+    }
+  }
+  return { ApiError }
+})
+
+import {
+  coreRole,
+  createWorkspace,
+  ensurePersonalWorkspace,
+  listWorkspaces,
+  resetWorkspaceCache,
+  teamWorkspaceId,
+} from './workspaces'
 
 const BASE = 'http://core-api.test:8030'
 const SERVICE = 'web-service-token-0123456789-0123456789'
@@ -90,5 +109,69 @@ describe('team workspace', () => {
     await expect(teamWorkspaceId('u1', 'user', options(core.fetch))).rejects.toMatchObject({
       code: 'upstream_error',
     })
+  })
+})
+
+describe('user workspaces', () => {
+  const wsRow = (over: Record<string, unknown> = {}) => ({
+    id: '0b9d7c1e-0000-4000-8000-000000000099',
+    slug: 'personal-u1',
+    name: 'Personal',
+    role: 'owner',
+    created_at: '2026-12-22T10:00:00Z',
+    ...over,
+  })
+  const userOpts = (fetch: typeof globalThis.fetch) => ({ baseUrl: BASE, token: 'user-jwt', fetch })
+
+  it('lists workspaces with the user bearer token', async () => {
+    const core = fakeCore([{ status: 200, body: { data: [wsRow()] } }])
+    const workspaces = await listWorkspaces(userOpts(core.fetch))
+    expect(workspaces).toEqual([
+      {
+        id: '0b9d7c1e-0000-4000-8000-000000000099',
+        slug: 'personal-u1',
+        name: 'Personal',
+        role: 'owner',
+        createdAt: '2026-12-22T10:00:00Z',
+      },
+    ])
+    expect(core.calls[0]).toMatchObject({
+      method: 'GET',
+      url: `${BASE}/api/v1/workspaces`,
+      auth: 'Bearer user-jwt',
+    })
+  })
+
+  it('creates a workspace and handles conflict errors', async () => {
+    const core = fakeCore([{ status: 201, body: { data: wsRow({ slug: 'lab', name: 'Lab' }) } }])
+    const created = await createWorkspace(userOpts(core.fetch), { name: 'Lab', slug: 'lab' })
+    expect(created.slug).toBe('lab')
+
+    const conflictCore = fakeCore([{ status: 409, body: { error: { code: 'conflict' } } }])
+    await expect(
+      createWorkspace(userOpts(conflictCore.fetch), { name: 'Lab', slug: 'lab' }),
+    ).rejects.toMatchObject({ code: 'conflict' })
+  })
+
+  it('ensures the personal workspace exists, creating it on first use', async () => {
+    const core = fakeCore([
+      { status: 200, body: { data: [] } },
+      { status: 201, body: { data: wsRow({ slug: 'personal-u1', name: 'Personal' }) } },
+    ])
+    const result = await ensurePersonalWorkspace('u1', userOpts(core.fetch))
+    expect(result.personal.slug).toBe('personal-u1')
+    expect(result.workspaces).toHaveLength(1)
+    expect(core.calls.map((c) => c.method)).toEqual(['GET', 'POST'])
+  })
+
+  it('recovers from concurrent creation conflicts by re-listing', async () => {
+    const core = fakeCore([
+      { status: 200, body: { data: [] } },
+      { status: 409, body: { error: { code: 'conflict' } } },
+      { status: 200, body: { data: [wsRow({ slug: 'personal-u1', name: 'Personal' })] } },
+    ])
+    const result = await ensurePersonalWorkspace('u1', userOpts(core.fetch))
+    expect(result.personal.slug).toBe('personal-u1')
+    expect(core.calls.map((c) => c.method)).toEqual(['GET', 'POST', 'GET'])
   })
 })

@@ -3,6 +3,7 @@
 import { ArrowUp, Square } from 'lucide-react'
 import * as React from 'react'
 
+import { ModelPicker } from '@/components/chat/model-picker'
 import { Button } from '@/components/ui/button'
 import { LIMITS } from '@/lib/constants'
 import { cn } from '@/lib/utils'
@@ -16,6 +17,8 @@ interface ComposerProps {
   disabled?: boolean
   placeholder?: string
   autoFocus?: boolean
+  model?: string
+  onModelChange?: (model: string) => void
 }
 
 export const Composer = React.memo(function Composer({
@@ -25,6 +28,8 @@ export const Composer = React.memo(function Composer({
   disabled = false,
   placeholder = 'Send a message…',
   autoFocus = false,
+  model,
+  onModelChange,
 }: ComposerProps) {
   const [value, setValue] = React.useState('')
   const textareaRef = React.useRef<HTMLTextAreaElement>(null)
@@ -75,7 +80,7 @@ export const Composer = React.memo(function Composer({
       >
         <div
           className={cn(
-            'flex items-end gap-2 rounded-xl border bg-card p-2 shadow-sm transition-[border-color,box-shadow]',
+            'flex flex-col rounded-2xl border bg-card p-2 shadow-sm transition-[border-color,box-shadow]',
             'focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/15',
             disabled && 'opacity-60',
           )}
@@ -94,31 +99,43 @@ export const Composer = React.memo(function Composer({
             autoFocus={autoFocus}
             rows={1}
             aria-describedby="composer-hint"
-            className="scrollbar-thin max-h-60 flex-1 resize-none bg-transparent px-2 py-1.5 text-[0.9375rem] leading-6 outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 placeholder:text-muted-foreground disabled:cursor-not-allowed"
+            className="scrollbar-thin max-h-60 w-full resize-none bg-transparent px-2.5 py-1.5 text-[0.9375rem] leading-6 outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 placeholder:text-muted-foreground disabled:cursor-not-allowed"
           />
 
-          {isBusy ? (
-            <Button
-              type="button"
-              size="icon"
-              variant="secondary"
-              onClick={onStop}
-              className="shrink-0 rounded-lg"
-            >
-              <Square className="fill-current" />
-              <span className="sr-only">Stop generating</span>
-            </Button>
-          ) : (
-            <Button
-              type="submit"
-              size="icon"
-              disabled={!canSend}
-              className="shrink-0 rounded-lg disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
-            >
-              <ArrowUp />
-              <span className="sr-only">Send message</span>
-            </Button>
-          )}
+          <div className="flex items-center justify-end gap-1.5 pt-1">
+            {onModelChange && (
+              <ModelPicker
+                value={model ?? ''}
+                onChange={onModelChange}
+                disabled={isBusy || disabled}
+                side="top"
+                align="end"
+              />
+            )}
+
+            {isBusy ? (
+              <Button
+                type="button"
+                size="icon"
+                variant="secondary"
+                onClick={onStop}
+                className="size-8 shrink-0 rounded-lg"
+              >
+                <Square className="fill-current" />
+                <span className="sr-only">Stop generating</span>
+              </Button>
+            ) : (
+              <Button
+                type="submit"
+                size="icon"
+                disabled={!canSend}
+                className="size-8 shrink-0 rounded-lg disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
+              >
+                <ArrowUp />
+                <span className="sr-only">Send message</span>
+              </Button>
+            )}
+          </div>
         </div>
 
         <div className="mt-1.5 flex items-center justify-between px-1">

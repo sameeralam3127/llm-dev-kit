@@ -17,9 +17,10 @@ import { useCreateChat } from '@/hooks/use-chats'
  */
 export const PENDING_PROMPT_KEY = 'llm-dev-kit.pending-prompt'
 
-export function NewChatLauncher() {
+export function NewChatLauncher({ defaultModel = '' }: { defaultModel?: string }) {
   const createChat = useCreateChat()
   const [isStarting, setIsStarting] = React.useState(false)
+  const [model, setModel] = React.useState(defaultModel)
 
   const start = (content: string) => {
     if (isStarting) return
@@ -32,7 +33,7 @@ export function NewChatLauncher() {
       // user just has to send the message themselves.
     }
 
-    createChat.mutate({}, { onError: () => setIsStarting(false) })
+    createChat.mutate(model ? { model } : {}, { onError: () => setIsStarting(false) })
   }
 
   return (
@@ -58,6 +59,8 @@ export function NewChatLauncher() {
         isBusy={isStarting}
         placeholder="Ask anything to start a new chat…"
         autoFocus
+        model={model}
+        onModelChange={setModel}
       />
 
     </div>

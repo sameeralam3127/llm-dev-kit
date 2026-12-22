@@ -205,9 +205,13 @@ def test_multi_workspace_hnsw_iterative_scan_preserves_recall_without_leakage(
         doc_ids_a.add(doc_a)
         golden_by_topic.append((phrase, base, doc_a, chunk_a))
 
-    # Confirm the HNSW plan is engaged with workspace filtering when seqscan is off.
+    # Confirm the HNSW plan is engaged with workspace filtering when the planner
+    # cannot fall back to a seqscan or small-workspace bitmap scan, and verify
+    # iterative scanning finds every golden chunk despite the 250 closer
+    # distractors in workspace B.
     with psycopg.connect(db_url) as conn, conn.transaction():
         conn.execute("SET LOCAL enable_seqscan = off")
+        conn.execute("SET LOCAL enable_bitmapscan = off")
         conn.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
         plan = "\n".join(
             row[0]
@@ -219,7 +223,16 @@ def test_multi_workspace_hnsw_iterative_scan_preserves_recall_without_leakage(
                 (ws_a, _vec(_topic_vector(0))),
             )
         )
-    assert "chunks_embedding" in plan
+        assert "chunks_embedding" in plan
+        for _phrase, query_vec, _doc_a, chunk_a in golden_by_topic:
+            rows = conn.execute(
+                """SELECT id FROM core.chunks
+                   WHERE workspace_id = %s
+                   ORDER BY embedding <=> %s::vector
+                   LIMIT 5""",
+                (ws_a, _vec(query_vec)),
+            ).fetchall()
+            assert chunk_a in {row[0] for row in rows}
 
     async def run_queries():
         async with AsyncConnectionPool(role_url(db_url, CORE_API), min_size=1, max_size=2) as pool:

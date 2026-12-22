@@ -206,12 +206,13 @@ def test_multi_workspace_hnsw_iterative_scan_preserves_recall_without_leakage(
         golden_by_topic.append((phrase, base, doc_a, chunk_a))
 
     # Confirm the HNSW plan is engaged with workspace filtering when the planner
-    # cannot fall back to a seqscan or small-workspace bitmap scan, and verify
-    # iterative scanning finds every golden chunk despite the 250 closer
+    # cannot fall back to a seqscan, bitmap scan, or sort on ``chunks_workspace_id``,
+    # and verify iterative scanning finds every golden chunk despite the 250 closer
     # distractors in workspace B.
     with psycopg.connect(db_url) as conn, conn.transaction():
         conn.execute("SET LOCAL enable_seqscan = off")
         conn.execute("SET LOCAL enable_bitmapscan = off")
+        conn.execute("SET LOCAL enable_sort = off")
         conn.execute("SET LOCAL hnsw.iterative_scan = relaxed_order")
         plan = "\n".join(
             row[0]

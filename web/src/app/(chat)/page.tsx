@@ -2,6 +2,7 @@ import { Menu } from 'lucide-react'
 
 import { NewChatLauncher } from '@/components/chat/new-chat-launcher'
 import { MobileSidebarTrigger } from '@/components/layout/mobile-sidebar-trigger'
+import { getEnv } from '@/lib/env'
 
 export const dynamic = 'force-dynamic'
 
@@ -18,7 +19,7 @@ export default function ChatHomePage() {
         </span>
       </header>
 
-      <NewChatLauncher />
+      <NewChatLauncher defaultModel={getEnv().DEFAULT_MODEL} />
     </div>
   )
 }

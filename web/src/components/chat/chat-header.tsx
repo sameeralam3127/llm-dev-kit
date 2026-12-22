@@ -14,7 +14,6 @@ import {
 import { useRouter } from 'next/navigation'
 import * as React from 'react'
 
-import { ModelPicker } from '@/components/chat/model-picker'
 import { ServiceStatusNotice } from '@/components/chat/service-status'
 import { ShareDialog } from '@/components/chat/share-dialog'
 import { WorkspacePicker } from '@/components/chat/workspace-picker'
@@ -44,17 +43,13 @@ import type { ChatDetail } from '@/types/chat'
 
 interface ChatHeaderProps {
   chat: ChatDetail
-  model: string
-  onModelChange: (model: string) => void
-  isBusy: boolean
+  isBusy?: boolean
 }
 
 /** Memoised: its props stay stable while a response streams. */
 export const ChatHeader = React.memo(function ChatHeader({
   chat,
-  model,
-  onModelChange,
-  isBusy,
+  isBusy = false,
 }: ChatHeaderProps) {
   const router = useRouter()
   const updateChat = useUpdateChat()
@@ -135,7 +130,6 @@ export const ChatHeader = React.memo(function ChatHeader({
       <div className="flex shrink-0 items-center gap-1">
         <ServiceStatusNotice />
         <WorkspacePicker disabled={isBusy} />
-        <ModelPicker value={model} onChange={onModelChange} disabled={isBusy} />
 
         <Button
           variant="ghost"

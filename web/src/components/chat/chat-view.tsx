@@ -126,12 +126,7 @@ export function ChatView({ chat, user }: ChatViewProps) {
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <ChatHeader
-        chat={headerChat}
-        model={model}
-        onModelChange={handleModelChange}
-        isBusy={isBusy}
-      />
+      <ChatHeader chat={headerChat} />
 
       {isLoading ? (
         <div className="flex-1 overflow-y-auto">
@@ -155,6 +150,8 @@ export function ChatView({ chat, user }: ChatViewProps) {
         onStop={stop}
         isBusy={isBusy}
         autoFocus
+        model={model}
+        onModelChange={handleModelChange}
       />
     </div>
   )

@@ -154,10 +154,10 @@ describe('ChatView while an answer streams', () => {
 
     const first = { header: mocks.headerProps[0], composer: mocks.composerProps[0] }
     for (const props of mocks.headerProps) {
-      expect(props.onModelChange).toBe(first.header?.onModelChange)
       expect(props.chat).toBe(first.header?.chat)
     }
     for (const props of mocks.composerProps) {
+      expect(props.onModelChange).toBe(first.composer?.onModelChange)
       expect(props.onSend).toBe(first.composer?.onSend)
       expect(props.onStop).toBe(first.composer?.onStop)
     }

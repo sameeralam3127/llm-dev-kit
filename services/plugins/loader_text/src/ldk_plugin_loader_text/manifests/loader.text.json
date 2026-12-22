@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "name": "text",
+  "version": "0.1.0",
+  "kind": "loader",
+  "description": "Decodes UTF-8 plain text and Markdown files into a single page, with a character limit.",
+  "permissions": [],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "max_chars": {"type": "integer", "minimum": 1}
+    }
+  }
+}

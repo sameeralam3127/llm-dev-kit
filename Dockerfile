@@ -84,11 +84,12 @@ RUN --mount=type=cache,target=/root/.cache/pip \
 COPY services/core /src/core
 COPY services/plugins/chroma /src/plugins/chroma
 COPY services/plugins/loader_pdf /src/plugins/loader_pdf
+COPY services/plugins/loader_text /src/plugins/loader_text
 COPY services/plugins/chunker_fixed /src/plugins/chunker_fixed
 COPY services/plugins/auth /src/plugins/auth
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install --no-deps --no-build-isolation "/src/core[telemetry]" /src/plugins/chroma \
-        /src/plugins/loader_pdf /src/plugins/chunker_fixed /src/plugins/auth \
+        /src/plugins/loader_pdf /src/plugins/loader_text /src/plugins/chunker_fixed /src/plugins/auth \
     && pip check
 COPY services/devkit_common/src/devkit_common ./devkit_common
 COPY services/rag_service/src/rag_service ./rag_service

@@ -106,9 +106,9 @@ function SourceRow({
       <span className="pt-px text-xs font-semibold tabular-nums text-primary">{source.index}</span>
 
       <div className="min-w-0">
-        {source.title && (
+        {(source.title || source.page !== null) && (
           <p className="flex min-w-0 items-baseline gap-2 text-[0.8125rem] font-medium leading-5">
-            <span className="truncate">{source.title}</span>
+            <span className="truncate">{source.title || 'Document'}</span>
             {source.page !== null && (
               <span className="shrink-0 text-xs font-normal text-muted-foreground">
                 page {source.page}
@@ -120,7 +120,7 @@ function SourceRow({
         <blockquote
           className={cn(
             'text-[0.8125rem] leading-6 text-muted-foreground',
-            source.title && 'mt-0.5',
+            (source.title || source.page !== null) && 'mt-0.5',
             !expanded && long && 'line-clamp-2',
           )}
         >

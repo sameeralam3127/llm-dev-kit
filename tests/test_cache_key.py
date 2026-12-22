@@ -29,6 +29,54 @@ def test_make_key_differs_by_model_within_a_revision():
     assert cache.make_key("hello", "a", 2) != cache.make_key("hello", "b", 2)
 
 
+def test_make_key_changes_by_user_scope():
+    assert cache.make_key("hello", "m", 1, user_scope="alice") != cache.make_key(
+        "hello", "m", 1, user_scope="bob"
+    )
+
+
+def test_make_key_defaults_to_global_user_scope():
+    assert cache.make_key("hello", "m", 1) == cache.make_key(
+        "hello", "m", 1, user_scope=cache.DEFAULT_USER_SCOPE
+    )
+    assert cache.make_key("hello", "m", 1, user_scope="   ") == cache.make_key(
+        "hello", "m", 1, user_scope="global"
+    )
+
+
+def test_make_key_changes_by_collection_version():
+    assert cache.make_key(
+        "hello", "m", 1, user_scope="alice", collection_version=1
+    ) != cache.make_key("hello", "m", 1, user_scope="alice", collection_version=2)
+    assert cache.make_key(
+        "hello", "m", 1, user_scope="alice", collection_version="v1"
+    ) != cache.make_key("hello", "m", 1, user_scope="alice", collection_version="v2")
+    assert cache.make_key(
+        "hello", "m", 1, user_scope="alice", collection_version=None
+    ) != cache.make_key("hello", "m", 1, user_scope="alice", collection_version=0)
+
+
+def test_make_key_prevents_colon_and_delimiter_collisions():
+    k1 = cache.make_key("hello", "m", 1, user_scope="a:b", collection_version="c")
+    k2 = cache.make_key("hello", "m", 1, user_scope="a", collection_version="b:c")
+    k3 = cache.make_key("hello", "m", 1, user_scope="a:b", collection_version="1")
+    k4 = cache.make_key("hello", "m", 1, user_scope="a", collection_version="b:1")
+    assert len({k1, k2, k3, k4}) == 4
+    # Fixed key segments: chat:{rev}:{version}:{scope_hash}:{digest}
+    assert len(k1.split(":")) == 5
+
+    # Special chars in prompt/model/scope cannot collide with each other either.
+    assert cache.make_key("a::b", "c", 0, user_scope="u") != cache.make_key(
+        "a", "b::c", 0, user_scope="u"
+    )
+    assert cache.make_key("hello", "m", 0, user_scope="alice:admin") != cache.make_key(
+        "hello", "m", 0, user_scope="alice"
+    )
+    assert cache.make_key("hello", "m", 0, collection_version=1) != cache.make_key(
+        "hello", "m", 0, collection_version="1"
+    )
+
+
 class FakeRedis:
     def __init__(self) -> None:
         self.data: dict[str, str] = {}
@@ -113,3 +161,40 @@ def test_redis_failure_never_raises(chat_cache: cache.ChatCache):
         await chat_cache.bump_revision()
 
     asyncio.run(scenario())
+
+
+def test_cached_answers_are_isolated_by_user_scope(chat_cache: cache.ChatCache):
+    async def scenario():
+        await chat_cache.set("q", "m", "alice answer", user_scope="alice")
+        return (
+            await chat_cache.get("q", "m", user_scope="alice"),
+            await chat_cache.get("q", "m", user_scope="bob"),
+            await chat_cache.get("q", "m"),
+        )
+
+    assert asyncio.run(scenario()) == ("alice answer", None, None)
+
+
+def test_collection_version_bump_invalidates_only_that_collection(chat_cache: cache.ChatCache):
+    async def scenario():
+        docs_v1 = await chat_cache.revision(collection="docs")
+        notes_v1 = await chat_cache.revision(collection="notes")
+        await chat_cache.set(
+            "q", "m", "docs answer", user_scope="alice", collection_version=f"docs:{docs_v1}"
+        )
+        await chat_cache.set(
+            "q", "m", "notes answer", user_scope="alice", collection_version=f"notes:{notes_v1}"
+        )
+        await chat_cache.bump_revision(collection="docs")
+        docs_v2 = await chat_cache.revision(collection="docs")
+        notes_v2 = await chat_cache.revision(collection="notes")
+        docs_after = await chat_cache.get(
+            "q", "m", user_scope="alice", collection_version=f"docs:{docs_v2}"
+        )
+        notes_after = await chat_cache.get(
+            "q", "m", user_scope="alice", collection_version=f"notes:{notes_v2}"
+        )
+        cleared = await chat_cache.clear()
+        return docs_after, notes_after, cleared, await chat_cache.revision(collection="docs")
+
+    assert asyncio.run(scenario()) == (None, "notes answer", 2, 1)

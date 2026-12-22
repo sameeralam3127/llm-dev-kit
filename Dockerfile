@@ -149,12 +149,16 @@ FROM base AS ingest-worker
 COPY services/core_api/requirements.txt /tmp/core-api-requirements.txt
 COPY services/core /src/core
 COPY services/plugins/loader_pdf /src/plugins/loader_pdf
+COPY services/plugins/loader_docx /src/plugins/loader_docx
 COPY services/plugins/chunker_fixed /src/plugins/chunker_fixed
+COPY services/plugins/chunker_recursive /src/plugins/chunker_recursive
 COPY services/core_api /src/core_api
 COPY services/ingest_worker /src/ingest_worker
 RUN --mount=type=cache,target=/root/.cache/pip \
     pip install -r /tmp/core-api-requirements.txt "/src/core[telemetry]" \
-        /src/plugins/loader_pdf /src/plugins/chunker_fixed /src/core_api /src/ingest_worker
+        /src/plugins/loader_pdf /src/plugins/loader_docx \
+        /src/plugins/chunker_fixed /src/plugins/chunker_recursive \
+        /src/core_api /src/ingest_worker
 COPY services/devkit_common/src/devkit_common ./devkit_common
 USER appuser
 CMD ["python", "-m", "ingest_worker.main"]

@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server'
 
 import { LIMITS } from '@/lib/constants'
+import { chunkerSchema, isAllowedDocumentFile } from '@/lib/validations/documents'
 import { ApiError, badRequest, jsonError, requireAdmin, withErrorHandling } from '@/server/http'
 import { observeRoute, recordRateRejection } from '@/server/observability'
 import { clientIp, enforceRateLimit } from '@/server/rate-limit'
@@ -18,7 +19,7 @@ const listDocuments = withErrorHandling(async () => {
   return NextResponse.json({ data: await getDocumentStats(admin.id) })
 })
 
-/** One PDF as the `file` field in a multipart upload. */
+/** One PDF or DOCX as the `file` field in a multipart upload. */
 export function POST(request: Request) {
   return observeRoute(request, '/api/admin/documents', 'POST', () => upload(request))
 }
@@ -37,16 +38,26 @@ const upload = withErrorHandling(async (request: Request) => {
   try {
     form = await request.formData()
   } catch {
-    throw badRequest('Send the PDF as multipart/form-data in a field named "file"')
+    throw badRequest('Send the document as multipart/form-data in a field named "file"')
   }
   const file = form.get('file')
   if (!(file instanceof File) || file.size === 0) {
-    throw badRequest('Choose a PDF to upload')
+    throw badRequest('Choose a PDF or DOCX to upload')
   }
-  const isPdf = file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
-  if (!isPdf) throw badRequest('Only PDF files can be indexed')
+  if (!isAllowedDocumentFile(file)) throw badRequest('Only PDF and DOCX files can be indexed')
   if (file.size > LIMITS.uploadBytes) {
-    throw badRequest(`The PDF is larger than ${LIMITS.uploadBytes / 1024 / 1024} MB`)
+    throw badRequest(`The file is larger than ${LIMITS.uploadBytes / 1024 / 1024} MB`)
   }
-  return NextResponse.json({ data: await uploadDocument(admin, file) })
+  const rawChunker = form.get('chunker')
+  let chunker: 'fixed' | 'recursive' | undefined
+  if (typeof rawChunker === 'string' && rawChunker.length > 0) {
+    const parsed = chunkerSchema.safeParse(rawChunker)
+    if (!parsed.success) throw badRequest('Chunker must be "fixed" or "recursive"')
+    chunker = parsed.data
+  }
+  return NextResponse.json({
+    data: chunker
+      ? await uploadDocument(admin, file, { chunker })
+      : await uploadDocument(admin, file),
+  })
 })

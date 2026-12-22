@@ -41,17 +41,24 @@ export interface BackendOptions {
  * role is kept in step with the web app's. A configured third-party key
  * replaces the token.
  */
-export async function backendOptions(userId: string): Promise<BackendOptions> {
+export async function backendOptions(
+  userId: string,
+  requestedWorkspaceId?: string,
+): Promise<BackendOptions> {
   const env = getEnv()
   if (env.CORE_API_URL) {
     if (!env.WEB_SERVICE_TOKEN) {
       throw new ProviderError()
     }
-    const user = await db.user.findUnique({ where: { id: userId }, select: { role: true } })
-    const workspaceId = await teamWorkspaceId(userId, user?.role ?? 'viewer', {
-      baseUrl: env.CORE_API_URL.replace(/\/$/, ''),
-      serviceToken: env.WEB_SERVICE_TOKEN,
-    })
+    const workspaceId =
+      requestedWorkspaceId ??
+      (await (async () => {
+        const user = await db.user.findUnique({ where: { id: userId }, select: { role: true } })
+        return teamWorkspaceId(userId, user?.role ?? 'viewer', {
+          baseUrl: env.CORE_API_URL!.replace(/\/$/, ''),
+          serviceToken: env.WEB_SERVICE_TOKEN!,
+        })
+      })())
     return { authorization: (await mintAccessToken(userId)).token, workspaceId }
   }
   if (env.LLM_API_KEY) return {}

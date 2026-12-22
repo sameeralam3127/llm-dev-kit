@@ -51,7 +51,9 @@ async function streamChat(
     const input = await parseBody(request, sendMessageSchema)
     // Before the turn is written: if the backend cannot be reached to set up
     // the user's workspace, nothing half-done is left in the chat.
-    backend = await backendOptions(user.id)
+    backend = input.workspaceId
+      ? await backendOptions(user.id, input.workspaceId)
+      : await backendOptions(user.id)
     prepared = await prepareTurn(user.id, input)
   } catch (error) {
     return jsonError(toApiError(error))

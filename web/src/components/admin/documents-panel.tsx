@@ -7,6 +7,7 @@ import { IngestionJobsPanel } from '@/components/admin/ingestion-jobs-panel'
 import { Panel } from '@/components/admin/page-header'
 import { StatusLabel } from '@/components/admin/status'
 import { TeamDocumentsPanel } from '@/components/admin/team-documents-panel'
+import { ChunkerSelect } from '@/components/documents/chunker-select'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -29,6 +30,11 @@ import {
 } from '@/hooks/use-admin'
 import { LIMITS } from '@/lib/constants'
 import { cn, plural } from '@/lib/utils'
+import {
+  ALLOWED_DOCUMENT_ACCEPT,
+  type DocumentChunker,
+  isAllowedDocumentFile,
+} from '@/lib/validations/documents'
 import type {
   CheckStatus,
   DocumentBackend,
@@ -66,6 +72,7 @@ function uploadDetail(result: UploadResult): string {
 
 function UploadCard({ backend }: { backend: DocumentBackend }) {
   const upload = useUploadDocument()
+  const [chunker, setChunker] = React.useState<DocumentChunker>('fixed')
   const [queue, setQueue] = React.useState<QueuedFile[]>([])
   const [dragging, setDragging] = React.useState(false)
   const busy = queue.some((item) => item.state === 'waiting' || item.state === 'indexing')
@@ -89,7 +96,10 @@ function UploadCard({ backend }: { backend: DocumentBackend }) {
       }
       update(item.id, { state: 'indexing' })
       try {
-        const result = await upload.mutateAsync(item.file)
+        const result =
+          backend === 'core'
+            ? await upload.mutateAsync({ file: item.file, chunker })
+            : await upload.mutateAsync(item.file)
         update(item.id, { state: 'done', detail: uploadDetail(result) })
       } catch (error) {
         update(item.id, { state: 'failed', detail: (error as Error).message })
@@ -98,8 +108,10 @@ function UploadCard({ backend }: { backend: DocumentBackend }) {
   }
 
   const pick = (list: FileList | null) => {
-    const files = Array.from(list ?? []).filter(
-      (file) => file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'),
+    const files = Array.from(list ?? []).filter((file) =>
+      backend === 'core'
+        ? isAllowedDocumentFile(file)
+        : file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf'),
     )
     if (files.length) void start(files)
   }
@@ -107,9 +119,17 @@ function UploadCard({ backend }: { backend: DocumentBackend }) {
   return (
     <Panel
       title="Add documents"
-      description="PDFs only, up to 64 MB each. Text comes from the PDF's text layer; scanned pages add nothing."
+      description={
+        backend === 'core'
+          ? 'PDF and DOCX files, up to 64 MB each. Indexing runs in the background with live progress.'
+          : "PDFs only, up to 64 MB each. Text comes from the PDF's text layer; scanned pages add nothing."
+      }
     >
       <div className="space-y-3 p-4">
+        {backend === 'core' && (
+          <ChunkerSelect id="admin-chunker-select" value={chunker} onChange={setChunker} />
+        )}
+
         <label
           htmlFor="admin-upload"
           onDragOver={(event) => {
@@ -128,7 +148,9 @@ function UploadCard({ backend }: { backend: DocumentBackend }) {
           )}
         >
           <FileUp className="size-6 text-muted-foreground" />
-          <span className="text-sm font-medium">Drop PDFs here or choose files</span>
+          <span className="text-sm font-medium">
+            {backend === 'core' ? 'Drop PDF or DOCX files here or choose files' : 'Drop PDFs here or choose files'}
+          </span>
           <span className="text-xs text-muted-foreground">
             {backend === 'core'
               ? 'Every user’s answers can draw on them once they are indexed.'
@@ -137,7 +159,7 @@ function UploadCard({ backend }: { backend: DocumentBackend }) {
           <input
             id="admin-upload"
             type="file"
-            accept="application/pdf,.pdf"
+            accept={backend === 'core' ? ALLOWED_DOCUMENT_ACCEPT : 'application/pdf,.pdf'}
             multiple
             className="sr-only"
             onChange={(event) => {

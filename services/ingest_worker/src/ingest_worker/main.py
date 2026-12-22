@@ -26,9 +26,11 @@ from ldk_core.observability import configure_logging, get_logger
 from ldk_core.observability.telemetry import initialize_telemetry, telemetry_enabled
 from ldk_core.plugins import CHUNKER, LOADER, PluginKind, PluginRegistry
 
-#: Which plugins fill the Parser and Chunker ports in Milestone 1.
+#: Which plugins fill the Parser and Chunker ports.
 LOADER_PLUGIN = "pdf"
 CHUNKER_PLUGIN = "fixed"
+LOADER_PLUGINS = ("pdf", "docx")
+CHUNKER_PLUGINS = ("fixed", "recursive")
 
 _log = get_logger(__name__)
 
@@ -37,10 +39,14 @@ async def run(settings: Settings, stop: asyncio.Event) -> None:
     """Process jobs until ``stop`` is set."""
     registry = PluginRegistry()
     registry.load_entry_points()
-    registry.configure(PluginKind.LOADER, LOADER_PLUGIN, {})
-    registry.configure(PluginKind.CHUNKER, CHUNKER_PLUGIN, {"size": 500, "overlap": 50})
-    loader = registry.get(LOADER, LOADER_PLUGIN)
-    chunker = registry.get(CHUNKER, CHUNKER_PLUGIN)
+    for name in LOADER_PLUGINS:
+        registry.configure(PluginKind.LOADER, name, {})
+    for name in CHUNKER_PLUGINS:
+        registry.configure(PluginKind.CHUNKER, name, {"size": 500, "overlap": 50})
+    loaders = {name: registry.get(LOADER, name) for name in LOADER_PLUGINS}
+    chunkers = {name: registry.get(CHUNKER, name) for name in CHUNKER_PLUGINS}
+    loader = loaders[LOADER_PLUGIN]
+    chunker = chunkers[CHUNKER_PLUGIN]
     embedder = GatewayEmbedder(
         settings.model_gateway_url,
         settings.model_gateway_token.get_secret_value(),
@@ -67,6 +73,8 @@ async def run(settings: Settings, stop: asyncio.Event) -> None:
                     store=store,
                     loader=loader,
                     chunker=chunker,
+                    loaders=loaders,
+                    chunkers=chunkers,
                     embedder=embedder,
                     worker_id=settings.worker_id,
                     batch_size=settings.embed_batch_size,

@@ -13,6 +13,7 @@ export const sendMessageSchema = z
     intent: z.enum(['send', 'regenerate', 'edit']),
     targetMessageId: cuidSchema.optional(),
     model: z.string().min(1).max(200).optional(),
+    workspaceId: z.string().uuid().optional(),
   })
   .superRefine((value, ctx) => {
     if (value.intent === 'send' && !value.content) {

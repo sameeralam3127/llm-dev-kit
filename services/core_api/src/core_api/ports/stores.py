@@ -128,6 +128,21 @@ class DocumentRecord:
     created_at: datetime
     updated_at: datetime
     last_error: str | None = None
+    chunker: str = "fixed"
+    stage: str = "queued"
+    progress_current: int = 0
+    progress_total: int = 0
+
+
+@dataclass(frozen=True, slots=True)
+class ChunkPreview:
+    """One indexed chunk preview returned for a document."""
+
+    id: UUID
+    ord: int
+    page: int | None
+    text: str
+    embed_model: str
 
 
 class DocumentStore(Protocol):
@@ -142,6 +157,7 @@ class DocumentStore(Protocol):
         media_type: str,
         data: bytes,
         content_hash: bytes,
+        chunker: str = "fixed",
     ) -> tuple[DocumentRecord, bool]:
         """Record an upload, its bytes and its ingestion job, atomically.
 
@@ -159,6 +175,11 @@ class DocumentStore(Protocol):
         Returns its title (``""`` when it had none), or ``None`` when this
         workspace has no such document: another workspace's id is not found.
         """
+
+    async def chunks_of(
+        self, workspace_id: UUID, document_id: UUID, *, limit: int, offset: int
+    ) -> tuple[str | None, int, list[ChunkPreview]] | None:
+        """Return ``(title, total, chunks)`` ordered by ``ord``, or ``None`` if not found."""
 
 
 @dataclass(frozen=True, slots=True)

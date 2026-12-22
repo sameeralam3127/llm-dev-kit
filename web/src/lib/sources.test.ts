@@ -3,12 +3,28 @@ import { describe, expect, it } from 'vitest'
 import { parseSources, parseStoredSources } from './sources'
 
 describe('parseSources', () => {
-  it('keeps the fields core-api sends and drops the rest', () => {
+  it('keeps citation ids, title, page, and snippet from core-api payloads', () => {
     expect(
       parseSources([
-        { index: 1, chunk_id: 'c1', title: 'Handbook.pdf', page: 4, snippet: '  Leave is 25 days. ' },
+        {
+          index: 1,
+          chunk_id: 'c1',
+          document_id: 'doc-1',
+          title: 'Handbook.pdf',
+          page: 4,
+          snippet: '  Leave is 25 days. ',
+        },
       ]),
-    ).toEqual([{ index: 1, title: 'Handbook.pdf', page: 4, snippet: 'Leave is 25 days.' }])
+    ).toEqual([
+      {
+        index: 1,
+        chunkId: 'c1',
+        documentId: 'doc-1',
+        title: 'Handbook.pdf',
+        page: 4,
+        snippet: 'Leave is 25 days.',
+      },
+    ])
   })
 
   it('numbers untitled passages by position, as rag-service sends them', () => {

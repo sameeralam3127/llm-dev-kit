@@ -9,9 +9,9 @@ for implementations by port and name::
     registry.configure(PluginKind.LLM, "ollama", {"host": settings.ollama_host})
     provider = registry.get(LLM, "ollama")   # typed as LLMProvider
 
-Enabled/disabled state and configuration live in memory for now; Phase 5
-persists them in the ``rag.plugins`` table and Phase 7 edits them from the
-admin dashboard.
+Enabled/disabled state and configuration live in memory per service process
+(the v3 ``core`` schema has no ``plugins`` table; configuration comes from
+service settings and the admin UI displays the read-only plugin inventory).
 """
 
 from __future__ import annotations

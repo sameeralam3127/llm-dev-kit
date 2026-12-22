@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 
 import { api, queryKeys } from '@/lib/api-client'
 import type { Role } from '@/lib/roles'
+import type { DocumentChunker } from '@/types/documents'
 import type { ObsRange, RequestFilter } from '@/types/observability'
 import type { SsoProviderSettings } from '@/types/sso'
 
@@ -127,7 +128,10 @@ export function useUploadDocument() {
   const refresh = useRefreshDocuments()
 
   return useMutation({
-    mutationFn: (file: File) => api.admin.uploadDocument(file),
+    mutationFn: (input: File | { file: File; chunker?: DocumentChunker }) =>
+      input instanceof File
+        ? api.admin.uploadDocument(input)
+        : api.admin.uploadDocument(input.file, input.chunker ? { chunker: input.chunker } : undefined),
     onSuccess: (result) => {
       refresh()
       if (result.status === 'queued') {
@@ -145,8 +149,9 @@ export function useUploadDocument() {
         })
       }
     },
-    onError: (error: Error, file) => {
-      toast.error(`Could not upload ${file.name}`, { description: error.message })
+    onError: (error: Error, input) => {
+      const name = input instanceof File ? input.name : input.file.name
+      toast.error(`Could not upload ${name}`, { description: error.message })
     },
   })
 }

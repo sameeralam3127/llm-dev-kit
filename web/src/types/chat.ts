@@ -35,6 +35,8 @@ export interface MessageSource {
   title: string | null
   page: number | null
   snippet: string
+  chunkId?: string | null
+  documentId?: string | null
 }
 
 export interface MessageVersion {
@@ -125,4 +127,5 @@ export interface SendMessagePayload {
   intent: 'send' | 'regenerate' | 'edit'
   targetMessageId?: string
   model?: string
+  workspaceId?: string
 }

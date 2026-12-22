@@ -7,6 +7,7 @@ import { toast } from 'sonner'
 import { api, queryKeys } from '@/lib/api-client'
 import { streamChat } from '@/lib/stream-client'
 import { isAbortError, tempId } from '@/lib/utils'
+import { useUiStore } from '@/stores/ui-store'
 import type { ChatDetail, ChatMessage, SendMessagePayload } from '@/types/chat'
 
 export type StreamStatus = 'idle' | 'submitting' | 'streaming'
@@ -256,6 +257,7 @@ export function useChatStream({
     (content: string, model?: string) => {
       const trimmed = content.trim()
       if (!trimmed) return
+      const workspaceId = useUiStore.getState().selectedWorkspaceId
 
       void runTurn(
         {
@@ -263,6 +265,7 @@ export function useChatStream({
           intent: 'send',
           content: trimmed,
           ...(model ? { model } : {}),
+          ...(workspaceId ? { workspaceId } : {}),
         },
         (prev) => {
           const nextPosition = (prev.at(-1)?.position ?? -1) + 1
@@ -279,12 +282,14 @@ export function useChatStream({
 
   const regenerate = useCallback(
     (messageId?: string, model?: string) => {
+      const workspaceId = useUiStore.getState().selectedWorkspaceId
       void runTurn(
         {
           chatId,
           intent: 'regenerate',
           ...(messageId ? { targetMessageId: messageId } : {}),
           ...(model ? { model } : {}),
+          ...(workspaceId ? { workspaceId } : {}),
         },
         (prev) => {
           const targetIndex = messageId
@@ -309,6 +314,7 @@ export function useChatStream({
     (messageId: string, content: string, model?: string) => {
       const trimmed = content.trim()
       if (!trimmed) return
+      const workspaceId = useUiStore.getState().selectedWorkspaceId
 
       void runTurn(
         {
@@ -317,6 +323,7 @@ export function useChatStream({
           targetMessageId: messageId,
           content: trimmed,
           ...(model ? { model } : {}),
+          ...(workspaceId ? { workspaceId } : {}),
         },
         (prev) => {
           const targetIndex = prev.findIndex((message) => message.id === messageId)

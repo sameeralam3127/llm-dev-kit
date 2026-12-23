@@ -1,9 +1,10 @@
 'use client'
 
-import { ArrowUp, Square } from 'lucide-react'
+import { ArrowUp, SlidersHorizontal, Square } from 'lucide-react'
 import * as React from 'react'
 
 import { ModelPicker } from '@/components/chat/model-picker'
+import { SystemPromptDialog } from '@/components/chat/system-prompt-dialog'
 import { Button } from '@/components/ui/button'
 import { LIMITS } from '@/lib/constants'
 import { cn } from '@/lib/utils'
@@ -19,6 +20,8 @@ interface ComposerProps {
   autoFocus?: boolean
   model?: string
   onModelChange?: (model: string) => void
+  systemPrompt?: string | null
+  onSystemPromptChange?: (prompt: string | null) => void
 }
 
 export const Composer = React.memo(function Composer({
@@ -26,12 +29,15 @@ export const Composer = React.memo(function Composer({
   onStop,
   isBusy,
   disabled = false,
-  placeholder = 'Send a message…',
+  placeholder = 'Ask anything…',
   autoFocus = false,
   model,
   onModelChange,
+  systemPrompt = null,
+  onSystemPromptChange,
 }: ComposerProps) {
   const [value, setValue] = React.useState('')
+  const [instructionsOpen, setInstructionsOpen] = React.useState(false)
   const textareaRef = React.useRef<HTMLTextAreaElement>(null)
 
   const resize = React.useCallback(() => {
@@ -50,6 +56,7 @@ export const Composer = React.memo(function Composer({
   const canSend = value.trim().length > 0 && !isBusy && !disabled
   const remaining = LIMITS.messageMaxChars - value.length
   const showCounter = remaining < 500
+  const hasSystemPrompt = Boolean(systemPrompt?.trim())
 
   const submit = () => {
     if (!canSend) return
@@ -69,8 +76,8 @@ export const Composer = React.memo(function Composer({
   }
 
   return (
-    // Fades the conversation out under the floating composer.
-    <div className="bg-gradient-to-t from-background via-background/85 to-transparent pt-6">
+    // Fades the conversation out under the floating frosted composer.
+    <div className="bg-gradient-to-t from-background via-background/85 to-transparent pt-5">
       <form
         className="mx-auto w-full max-w-3xl px-4 pb-3 sm:px-6"
         onSubmit={(event) => {
@@ -80,8 +87,7 @@ export const Composer = React.memo(function Composer({
       >
         <div
           className={cn(
-            'flex flex-col rounded-2xl border bg-card p-2 shadow-sm transition-[border-color,box-shadow]',
-            'focus-within:border-primary/60 focus-within:ring-2 focus-within:ring-primary/15',
+            'composer-shell flex flex-col rounded-2xl border p-2.5 transition-[border-color,box-shadow]',
             disabled && 'opacity-60',
           )}
         >
@@ -99,56 +105,82 @@ export const Composer = React.memo(function Composer({
             autoFocus={autoFocus}
             rows={1}
             aria-describedby="composer-hint"
-            className="scrollbar-thin max-h-60 w-full resize-none bg-transparent px-2.5 py-1.5 text-[0.9375rem] leading-6 outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 placeholder:text-muted-foreground disabled:cursor-not-allowed"
+            className="scrollbar-thin max-h-60 w-full resize-none bg-transparent px-2.5 py-1.5 text-[0.9375rem] leading-6 outline-none focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0 placeholder:text-muted-foreground/80 disabled:cursor-not-allowed"
           />
 
-          <div className="flex items-center justify-end gap-1.5 pt-1">
-            {onModelChange && (
-              <ModelPicker
-                value={model ?? ''}
-                onChange={onModelChange}
-                disabled={isBusy || disabled}
-                side="top"
-                align="end"
-              />
-            )}
+          <div className="flex items-center justify-between gap-2 pt-1.5">
+            <div className="flex min-w-0 items-center gap-1">
+              {onSystemPromptChange && (
+                <button
+                  type="button"
+                  onClick={() => setInstructionsOpen(true)}
+                  disabled={disabled}
+                  className={cn(
+                    'inline-flex h-8 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium transition-colors',
+                    hasSystemPrompt
+                      ? 'bg-primary/10 text-primary hover:bg-primary/15'
+                      : 'text-muted-foreground hover:bg-accent hover:text-foreground',
+                    'disabled:cursor-not-allowed disabled:opacity-50',
+                  )}
+                  aria-label="System instructions"
+                >
+                  <SlidersHorizontal className="size-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Instructions</span>
+                  {hasSystemPrompt && (
+                    <span className="size-1.5 rounded-full bg-primary" aria-hidden="true" />
+                  )}
+                </button>
+              )}
+            </div>
 
-            {isBusy ? (
-              <Button
-                type="button"
-                size="icon"
-                variant="secondary"
-                onClick={onStop}
-                className="size-8 shrink-0 rounded-lg"
-              >
-                <Square className="fill-current" />
-                <span className="sr-only">Stop generating</span>
-              </Button>
-            ) : (
-              <Button
-                type="submit"
-                size="icon"
-                disabled={!canSend}
-                className="size-8 shrink-0 rounded-lg disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100"
-              >
-                <ArrowUp />
-                <span className="sr-only">Send message</span>
-              </Button>
-            )}
+            <div className="flex items-center gap-1.5">
+              {onModelChange && (
+                <ModelPicker
+                  value={model ?? ''}
+                  onChange={onModelChange}
+                  disabled={isBusy || disabled}
+                  side="top"
+                  align="end"
+                />
+              )}
+
+              {isBusy ? (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="secondary"
+                  onClick={onStop}
+                  className="size-8 shrink-0 rounded-full transition-transform hover:scale-105"
+                >
+                  <Square className="size-3.5 fill-current" />
+                  <span className="sr-only">Stop generating</span>
+                </Button>
+              ) : (
+                <Button
+                  type="submit"
+                  size="icon"
+                  disabled={!canSend}
+                  className="size-8 shrink-0 rounded-full shadow-sm transition-all hover:scale-105 disabled:bg-muted disabled:text-muted-foreground disabled:opacity-100 disabled:shadow-none disabled:hover:scale-100"
+                >
+                  <ArrowUp className="size-4" />
+                  <span className="sr-only">Send message</span>
+                </Button>
+              )}
+            </div>
           </div>
         </div>
 
-        <div className="mt-1.5 flex items-center justify-between px-1">
-          <p id="composer-hint" className="text-xs text-muted-foreground [@media(hover:none)]:invisible">
-            <kbd className="font-sans font-medium">Enter</kbd> to send ·{' '}
-            <kbd className="font-sans font-medium">Shift</kbd> +{' '}
-            <kbd className="font-sans font-medium">Enter</kbd> for a new line
+        <div className="mt-2 flex items-center justify-between px-1.5">
+          <p id="composer-hint" className="text-[11px] text-muted-foreground/80 [@media(hover:none)]:invisible">
+            <kbd className="font-sans font-medium text-muted-foreground">Enter</kbd> to send ·{' '}
+            <kbd className="font-sans font-medium text-muted-foreground">Shift</kbd> +{' '}
+            <kbd className="font-sans font-medium text-muted-foreground">Enter</kbd> for a new line
           </p>
 
           {showCounter && (
             <p
               className={cn(
-                'text-xs tabular-nums',
+                'text-[11px] tabular-nums',
                 remaining <= 0 ? 'text-destructive' : 'text-muted-foreground',
               )}
               // Announce politely so it does not interrupt typing.
@@ -159,6 +191,15 @@ export const Composer = React.memo(function Composer({
           )}
         </div>
       </form>
+
+      {onSystemPromptChange && (
+        <SystemPromptDialog
+          open={instructionsOpen}
+          onOpenChange={setInstructionsOpen}
+          value={systemPrompt}
+          onSave={onSystemPromptChange}
+        />
+      )}
     </div>
   )
 })

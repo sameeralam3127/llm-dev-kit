@@ -158,6 +158,7 @@ describe('ChatView while an answer streams', () => {
     }
     for (const props of mocks.composerProps) {
       expect(props.onModelChange).toBe(first.composer?.onModelChange)
+      expect(props.onSystemPromptChange).toBe(first.composer?.onSystemPromptChange)
       expect(props.onSend).toBe(first.composer?.onSend)
       expect(props.onStop).toBe(first.composer?.onStop)
     }

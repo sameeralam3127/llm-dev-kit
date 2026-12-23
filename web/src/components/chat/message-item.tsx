@@ -129,7 +129,7 @@ export const MessageItem = React.memo(function MessageItem({
   const actionRow = !readOnly && !isStreaming && !(message.error && !displayed) && (
     <div
       className={cn(
-        'mt-2 flex flex-wrap items-center gap-0.5 transition-opacity',
+        'mt-2 inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-border/70 bg-card/85 p-0.5 shadow-sm backdrop-blur-md transition-opacity',
         isUser && 'justify-end',
         // Always visible on touch, where there is no hover to reveal it.
         'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100',
@@ -187,7 +187,7 @@ export const MessageItem = React.memo(function MessageItem({
         aria-label="Your message"
       >
         <div className="flex min-w-0 max-w-[85%] flex-col items-end sm:max-w-[70%]">
-          <div className="rounded-2xl rounded-br-md bg-secondary px-4 py-2.5 text-[0.9375rem] leading-7 text-secondary-foreground">
+          <div className="rounded-2xl rounded-br-md border border-border/70 bg-secondary/85 px-4 py-2.5 text-[0.9375rem] leading-7 text-secondary-foreground shadow-sm">
             <div className="whitespace-pre-wrap break-words">{displayed}</div>
           </div>
 
@@ -385,17 +385,12 @@ function ActionButton({
 
 function ThinkingIndicator() {
   return (
-    <div className="flex items-center gap-2 py-1" role="status">
-      <span className="text-shimmer text-sm font-medium">Thinking</span>
-      <span className="flex gap-1" aria-hidden="true">
-        {[0, 160, 320].map((delay) => (
-          <span
-            key={delay}
-            className="size-1 animate-bounce rounded-full bg-muted-foreground"
-            style={{ animationDelay: `${delay}ms` }}
-          />
-        ))}
+    <div className="flex items-center gap-2.5 py-1.5" role="status">
+      <span className="relative flex size-2" aria-hidden="true">
+        <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60" />
+        <span className="relative inline-flex size-2 rounded-full bg-primary" />
       </span>
+      <span className="text-shimmer text-sm font-medium">Thinking…</span>
     </div>
   )
 }

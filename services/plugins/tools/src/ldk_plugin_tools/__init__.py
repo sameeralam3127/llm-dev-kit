@@ -32,30 +32,31 @@ class _HttpTool:
         transport: httpx.AsyncBaseTransport | None = None,
     ) -> None:
         self.base_url = base_url.rstrip("/")
-        self._timeout = timeout_seconds
-        self._transport = transport
+        self._client = httpx.AsyncClient(
+            base_url=self.base_url,
+            timeout=timeout_seconds,
+            transport=transport,
+        )
 
     async def _request(self, method: str, path: str, **kwargs: Any) -> Any:
-        async with httpx.AsyncClient(
-            base_url=self.base_url,
-            timeout=self._timeout,
-            transport=self._transport,
-            # The services log under this id too, so a tool call is traceable,
-            # and verify the caller's own credential.
-            headers={**outgoing_headers(), **auth_headers()},
-        ) as client:
-            try:
-                res = await client.request(method, path, **kwargs)
-            except httpx.HTTPError as exc:
-                raise ServiceError(
-                    ErrorCode.UPSTREAM_UNAVAILABLE, "Tool backend unavailable"
-                ) from exc
+        # The services log under this id too, so a tool call is traceable,
+        # and verify the caller's own credential. Both vary per call, so
+        # they are sent per request rather than as client defaults.
+        headers = {**outgoing_headers(), **auth_headers()}
+        try:
+            res = await self._client.request(method, path, headers=headers, **kwargs)
+        except httpx.HTTPError as exc:
+            raise ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "Tool backend unavailable") from exc
         if res.is_error:
             raise ServiceError(
                 code_for_status(res.status_code),
                 f"Tool backend request failed (HTTP {res.status_code})",
             )
         return res.json()
+
+    async def aclose(self) -> None:
+        """Close the HTTP connection pool."""
+        await self._client.aclose()
 
 
 class ListModelsTool(_HttpTool):

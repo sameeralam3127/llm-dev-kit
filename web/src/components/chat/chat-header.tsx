@@ -2,6 +2,8 @@
 
 import {
   Check,
+  Copy,
+  Download,
   Menu,
   MoreHorizontal,
   Pencil,
@@ -36,6 +38,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { useCopy } from '@/hooks/use-copy'
 import { useDeleteChat, useUpdateChat } from '@/hooks/use-chats'
 import { ROUTES } from '@/lib/constants'
 import { useUiStore } from '@/stores/ui-store'
@@ -52,9 +55,39 @@ export const ChatHeader = React.memo(function ChatHeader({
   isBusy = false,
 }: ChatHeaderProps) {
   const router = useRouter()
+  const { copy } = useCopy()
   const updateChat = useUpdateChat()
   const deleteChat = useDeleteChat()
   const setMobileSidebarOpen = useUiStore((state) => state.setMobileSidebarOpen)
+
+  const formatMarkdown = () => {
+    const header = `# ${chat.title}\n\n`
+    const body = chat.messages
+      .map((message) => {
+        const speaker = message.role === 'user' ? 'User' : `Assistant${message.model ? ` (${message.model})` : ''}`
+        return `## ${speaker}\n\n${message.content}`
+      })
+      .join('\n\n---\n\n')
+    return header + body + '\n'
+  }
+
+  const exportMarkdown = () => {
+    const markdown = formatMarkdown()
+    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' })
+    const url = URL.createObjectURL(blob)
+    const slug = chat.title
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '')
+      .slice(0, 60)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = `${slug || 'chat'}.md`
+    document.body.appendChild(link)
+    link.click()
+    link.remove()
+    URL.revokeObjectURL(url)
+  }
 
   const [isRenaming, setIsRenaming] = React.useState(false)
   const [draftTitle, setDraftTitle] = React.useState(chat.title)
@@ -77,7 +110,7 @@ export const ChatHeader = React.memo(function ChatHeader({
   }
 
   return (
-    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b bg-background/95 px-3 backdrop-blur sm:px-4">
+    <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b border-border/70 bg-background/80 px-3 backdrop-blur-md sm:px-4">
       <Button
         variant="ghost"
         size="icon"
@@ -170,6 +203,22 @@ export const ChatHeader = React.memo(function ChatHeader({
             <DropdownMenuItem onSelect={() => setShareOpen(true)}>
               <Share2 />
               Share…
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              disabled={chat.messages.length === 0}
+              onSelect={() => void copy(formatMarkdown(), 'Conversation copied as Markdown')}
+            >
+              <Copy />
+              Copy as Markdown
+            </DropdownMenuItem>
+
+            <DropdownMenuItem
+              disabled={chat.messages.length === 0}
+              onSelect={exportMarkdown}
+            >
+              <Download />
+              Export Markdown
             </DropdownMenuItem>
 
             <DropdownMenuSeparator />

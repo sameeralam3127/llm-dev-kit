@@ -19,9 +19,9 @@ export function CodeBlock({ language, code, children }: CodeBlockProps) {
   const [wrap, setWrap] = React.useState(false)
 
   return (
-    <figure className="group relative my-4 overflow-hidden rounded-lg border bg-muted/40 dark:bg-black/30">
-      <figcaption className="flex items-center justify-between gap-2 border-b bg-muted/60 px-3 py-1.5">
-        <span className="font-mono text-xs text-muted-foreground">
+    <figure className="group relative my-4 overflow-hidden rounded-xl border border-border/80 bg-muted/40 shadow-sm dark:bg-black/40">
+      <figcaption className="flex items-center justify-between gap-2 border-b border-border/70 bg-muted/70 px-3 py-1.5 backdrop-blur-sm">
+        <span className="inline-flex items-center rounded-md bg-background/70 px-2 py-0.5 font-mono text-[11px] font-medium text-muted-foreground ring-1 ring-inset ring-border/70">
           {language ?? 'text'}
         </span>
 
@@ -32,8 +32,9 @@ export function CodeBlock({ language, code, children }: CodeBlockProps) {
             onClick={() => setWrap((value) => !value)}
             aria-pressed={wrap}
             title={wrap ? 'Disable soft wrap' : 'Enable soft wrap'}
+            className="size-7 text-muted-foreground hover:text-foreground"
           >
-            <WrapText className={cn(wrap && 'text-primary')} />
+            <WrapText className={cn('size-3.5', wrap && 'text-primary')} />
             <span className="sr-only">
               {wrap ? 'Disable soft wrap' : 'Enable soft wrap'}
             </span>
@@ -41,10 +42,21 @@ export function CodeBlock({ language, code, children }: CodeBlockProps) {
 
           <Button
             variant="ghost"
-            size="icon-sm"
+            size="sm"
             onClick={() => void copy(code, 'Code copied')}
+            className="h-7 gap-1.5 px-2 text-xs text-muted-foreground hover:text-foreground"
           >
-            {copied ? <Check className="text-emerald-500" /> : <Copy />}
+            {copied ? (
+              <>
+                <Check className="size-3.5 text-emerald-500" />
+                <span className="text-emerald-600 dark:text-emerald-400">Copied</span>
+              </>
+            ) : (
+              <>
+                <Copy className="size-3.5" />
+                <span>Copy</span>
+              </>
+            )}
             {/* The label changes on copy so screen readers hear the result. */}
             <span className="sr-only">
               {copied ? 'Code copied' : 'Copy code'}

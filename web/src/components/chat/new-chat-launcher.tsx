@@ -21,6 +21,7 @@ export function NewChatLauncher({ defaultModel = '' }: { defaultModel?: string }
   const createChat = useCreateChat()
   const [isStarting, setIsStarting] = React.useState(false)
   const [model, setModel] = React.useState(defaultModel)
+  const [systemPrompt, setSystemPrompt] = React.useState<string | null>(null)
 
   const start = (content: string) => {
     if (isStarting) return
@@ -33,7 +34,13 @@ export function NewChatLauncher({ defaultModel = '' }: { defaultModel?: string }
       // user just has to send the message themselves.
     }
 
-    createChat.mutate(model ? { model } : {}, { onError: () => setIsStarting(false) })
+    createChat.mutate(
+      {
+        ...(model ? { model } : {}),
+        ...(systemPrompt ? { systemPrompt } : {}),
+      },
+      { onError: () => setIsStarting(false) },
+    )
   }
 
   return (
@@ -45,7 +52,7 @@ export function NewChatLauncher({ defaultModel = '' }: { defaultModel?: string }
             role="status"
             aria-live="polite"
           >
-            <Loader2 className="size-5 animate-spin" />
+            <Loader2 className="size-5 animate-spin text-primary" />
             <p className="text-sm">Starting your chat…</p>
           </div>
         ) : (
@@ -61,6 +68,8 @@ export function NewChatLauncher({ defaultModel = '' }: { defaultModel?: string }
         autoFocus
         model={model}
         onModelChange={setModel}
+        systemPrompt={systemPrompt}
+        onSystemPromptChange={setSystemPrompt}
       />
 
     </div>

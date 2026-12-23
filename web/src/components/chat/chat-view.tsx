@@ -25,6 +25,7 @@ export function ChatView({ chat, user }: ChatViewProps) {
   const { mutate: updateChat } = useUpdateChat()
 
   const [model, setModel] = React.useState(chat.model)
+  const [systemPrompt, setSystemPrompt] = React.useState<string | null>(chat.systemPrompt)
   // Read by the callbacks below so they can stay stable while the model changes.
   const modelRef = React.useRef(model)
   modelRef.current = model
@@ -54,6 +55,10 @@ export function ChatView({ chat, user }: ChatViewProps) {
   React.useEffect(() => {
     setModel(chat.model)
   }, [chat.id, chat.model])
+
+  React.useEffect(() => {
+    setSystemPrompt(chat.systemPrompt)
+  }, [chat.id, chat.systemPrompt])
 
   // A prompt typed on the landing screen before this chat existed. It is sent
   // on the next tick and cleared only then: React may mount, unmount and
@@ -95,6 +100,14 @@ export function ChatView({ chat, user }: ChatViewProps) {
       // Persist the choice so returning to this chat keeps it, rather than
       // silently reverting to whatever it was created with.
       updateChat({ chatId: chat.id, input: { model: next } })
+    },
+    [chat.id, updateChat],
+  )
+
+  const handleSystemPromptChange = React.useCallback(
+    (next: string | null) => {
+      setSystemPrompt(next)
+      updateChat({ chatId: chat.id, input: { systemPrompt: next } })
     },
     [chat.id, updateChat],
   )
@@ -152,6 +165,8 @@ export function ChatView({ chat, user }: ChatViewProps) {
         autoFocus
         model={model}
         onModelChange={handleModelChange}
+        systemPrompt={systemPrompt}
+        onSystemPromptChange={handleSystemPromptChange}
       />
     </div>
   )

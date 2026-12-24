@@ -406,6 +406,12 @@
     border-color: hsl(var(--glass-border) / var(--glass-border-alpha));
   }
 
+  /* Off-screen layout/paint skipping for completed chat turns in long threads. */
+  .message-turn {
+    content-visibility: auto;
+    contain-intrinsic-size: auto 120px;
+  }
+
   /* Cohesive elevated card surface used across admin, auth, and source cards. */
   .surface-card {
     @apply rounded-2xl border border-border/80 bg-card/85 shadow-sm backdrop-blur-sm;

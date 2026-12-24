@@ -8,7 +8,7 @@ import { api, queryKeys } from '@/lib/api-client'
 import { streamChat } from '@/lib/stream-client'
 import { isAbortError, tempId } from '@/lib/utils'
 import { useUiStore } from '@/stores/ui-store'
-import type { ChatDetail, ChatMessage, SendMessagePayload } from '@/types/chat'
+import type { ChatDetail, ChatMessage, MessageSource, SendMessagePayload } from '@/types/chat'
 
 export type StreamStatus = 'idle' | 'submitting' | 'streaming'
 
@@ -60,6 +60,21 @@ function emptyMessage(
   }
 }
 
+/** Patch a completed turn directly into the cached chat detail without refetching. */
+export function applyCompletedTurn(
+  existing: ChatDetail | undefined,
+  messages: ChatMessage[],
+  nowIso: string,
+): ChatDetail | undefined {
+  if (!existing) return undefined
+  return {
+    ...existing,
+    updatedAt: nowIso,
+    messageCount: messages.length,
+    messages,
+  }
+}
+
 export function useChatStream({
   chatId,
   initialData,
@@ -86,12 +101,15 @@ export function useChatStream({
   const abortRef = useRef<AbortController | null>(null)
   const statusRef = useRef<StreamStatus>('idle')
   statusRef.current = status
+  const messagesRef = useRef<ChatMessage[]>(messages)
+  messagesRef.current = messages
 
   // Server data owns the list whenever nothing is in flight. Refusing to sync
   // mid-stream is what stops a background refetch from wiping the tokens that
   // have arrived but are not yet persisted.
   useEffect(() => {
     if (data && statusRef.current === 'idle') {
+      messagesRef.current = data.messages
       setMessages(data.messages)
     }
   }, [data])
@@ -115,13 +133,27 @@ export function useChatStream({
       setError(null)
       setStatus('submitting')
       statusRef.current = 'submitting'
-      setMessages(optimistic)
+      const optimisticMessages = optimistic(messagesRef.current)
+      messagesRef.current = optimisticMessages
+      setMessages(optimisticMessages)
 
       let assistantId: string | null = null
+      let completedCleanly = false
+      let latestSources: MessageSource[] = []
+
+      const updateMessages = (updater: (prev: ChatMessage[]) => ChatMessage[]) => {
+        // Compute synchronously so `messagesRef.current` is immediately accurate
+        // when `finally` patches the query cache (React batches state updaters).
+        const next = updater(messagesRef.current)
+        messagesRef.current = next
+        setMessages(next)
+      }
 
       const revertOptimistic = () => {
         const persisted = queryClient.getQueryData<ChatDetail>(queryKeys.chat(chatId))
-        setMessages(persisted?.messages ?? [])
+        const next = persisted?.messages ?? []
+        messagesRef.current = next
+        setMessages(next)
       }
 
       // A failure before the server created the turn has no message to hang an
@@ -130,7 +162,7 @@ export function useChatStream({
       const fail = (message: string) => {
         const failedId = assistantId
         if (failedId) {
-          setMessages((prev) =>
+          updateMessages((prev) =>
             prev.map((entry) => (entry.id === failedId ? { ...entry, error: message } : entry)),
           )
         } else {
@@ -152,7 +184,7 @@ export function useChatStream({
 
         const chunk = pending
         pending = ''
-        setMessages((prev) =>
+        updateMessages((prev) =>
           prev.map((message) =>
             message.id === assistantId
               ? { ...message, content: message.content + chunk }
@@ -174,7 +206,7 @@ export function useChatStream({
               statusRef.current = 'streaming'
               // Swap optimistic ids for the persisted ones so later actions
               // (copy link, regenerate, delete) address real rows.
-              setMessages((prev) =>
+              updateMessages((prev) =>
                 prev.map((message) => {
                   if (message.id.startsWith('user_')) {
                     return { ...message, id: event.userMessageId }
@@ -189,8 +221,9 @@ export function useChatStream({
             }
 
             case 'sources': {
+              latestSources = event.sources
               const sourcedId = assistantId
-              setMessages((prev) =>
+              updateMessages((prev) =>
                 prev.map((message) =>
                   message.id === sourcedId ? { ...message, sources: event.sources } : message,
                 ),
@@ -208,10 +241,17 @@ export function useChatStream({
               if (frame !== null) cancelAnimationFrame(frame)
               flush()
               const finalId = assistantId
-              setMessages((prev) =>
+              completedCleanly = !event.truncated
+              updateMessages((prev) =>
                 prev.map((message) =>
                   message.id === finalId
-                    ? { ...message, content: event.content, truncated: event.truncated }
+                    ? {
+                        ...message,
+                        content: event.content,
+                        truncated: event.truncated,
+                        sources: latestSources.length > 0 ? latestSources : message.sources,
+                        ...(payload.model ? { model: payload.model } : {}),
+                      }
                     : message,
                 ),
               )
@@ -241,9 +281,23 @@ export function useChatStream({
         statusRef.current = 'idle'
         abortRef.current = null
 
-        // Pull the authoritative rows (ids, versions, truncation) and refresh
-        // the sidebar, whose titles and ordering just changed.
-        void queryClient.invalidateQueries({ queryKey: queryKeys.chat(chatId) })
+        // Patch the cache directly for clean send/edit turns to avoid an extra
+        // GET right after receiving the full final answer. Regenerate archives
+        // a version row server-side, and errored/aborted turns may diverge, so
+        // those still refetch.
+        const canPatchCache =
+          completedCleanly && !controller.signal.aborted && payload.intent !== 'regenerate'
+        if (canPatchCache) {
+          const nowIso = new Date().toISOString()
+          queryClient.setQueryData<ChatDetail | undefined>(
+            queryKeys.chat(chatId),
+            (existing) => applyCompletedTurn(existing, messagesRef.current, nowIso),
+          )
+        } else {
+          void queryClient.invalidateQueries({ queryKey: queryKeys.chat(chatId) })
+        }
+
+        // Refresh the sidebar so auto-generated titles and recency ordering update.
         void queryClient.invalidateQueries({ queryKey: ['chats'] })
         // The server notes what this turn showed about the backend; let the
         // status line catch up now rather than on its next poll.

@@ -18,19 +18,19 @@ export function AuthCard({
   return (
     <div
       className={cn(
-        'rounded-xl border bg-card p-6 shadow-sm',
+        'glass rounded-2xl border p-6 shadow-xl shadow-black/5 dark:shadow-black/25',
         className,
       )}
     >
       <div className="mb-5">
-        <h2 className="text-base font-semibold">{title}</h2>
+        <h2 className="text-base font-semibold tracking-tight">{title}</h2>
         <p className="mt-1 text-sm text-muted-foreground">{description}</p>
       </div>
 
       {children}
 
       {footer && (
-        <div className="mt-5 border-t pt-4 text-center text-sm text-muted-foreground">
+        <div className="mt-5 border-t border-border/70 pt-4 text-center text-sm text-muted-foreground">
           {footer}
         </div>
       )}

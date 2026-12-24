@@ -99,7 +99,7 @@ export function AdminNav({ user, onNavigate }: AdminNavProps) {
       <nav aria-label="Admin" className="scrollbar-thin flex-1 space-y-6 overflow-y-auto px-3 py-4">
         {ADMIN_SECTIONS.map((section) => (
           <div key={section.label}>
-            <p className="px-2 pb-1.5 text-[0.6875rem] font-medium uppercase tracking-wider text-muted-foreground">
+            <p className="px-2.5 pb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground/80">
               {section.label}
             </p>
             <ul className="space-y-0.5">
@@ -112,12 +112,18 @@ export function AdminNav({ user, onNavigate }: AdminNavProps) {
                       onClick={onNavigate}
                       aria-current={active ? 'page' : undefined}
                       className={cn(
-                        'flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm transition-colors',
+                        'relative flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm transition-colors',
                         active
-                          ? 'bg-sidebar-accent font-medium text-foreground'
-                          : 'text-muted-foreground hover:bg-sidebar-accent/70 hover:text-foreground',
+                          ? 'bg-sidebar-accent font-medium text-foreground shadow-sm'
+                          : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
                       )}
                     >
+                      {active && (
+                        <span
+                          aria-hidden="true"
+                          className="absolute inset-y-2 left-0 w-[3px] animate-accent-in rounded-full bg-primary"
+                        />
+                      )}
                       <Icon className={cn('size-4 shrink-0', active && 'text-primary')} />
                       {label}
                     </Link>
@@ -133,7 +139,7 @@ export function AdminNav({ user, onNavigate }: AdminNavProps) {
         <Link
           href={ROUTES.home}
           onClick={onNavigate}
-          className="flex items-center gap-2.5 rounded-md px-2 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-sidebar-accent hover:text-foreground"
+          className="flex items-center gap-2.5 rounded-xl px-2.5 py-2 text-sm text-muted-foreground transition-colors hover:bg-foreground/[0.04] hover:text-foreground"
         >
           <ArrowLeft className="size-4" />
           Back to chat

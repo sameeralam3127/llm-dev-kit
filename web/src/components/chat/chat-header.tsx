@@ -10,6 +10,7 @@ import {
   Pin,
   PinOff,
   Share2,
+  Sparkles,
   Trash2,
   X,
 } from 'lucide-react'
@@ -155,9 +156,23 @@ export const ChatHeader = React.memo(function ChatHeader({
           </Button>
         </div>
       ) : (
-        <h1 className="min-w-0 flex-1 truncate text-sm font-semibold tracking-tight" title={chat.title}>
-          {chat.title}
-        </h1>
+        <div className="flex min-w-0 flex-1 items-center gap-2">
+          <h1
+            className="min-w-0 truncate text-sm font-semibold tracking-tight"
+            title={chat.title}
+          >
+            {chat.title}
+          </h1>
+          {chat.systemPrompt?.trim() && (
+            <span
+              className="hidden shrink-0 items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary sm:inline-flex"
+              title="Custom system instructions are active for this chat"
+            >
+              <Sparkles className="size-2.5" aria-hidden="true" />
+              Instructions
+            </span>
+          )}
+        </div>
       )}
 
       <div className="flex shrink-0 items-center gap-1">

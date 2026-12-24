@@ -57,13 +57,17 @@ export function ShareDialog({
           </DialogDescription>
         </DialogHeader>
 
-        <div className="flex items-center justify-between rounded-lg border border-border p-3">
+        <div className="flex items-center justify-between gap-3 rounded-xl border border-border/80 bg-muted/30 p-3.5">
           <div className="flex items-center gap-3">
-            {isShared ? (
-              <Globe className="size-4 text-primary" />
-            ) : (
-              <Lock className="size-4 text-muted-foreground" />
-            )}
+            <span
+              className={
+                isShared
+                  ? 'flex size-9 shrink-0 items-center justify-center rounded-lg border border-primary/20 bg-primary/10 text-primary'
+                  : 'flex size-9 shrink-0 items-center justify-center rounded-lg border border-border/80 bg-background/80 text-muted-foreground'
+              }
+            >
+              {isShared ? <Globe className="size-4" /> : <Lock className="size-4" />}
+            </span>
             <div>
               <Label htmlFor="share-toggle" className="cursor-pointer">
                 {isShared ? 'Public link is on' : 'Private'}

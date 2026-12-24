@@ -154,12 +154,25 @@ export const ChatHeader = React.memo(function ChatHeader({
         </div>
       ) : (
         <div className="flex min-w-0 flex-1 items-center gap-2">
-          <h1
-            className="min-w-0 truncate text-sm font-semibold tracking-tight"
-            title={chat.title}
+          <button
+            type="button"
+            onClick={() => setIsRenaming(true)}
+            title="Click to rename chat"
+            className="group/title flex min-w-0 items-center gap-1.5 rounded-lg px-1.5 py-1 text-left transition-colors hover:bg-accent/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            {chat.title}
-          </h1>
+            <h1 className="min-w-0 truncate text-sm font-semibold tracking-tight">
+              {chat.title}
+            </h1>
+            <Pencil
+              className="size-3 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover/title:opacity-70 group-focus-visible/title:opacity-70"
+              aria-hidden="true"
+            />
+          </button>
+          {chat.messages.length > 0 && (
+            <span className="hidden shrink-0 rounded-full border border-border/70 bg-muted/50 px-2 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground md:inline-flex">
+              {chat.messages.length} {chat.messages.length === 1 ? 'msg' : 'msgs'}
+            </span>
+          )}
           {chat.systemPrompt?.trim() && (
             <span
               className="hidden shrink-0 items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-2 py-0.5 text-[10px] font-medium text-primary sm:inline-flex"

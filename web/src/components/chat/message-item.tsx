@@ -129,10 +129,10 @@ export const MessageItem = React.memo(function MessageItem({
   const actionRow = !readOnly && !isStreaming && !(message.error && !displayed) && (
     <div
       className={cn(
-        'mt-2 inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-border/70 bg-card/85 p-0.5 shadow-sm backdrop-blur-md transition-opacity',
+        'mt-2 inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-border/70 bg-card/85 p-0.5 shadow-sm backdrop-blur-md transition-all duration-150',
         isUser && 'justify-end',
         // Always visible on touch, where there is no hover to reveal it.
-        'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100',
+        'opacity-100 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100 sm:group-focus-within:translate-y-0 sm:group-focus-within:opacity-100',
       )}
     >
       {!isUser && (
@@ -387,10 +387,24 @@ function ActionButton({
 }
 
 function ThinkingIndicator({ sourceCount = 0 }: { sourceCount?: number }) {
+  const [elapsedMs, setElapsedMs] = React.useState(0)
+
+  React.useEffect(() => {
+    const started = performance.now()
+    const timer = window.setInterval(() => {
+      setElapsedMs(performance.now() - started)
+    }, 200)
+    return () => window.clearInterval(timer)
+  }, [])
+
   const label =
     sourceCount > 0
       ? `Drafting answer from ${sourceCount} ${sourceCount === 1 ? 'passage' : 'passages'}…`
-      : 'Thinking…'
+      : elapsedMs > 4500
+        ? 'Preparing response…'
+        : elapsedMs > 1600
+          ? 'Searching workspace context…'
+          : 'Thinking…'
 
   return (
     <div className="flex items-center gap-2.5 py-1.5" role="status">
@@ -399,6 +413,11 @@ function ThinkingIndicator({ sourceCount = 0 }: { sourceCount?: number }) {
         <span className="relative inline-flex size-2 rounded-full bg-primary" />
       </span>
       <span className="text-shimmer text-sm font-medium">{label}</span>
+      {elapsedMs >= 600 && (
+        <span className="rounded-md bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+          {(elapsedMs / 1000).toFixed(1)}s
+        </span>
+      )}
     </div>
   )
 }

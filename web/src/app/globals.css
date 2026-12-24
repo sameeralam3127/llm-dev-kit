@@ -412,6 +412,28 @@
     contain-intrinsic-size: auto 120px;
   }
 
+  /* Cursor-tracking spotlight glow for interactive suggestion cards. */
+  .spotlight-card {
+    position: relative;
+    overflow: hidden;
+  }
+  .spotlight-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    opacity: 0;
+    transition: opacity 220ms ease;
+    background: radial-gradient(
+      260px circle at var(--mx, 50%) var(--my, 50%),
+      hsl(var(--primary) / 0.14),
+      transparent 70%
+    );
+  }
+  .spotlight-card:hover::before {
+    opacity: 1;
+  }
+
   /* Cohesive elevated card surface used across admin, auth, and source cards. */
   .surface-card {
     @apply rounded-2xl border border-border/80 bg-card/85 shadow-sm backdrop-blur-sm;

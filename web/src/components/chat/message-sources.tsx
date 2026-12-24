@@ -50,7 +50,7 @@ export function MessageSources({
       </button>
 
       {open && (
-        <ol id={listId} className="mt-2.5 space-y-2 border-l border-border/70 pl-4">
+        <ol id={listId} className="mt-2.5 animate-rise-in space-y-2 border-l border-border/70 pl-4">
           {sources.map((source) => (
             <SourceRow
               key={source.index}

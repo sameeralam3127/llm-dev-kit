@@ -106,11 +106,13 @@ export function ApiKeysDialog({ open, onOpenChange }: ApiKeysDialogProps) {
             {keys.isLoading ? (
               <p className="text-sm text-muted-foreground">Loading…</p>
             ) : (keys.data?.length ?? 0) === 0 ? (
-              <p className="text-sm text-muted-foreground">No keys yet.</p>
+              <p className="rounded-xl border border-dashed border-border/80 bg-muted/20 px-4 py-6 text-center text-sm text-muted-foreground">
+                No keys yet. Create one above to connect scripts or agents.
+              </p>
             ) : (
-              <ul className="divide-y rounded-lg border">
+              <ul className="divide-y divide-border/70 overflow-hidden rounded-xl border border-border/80 bg-card/50">
                 {keys.data?.map((key) => (
-                  <li key={key.id} className="flex items-center gap-3 px-3 py-2.5">
+                  <li key={key.id} className="flex items-center gap-3 px-3.5 py-3 transition-colors hover:bg-muted/30">
                     <KeyRound className="size-4 shrink-0 text-muted-foreground" aria-hidden />
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium">{key.name}</p>
@@ -173,7 +175,7 @@ function NewKey({ created, onDone }: { created: CreatedApiKey; onDone: () => voi
   React.useEffect(() => setOrigin(window.location.origin), [])
 
   return (
-    <div className="space-y-3 rounded-lg border bg-muted/40 p-3" role="status">
+    <div className="space-y-3 rounded-xl border border-primary/25 bg-primary/[0.04] p-3.5" role="status">
       <p className="text-sm">
         <span className="font-medium">“{created.name}” is ready.</span> Copy it now: you will not
         see it again.

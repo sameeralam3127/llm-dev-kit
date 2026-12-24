@@ -45,8 +45,8 @@ export function AdminShell({ user, children }: { user: ShellUser; children: Reac
         </SheetContent>
       </Sheet>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-14 shrink-0 items-center gap-2 border-b bg-background px-3 sm:px-6">
+      <div className="chat-ambient flex min-w-0 flex-1 flex-col">
+        <header className="sticky top-0 z-20 flex h-14 shrink-0 items-center gap-2 border-b border-border/70 bg-background/80 px-3 backdrop-blur-md sm:px-6">
           <Button
             variant="ghost"
             size="icon-sm"
@@ -59,13 +59,13 @@ export function AdminShell({ user, children }: { user: ShellUser; children: Reac
           <nav aria-label="Breadcrumb" className="min-w-0">
             <ol className="flex items-center gap-1.5 text-sm">
               <li className="text-muted-foreground">
-                <Link href={ROUTES.admin} className="hover:text-foreground">
+                <Link href={ROUTES.admin} className="transition-colors hover:text-foreground">
                   Admin
                 </Link>
               </li>
               {current.href !== ROUTES.admin && (
                 <>
-                  <li aria-hidden="true" className="text-muted-foreground">
+                  <li aria-hidden="true" className="text-muted-foreground/60">
                     <ChevronRight className="size-3.5" />
                   </li>
                   <li aria-current="page" className="truncate font-medium">
@@ -75,7 +75,7 @@ export function AdminShell({ user, children }: { user: ShellUser; children: Reac
               )}
             </ol>
           </nav>
-          <Button asChild variant="outline" size="sm" className="ml-auto gap-1.5">
+          <Button asChild variant="outline" size="sm" className="ml-auto gap-1.5 rounded-xl bg-background/70 backdrop-blur-sm">
             <Link href={ROUTES.home}>
               <MessageSquare className="size-3.5" />
               <span className="hidden sm:inline">Back to chat</span>

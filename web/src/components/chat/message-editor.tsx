@@ -71,16 +71,22 @@ export function MessageEditor({
         }}
         onKeyDown={handleKeyDown}
         rows={2}
-        className="scrollbar-thin w-full resize-none rounded-lg border border-input bg-background px-3 py-2 text-[0.9375rem] leading-6 outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        className="composer-shell scrollbar-thin w-full resize-none rounded-2xl border px-3.5 py-2.5 text-[0.9375rem] leading-6 outline-none transition-[border-color,box-shadow] focus-visible:outline-none focus-visible:ring-0 focus-visible:ring-offset-0"
       />
 
-      <div className="mt-2 flex items-center justify-end gap-2">
-        <Button variant="ghost" size="sm" onClick={onCancel}>
-          Cancel
-        </Button>
-        <Button size="sm" disabled={!canSave} onClick={() => onSubmit(value)}>
-          Save &amp; regenerate
-        </Button>
+      <div className="mt-2 flex items-center justify-between gap-2 px-1">
+        <p className="text-[11px] text-muted-foreground/80 [@media(hover:none)]:hidden">
+          <kbd className="font-sans font-medium text-muted-foreground">Enter</kbd> to save ·{' '}
+          <kbd className="font-sans font-medium text-muted-foreground">Esc</kbd> to cancel
+        </p>
+        <div className="ml-auto flex items-center gap-2">
+          <Button variant="ghost" size="sm" onClick={onCancel}>
+            Cancel
+          </Button>
+          <Button size="sm" disabled={!canSave} onClick={() => onSubmit(value)}>
+            Save &amp; regenerate
+          </Button>
+        </div>
       </div>
     </div>
   )

@@ -97,7 +97,7 @@ export function FolderSection({
         ) : (
           <CollapsibleTrigger
             className={cn(
-              'flex w-full items-center gap-2 rounded-lg py-[7px] pl-2 pr-8 text-[13px] font-medium transition-colors',
+              'flex w-full items-center gap-2 rounded-xl py-[7px] pl-2 pr-8 text-[13px] font-medium transition-colors',
               'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
             )}
           >
@@ -112,13 +112,15 @@ export function FolderSection({
               className={cn('size-2 shrink-0 rounded-full', color.dot)}
             />
             <span className="min-w-0 flex-1 truncate text-left">{folder.name}</span>
-            <span className="shrink-0 tabular-nums opacity-60">{chats.length}</span>
+            <span className="shrink-0 rounded-md bg-foreground/[0.05] px-1.5 py-0.5 text-[10px] font-medium tabular-nums text-muted-foreground">
+              {chats.length}
+            </span>
           </CollapsibleTrigger>
         )}
 
         <div
           className={cn(
-            'absolute right-3 top-1/2 -translate-y-1/2 transition-opacity',
+            'absolute right-3 top-1/2 -translate-y-1/2 rounded-lg bg-sidebar/90 backdrop-blur-sm transition-opacity',
             'opacity-0 focus-within:opacity-100 group-hover/folder:opacity-100',
             '[@media(pointer:coarse)]:opacity-100',
           )}
@@ -186,7 +188,7 @@ export function FolderSection({
             No chats yet
           </p>
         ) : (
-          <ul className="mt-0.5 space-y-0.5 pl-3">
+          <ul className="ml-4 mt-0.5 space-y-0.5 border-l border-sidebar-border/80 pl-1">
             {chats.map((chat) => (
               <ChatListItem
                 key={chat.id}

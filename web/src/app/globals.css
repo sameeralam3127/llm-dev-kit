@@ -230,27 +230,30 @@
 }
 
 .markdown-body blockquote {
-  @apply border-l-2 border-border pl-4 italic text-muted-foreground;
+  @apply rounded-r-lg border-l-2 border-primary/40 bg-muted/40 py-2 pl-4 pr-3 italic text-muted-foreground;
 }
 
 .markdown-body hr {
-  @apply border-border;
+  @apply border-border/80;
 }
 
 .markdown-body table {
-  @apply w-full border-collapse text-sm;
+  @apply w-full border-collapse overflow-hidden rounded-lg border border-border/80 text-sm;
 }
 .markdown-body th,
 .markdown-body td {
-  @apply border border-border px-3 py-1.5 text-left align-top;
+  @apply border border-border/70 px-3 py-2 text-left align-top;
 }
 .markdown-body th {
-  @apply bg-muted font-semibold;
+  @apply bg-muted/70 font-semibold;
+}
+.markdown-body tbody tr:hover {
+  @apply bg-muted/30;
 }
 
 /* Inline code only — fenced blocks are rendered by CodeBlock. */
 .markdown-body :not(pre) > code {
-  @apply rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[0.85em];
+  @apply rounded-md border border-border/80 bg-muted/80 px-1.5 py-0.5 font-mono text-[0.84em];
 }
 
 .markdown-body pre {
@@ -403,6 +406,16 @@
     border-color: hsl(var(--glass-border) / var(--glass-border-alpha));
   }
 
+  /* Cohesive elevated card surface used across admin, auth, and source cards. */
+  .surface-card {
+    @apply rounded-2xl border border-border/80 bg-card/85 shadow-sm backdrop-blur-sm;
+  }
+
+  /* Interactive card lift for clickable tiles and stat cards. */
+  .surface-interactive {
+    @apply transition-all duration-200 hover:-translate-y-0.5 hover:border-primary/35 hover:bg-card hover:shadow-md;
+  }
+
   /* The accent as a fill, for primary actions and selection markers. */
   .bg-brand {
     background-image: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(245 82% 62%) 100%);
@@ -480,17 +493,6 @@
   mix-blend-mode: normal;
 }
 
-@media (prefers-reduced-motion: reduce) {
-  *,
-  ::before,
-  ::after {
-    animation-duration: 0.001ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.001ms !important;
-    scroll-behavior: auto !important;
-  }
-}
-
 /* Citation markers: [n] in a grounded answer, set as a small numeral that
    links to its source below. The one place the accent appears in an answer,
    so a reader can see at a glance which claims are backed. */
@@ -528,23 +530,23 @@
 /* A source row a marker just pointed at: the rule beside it turns blue and
    the row tints, then both fade back. */
 .source-row {
-  border-radius: 0 0.375rem 0.375rem 0;
-  transition: background-color 900ms ease;
+  transition: background-color 900ms ease, border-color 900ms ease;
 }
 
 .source-row::before {
   content: '';
   position: absolute;
-  top: 0.5rem;
-  bottom: 0.5rem;
+  top: 0.625rem;
+  bottom: 0.625rem;
   left: -1px;
   width: 2px;
-  border-radius: 1px;
+  border-radius: 9999px;
   background: transparent;
   transition: background-color 900ms ease;
 }
 
 .source-row[data-active] {
+  border-color: hsl(var(--primary) / 0.35);
   background: hsl(var(--primary) / 0.06);
   transition-duration: 120ms;
 }

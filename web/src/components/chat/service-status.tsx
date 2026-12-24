@@ -14,7 +14,7 @@ export function ServiceStatusNotice() {
     <span
       role="status"
       title="The model host isn't responding. Checked every 30 seconds."
-      className="mr-1 inline-flex h-8 items-center gap-1.5 rounded-md border border-destructive/30 px-2 text-xs font-medium text-destructive"
+      className="mr-1 inline-flex h-8 items-center gap-1.5 rounded-full border border-destructive/30 bg-destructive/[0.06] px-2.5 text-xs font-medium text-destructive shadow-sm"
     >
       <span className="size-1.5 rounded-full bg-destructive" aria-hidden="true" />
       <span className="sr-only sm:not-sr-only">Model host offline</span>

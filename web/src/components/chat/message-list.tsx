@@ -90,7 +90,7 @@ export function MessageList({
           tabIndex={isPinned ? -1 : 0}
           aria-hidden={isPinned}
           className={cn(
-            'gap-1.5 rounded-full border border-border shadow-md',
+            'glass gap-1.5 rounded-full border px-3.5 shadow-lg transition-all hover:bg-card',
             !isPinned && 'pointer-events-auto',
           )}
         >

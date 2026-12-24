@@ -120,9 +120,9 @@ export function ChatListItem({
         onClick={onNavigate}
         aria-current={isActive ? 'page' : undefined}
         className={cn(
-          'relative flex items-center gap-2 rounded-lg py-[7px] pl-3 pr-2 text-[13px] transition-colors',
+          'relative flex items-center gap-2 rounded-xl py-[7px] pl-3 pr-2 text-[13px] transition-colors',
           isActive
-            ? 'bg-sidebar-accent font-medium text-foreground'
+            ? 'bg-sidebar-accent font-medium text-foreground shadow-sm'
             : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
         )}
       >
@@ -143,7 +143,8 @@ export function ChatListItem({
 
       <div
         className={cn(
-          'absolute right-3 top-1/2 -translate-y-1/2 transition-opacity',
+          'absolute right-3 top-1/2 -translate-y-1/2 rounded-lg bg-sidebar/90 backdrop-blur-sm transition-opacity',
+          isActive && 'bg-sidebar-accent/95',
           'opacity-0 focus-within:opacity-100 group-hover/item:opacity-100',
           // Touch devices never hover, so the menu stays visible there.
           '[@media(pointer:coarse)]:opacity-100',

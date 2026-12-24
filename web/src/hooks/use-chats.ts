@@ -7,7 +7,7 @@ import { toast } from 'sonner'
 import { api, type ListChatsParams, queryKeys } from '@/lib/api-client'
 import { ROUTES } from '@/lib/constants'
 import type { UpdateChatInput } from '@/lib/validations/chat'
-import type { ChatSummary } from '@/types/chat'
+import type { ChatDetail, ChatSummary } from '@/types/chat'
 
 export function useChats(params: ListChatsParams = {}) {
   return useQuery({
@@ -23,7 +23,13 @@ export function useCreateChat() {
 
   return useMutation({
     mutationFn: api.chats.create,
-    onSuccess: (chat) => {
+    onSuccess: (chat, variables) => {
+      // Seed the detail cache immediately so the route opens warm without a skeleton flash.
+      queryClient.setQueryData<ChatDetail>(queryKeys.chat(chat.id), {
+        ...chat,
+        systemPrompt: variables?.systemPrompt ?? null,
+        messages: [],
+      })
       void queryClient.invalidateQueries({ queryKey: ['chats'] })
       router.push(ROUTES.chat(chat.id))
     },

@@ -183,7 +183,7 @@ export const MessageItem = React.memo(function MessageItem({
     return (
       <article
         id={`message-${message.id}`}
-        className="group flex w-full animate-message-in items-start justify-end gap-3 px-4 py-3 sm:px-6"
+        className="message-turn group flex w-full animate-message-in items-start justify-end gap-3 px-4 py-3 sm:px-6"
         aria-label="Your message"
       >
         <div className="flex min-w-0 max-w-[85%] flex-col items-end sm:max-w-[70%]">
@@ -210,7 +210,10 @@ export const MessageItem = React.memo(function MessageItem({
       id={`message-${message.id}`}
       // `group` drives the hover-reveal of the action row on pointer devices;
       // focus-within keeps it reachable by keyboard.
-      className="group flex w-full animate-message-in gap-3 px-4 py-5 sm:px-6"
+      className={cn(
+        'group flex w-full animate-message-in gap-3 px-4 py-5 sm:px-6',
+        !isStreaming && 'message-turn',
+      )}
       aria-label="Assistant response"
     >
       <BrandMark size="sm" className="mt-0.5" />
@@ -241,7 +244,7 @@ export const MessageItem = React.memo(function MessageItem({
             />
           </CitationProvider>
         ) : (
-          isStreaming && <ThinkingIndicator />
+          isStreaming && <ThinkingIndicator sourceCount={sources.length} />
         )}
 
         {sources.length > 0 && (
@@ -383,14 +386,19 @@ function ActionButton({
   )
 }
 
-function ThinkingIndicator() {
+function ThinkingIndicator({ sourceCount = 0 }: { sourceCount?: number }) {
+  const label =
+    sourceCount > 0
+      ? `Drafting answer from ${sourceCount} ${sourceCount === 1 ? 'passage' : 'passages'}…`
+      : 'Thinking…'
+
   return (
     <div className="flex items-center gap-2.5 py-1.5" role="status">
       <span className="relative flex size-2" aria-hidden="true">
         <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60" />
         <span className="relative inline-flex size-2 rounded-full bg-primary" />
       </span>
-      <span className="text-shimmer text-sm font-medium">Thinking…</span>
+      <span className="text-shimmer text-sm font-medium">{label}</span>
     </div>
   )
 }

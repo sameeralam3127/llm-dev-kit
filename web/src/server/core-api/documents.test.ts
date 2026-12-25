@@ -13,7 +13,12 @@ vi.mock('@/server/http', () => {
   return { ApiError }
 })
 
-import { listTeamDocuments, removeTeamDocument, uploadTeamDocument } from './documents'
+import {
+  listTeamDocuments,
+  listTeamIngestionJobs,
+  removeTeamDocument,
+  uploadTeamDocument,
+} from './documents'
 
 const BASE = 'http://core-api.test:8030'
 // A placeholder, not a credential: the fake core-api only echoes it back.
@@ -168,5 +173,121 @@ describe('removeTeamDocument', () => {
     await expect(removeTeamDocument('d1', { ...CALLER, fetch: core.fetch })).rejects.toMatchObject({
       code: 'not_found',
     })
+  })
+})
+
+const jobRow = (over: Record<string, unknown> = {}) => ({
+  id: 42,
+  document_id: '0b9d7c1e-0000-4000-8000-000000000001',
+  workspace_id: 'ws-team',
+  title: 'api-upload.pdf',
+  state: 'succeeded',
+  attempts: 1,
+  max_attempts: 5,
+  last_error: null,
+  chunk_count: 14,
+  created_at: '2026-12-04T10:00:00Z',
+  updated_at: '2026-12-04T10:00:05Z',
+  locked_at: null,
+  ...over,
+})
+
+describe('listTeamIngestionJobs', () => {
+  it('calls core-api /documents/jobs and maps queue jobs cleanly', async () => {
+    const core = fakeCore(() =>
+      Response.json({
+        data: [
+          jobRow({ id: 44, state: 'queued', attempts: 0, chunk_count: 0 }),
+          jobRow({ id: 43, state: 'running', attempts: 1, chunk_count: 0, locked_at: '2026-12-04T10:00:02Z' }),
+          jobRow({ id: 42, state: 'succeeded', attempts: 1, chunk_count: 14 }),
+          jobRow({
+            id: 41,
+            title: null,
+            state: 'failed',
+            attempts: 5,
+            chunk_count: 0,
+            last_error: 'The model gateway was unavailable',
+          }),
+        ],
+      }),
+    )
+
+    const jobs = await listTeamIngestionJobs({ ...CALLER, fetch: core.fetch })
+
+    expect(core.calls).toHaveLength(1)
+    expect(core.calls[0]!.url).toBe(`${BASE}/api/v1/documents/jobs?limit=50`)
+    const headers = new Headers(core.calls[0]!.init.headers)
+    expect(headers.get('authorization')).toBe(`Bearer ${USER_BEARER}`)
+    expect(headers.get('x-workspace-id')).toBe('ws-team')
+    expect(jobs).toEqual([
+      {
+        id: '44',
+        filename: 'api-upload.pdf',
+        sizeBytes: null,
+        status: 'queued',
+        chunks: null,
+        error: null,
+        startedAt: '2026-12-04T10:00:00Z',
+        finishedAt: null,
+        uploadedBy: null,
+        source: 'queue',
+        attempts: 0,
+        maxAttempts: 5,
+        documentId: '0b9d7c1e-0000-4000-8000-000000000001',
+      },
+      expect.objectContaining({ id: '43', status: 'running', chunks: null, finishedAt: null, attempts: 1 }),
+      expect.objectContaining({
+        id: '42',
+        status: 'succeeded',
+        chunks: 14,
+        finishedAt: '2026-12-04T10:00:05Z',
+        source: 'queue',
+      }),
+      expect.objectContaining({
+        id: '41',
+        filename: 'Untitled document',
+        status: 'failed',
+        chunks: null,
+        error: 'The model gateway was unavailable',
+        finishedAt: '2026-12-04T10:00:05Z',
+        attempts: 5,
+        maxAttempts: 5,
+      }),
+    ])
+  })
+
+  it('bounds the limit parameter between 1 and 200', async () => {
+    const core = fakeCore(() => Response.json({ data: [] }))
+    await listTeamIngestionJobs({ ...CALLER, fetch: core.fetch }, 0)
+    await listTeamIngestionJobs({ ...CALLER, fetch: core.fetch }, 999)
+    await listTeamIngestionJobs({ ...CALLER, fetch: core.fetch }, Number.NaN)
+    expect(core.calls.map((c) => c.url)).toEqual([
+      `${BASE}/api/v1/documents/jobs?limit=1`,
+      `${BASE}/api/v1/documents/jobs?limit=200`,
+      `${BASE}/api/v1/documents/jobs?limit=50`,
+    ])
+  })
+
+  it('treats an unknown state as queued', async () => {
+    const core = fakeCore(() => Response.json({ data: [jobRow({ state: 'retrying' })] }))
+    const [job] = await listTeamIngestionJobs({ ...CALLER, fetch: core.fetch })
+    expect(job!.status).toBe('queued')
+    expect(job!.finishedAt).toBeNull()
+  })
+
+  it('rejects an unexpected payload shape as upstream_error', async () => {
+    const core = fakeCore(() => Response.json({ data: [{ id: 'not-a-number' }] }))
+    await expect(listTeamIngestionJobs({ ...CALLER, fetch: core.fetch })).rejects.toMatchObject({
+      code: 'upstream_error',
+    })
+  })
+
+  it('keeps forbidden code without leaking core-api text', async () => {
+    const core = fakeCore(() =>
+      Response.json({ error: { code: 'forbidden', message: 'Synthetic internal text' } }, { status: 403 }),
+    )
+    const failure = await listTeamIngestionJobs({ ...CALLER, fetch: core.fetch }).catch((e) => e)
+    expect(failure).toMatchObject({ code: 'forbidden' })
+    expect(String(failure.message)).not.toContain('Synthetic')
   })
 })

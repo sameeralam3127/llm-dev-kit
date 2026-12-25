@@ -35,6 +35,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'cache.cleared': 'Cleared cached answers',
   'sso.provider_updated': 'Updated SSO settings',
   'observability.message_viewed': 'Viewed an answer',
+  'rate_limit.updated': 'Updated a rate limit',
+  'rate_limit.reset': 'Reset a rate limit',
+  'plugin.updated': 'Updated a plugin',
+  'plugin.reset': 'Reset a plugin',
 }
 
 /** The filter options of the audit viewer: an action family and its label. */
@@ -46,6 +50,8 @@ export const AUDIT_FILTERS = [
   { prefix: 'cache.', label: 'Cache' },
   { prefix: 'sso.', label: 'SSO' },
   { prefix: 'observability.', label: 'Observability' },
+  { prefix: 'rate_limit.', label: 'Rate limits' },
+  { prefix: 'plugin.', label: 'Plugins' },
 ] as const
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -78,6 +84,17 @@ export function describeAudit(event: Pick<AuditEventDTO, 'action' | 'detail'>): 
       return plural(num(d['cleared']), 'cached answer')
     case 'sso.provider_updated':
       return d['enabled'] === true ? 'Enabled' : 'Disabled'
+    case 'rate_limit.updated':
+      return `${text(d['key'])}: ${num(d['limit'])} per ${num(d['windowSeconds'])}s`
+    case 'rate_limit.reset':
+      return `${text(d['key'])} restored to default`
+    case 'plugin.updated': {
+      const state = d['enabled'] === false ? 'Disabled' : 'Enabled'
+      const keys = Array.isArray(d['configKeys']) ? d['configKeys'].map(String) : []
+      return keys.length > 0 ? `${state}; config keys: ${keys.join(', ')}` : state
+    }
+    case 'plugin.reset':
+      return 'Restored to service default'
     default:
       return Object.entries(d)
         .map(([key, value]) => `${key}: ${String(value)}`)
@@ -93,6 +110,7 @@ export const TEAM_DOCUMENT_STATUS_LABELS: Record<TeamDocumentStatus, string> = {
 }
 
 export const INGESTION_STATUS_LABELS: Record<IngestionStatus, string> = {
+  queued: 'Queued',
   running: 'Indexing',
   succeeded: 'Indexed',
   failed: 'Failed',

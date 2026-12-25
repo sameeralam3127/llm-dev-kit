@@ -5,11 +5,11 @@ from __future__ import annotations
 from datetime import datetime
 from uuid import UUID
 
-from fastapi import APIRouter, Depends, File, Request, Response, UploadFile
+from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from pydantic import BaseModel
 
 from core_api.api.deps import CurrentWorkspaceDep, RequestIdDep, authenticated
-from core_api.ports.stores import DocumentRecord
+from core_api.ports.stores import DocumentRecord, IngestionJobRecord
 from core_api.services.documents import MAX_UPLOAD_BYTES, DocumentService
 from ldk_core.errors import ErrorCode
 
@@ -59,6 +59,47 @@ class DocumentOut(BaseModel):
         )
 
 
+class IngestionJobOut(BaseModel):
+    """An ingestion job from the Postgres queue."""
+
+    id: int
+    document_id: UUID
+    workspace_id: UUID
+    title: str | None
+    state: str
+    attempts: int
+    max_attempts: int
+    last_error: str | None
+    chunk_count: int
+    created_at: datetime
+    updated_at: datetime
+    locked_at: datetime | None
+
+    @classmethod
+    def of(cls, j: IngestionJobRecord) -> IngestionJobOut:
+        """Serialise a job without exposing raw worker errors."""
+        # Only recognized categories map to specific public text.
+        error = (
+            _INGESTION_ERRORS.get(j.last_error or "", "Document processing failed")
+            if j.state == "failed" or (j.last_error is not None and j.state != "succeeded")
+            else None
+        )
+        return cls(
+            id=j.id,
+            document_id=j.document_id,
+            workspace_id=j.workspace_id,
+            title=j.title,
+            state=j.state,
+            attempts=j.attempts,
+            max_attempts=j.max_attempts,
+            last_error=error,
+            chunk_count=j.chunk_count,
+            created_at=j.created_at,
+            updated_at=j.updated_at,
+            locked_at=j.locked_at,
+        )
+
+
 def _service(request: Request) -> DocumentService:
     service: DocumentService = request.app.state.documents
     return service
@@ -82,6 +123,20 @@ async def upload(
     if not created:
         response.status_code = 200
     return {"data": DocumentOut.of(document), "duplicate": not created}
+
+
+@router.get("/jobs")
+async def list_jobs(
+    access: CurrentWorkspaceDep,
+    request: Request,
+    limit: int = Query(default=50, ge=1, le=200),
+) -> dict[str, list[IngestionJobOut]]:
+    """The workspace's ingestion jobs, newest first. Owners only."""
+    return {
+        "data": [
+            IngestionJobOut.of(j) for j in await _service(request).list_jobs(access, limit=limit)
+        ]
+    }
 
 
 @router.delete("/{document_id}")

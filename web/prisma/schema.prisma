@@ -302,3 +302,29 @@ model IngestionJob {
 
   @@index([startedAt])
 }
+
+/// Admin-managed overrides for application rate limits. An absent row falls
+/// back to the built-in default in server/rate-limit.ts.
+model RateLimitSetting {
+  /// "register" | "chat" | "tokenExchange" | "signIn" | "signInFailures"
+  key           String   @id
+  limit         Int
+  windowSeconds Int
+  updatedAt     DateTime @updatedAt
+}
+
+/// Cluster-shared plugin state managed from the admin console. Non-secret
+/// settings only: secrets stay in environment/Docker secrets.
+model PluginSetting {
+  /// "${service}:${kind}:${name}"
+  id         String   @id
+  service    String
+  kind       String
+  name       String
+  enabled    Boolean  @default(true)
+  /// JSON object of safe, non-secret scalar configuration values.
+  configJson String?
+  updatedAt  DateTime @updatedAt
+
+  @@unique([service, kind, name])
+}

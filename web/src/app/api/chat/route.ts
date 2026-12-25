@@ -4,7 +4,8 @@ import { serviceErrorMessage } from '@/lib/service-errors'
 import { sendMessageSchema } from '@/lib/validations/chat'
 import { ApiError, jsonError, parseBody, requireUser, toApiError } from '@/server/http'
 import { currentTraceId, observeRoute, recordRateRejection } from '@/server/observability'
-import { RATE_LIMITS, rateLimit } from '@/server/rate-limit'
+import { rateLimit } from '@/server/rate-limit'
+import { getEffectiveRateLimit } from '@/server/services/rate-limit-service'
 import {
   finalizeAssistantMessage,
   prepareTurn,
@@ -35,7 +36,8 @@ async function streamChat(
   try {
     const user = await requireUser()
 
-    const limit = rateLimit(`chat:${user.id}`, RATE_LIMITS.chat.limit, RATE_LIMITS.chat.windowMs)
+    const chatLimit = await getEffectiveRateLimit('chat')
+    const limit = rateLimit(`chat:${user.id}`, chatLimit.limit, chatLimit.windowMs)
     if (!limit.ok) {
       recordRateRejection('chat')
       return jsonError(new ApiError(

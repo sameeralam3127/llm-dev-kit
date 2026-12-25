@@ -117,6 +117,20 @@ export interface UploadResult {
   cacheCleared: number | null
 }
 
+export type RateLimitKey = 'register' | 'chat' | 'tokenExchange' | 'signIn' | 'signInFailures'
+
+export interface RateLimitRuleDTO {
+  key: RateLimitKey
+  name: string
+  limit: number
+  windowSeconds: number
+  per: string
+  defaultLimit: number
+  defaultWindowSeconds: number
+  overridden: boolean
+  updatedAt: string | null
+}
+
 /** Read-only instance settings. Values come from `.env`; secrets are never included. */
 export interface AdminConfig {
   publicUrl: string | null
@@ -125,8 +139,8 @@ export interface AdminConfig {
   identity: { issuer: string; audience: string }
   /** The services this web app calls: the rag-service and model service, or core-api (lite profile). */
   services: { name: string; url: string }[]
-  /** What the app enforces today, read-only (see server/rate-limit.ts). */
-  rateLimits: { name: string; limit: number; windowSeconds: number; per: string }[]
+  /** Effective rate limits (defaults merged with admin overrides). */
+  rateLimits: { key?: RateLimitKey; name: string; limit: number; windowSeconds: number; per: string; overridden?: boolean }[]
   /** Link to an external dashboard such as Grafana, when GRAFANA_URL is set. */
   dashboardUrl: string | null
   /** Data retention in days; 0 keeps data forever. */
@@ -144,12 +158,12 @@ export interface AuditEventDTO {
   detail: Record<string, unknown> | null
 }
 
-export type IngestionStatus = 'running' | 'succeeded' | 'failed' | 'interrupted'
+export type IngestionStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'interrupted'
 
 export interface IngestionJobDTO {
   id: string
   filename: string
-  sizeBytes: number
+  sizeBytes: number | null
   /** `interrupted` is a running job that outlived any possible upload (the web app restarted). */
   status: IngestionStatus
   chunks: number | null
@@ -158,7 +172,14 @@ export interface IngestionJobDTO {
   finishedAt: string | null
   /** Who uploaded it, when still known. */
   uploadedBy: string | null
+  /** `console`: web DB; `queue`: core-api Postgres job queue (includes API uploads). */
+  source?: 'console' | 'queue'
+  attempts?: number
+  maxAttempts?: number
+  documentId?: string
 }
+
+export type PluginConfigValue = string | number | boolean
 
 export interface AdminPlugin {
   /** Which service's registry listed it. */
@@ -167,6 +188,16 @@ export interface AdminPlugin {
   name: string
   version: string
   enabled: boolean
+  /** Whether the runtime service reported it enabled before any admin override. */
+  defaultEnabled?: boolean
+  /** True when the plugin cannot be disabled (e.g. authentication). */
+  locked?: boolean
+  lockReason?: string | null
+  /** True when an admin override is persisted in the shared database. */
+  overridden?: boolean
+  /** Non-secret scalar configuration overrides persisted in the database. */
+  config?: Record<string, PluginConfigValue> | null
+  updatedAt?: string | null
   description: string
   /** What the plugin declares it does (disclosure, not a sandbox). */
   permissions: string[]

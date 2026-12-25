@@ -5,6 +5,8 @@ import { toast } from 'sonner'
 
 import { api, queryKeys } from '@/lib/api-client'
 import type { Role } from '@/lib/roles'
+import type { UpdatePluginSettingInput } from '@/lib/validations/plugins'
+import type { RateLimitPatchInput } from '@/lib/validations/rate-limit'
 import type { ObsRange, RequestFilter } from '@/types/observability'
 import type { SsoProviderSettings } from '@/types/sso'
 
@@ -197,13 +199,13 @@ export function useClearCache() {
   })
 }
 
-/** Recent console uploads. Polls while one is still running so it flips to done by itself. */
+/** Recent ingestion jobs. Polls while one is queued or running so it flips to done by itself. */
 export function useIngestionJobs() {
   return useQuery({
     queryKey: queryKeys.adminJobs(),
     queryFn: ({ signal }) => api.admin.ingestionJobs(signal),
     refetchInterval: (query) =>
-      query.state.data?.some((job) => job.status === 'running') ? 3_000 : false,
+      query.state.data?.some((job) => job.status === 'queued' || job.status === 'running') ? 3_000 : false,
   })
 }
 
@@ -211,6 +213,53 @@ export function usePluginInventory() {
   return useQuery({
     queryKey: queryKeys.adminPlugins(),
     queryFn: ({ signal }) => api.admin.plugins(signal),
+  })
+}
+
+export function useUpdatePlugin() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (input: UpdatePluginSettingInput) => api.admin.updatePlugin(input),
+    onSuccess: (_data, input) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminPlugins() })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
+      toast.success(
+        input.reset
+          ? `Reset ${input.kind}.${input.name} to default`
+          : `Saved ${input.kind}.${input.name}`,
+      )
+    },
+    onError: (error: Error) => {
+      toast.error('Could not update the plugin', { description: error.message })
+    },
+  })
+}
+
+export function useAdminRateLimits() {
+  return useQuery({
+    queryKey: queryKeys.adminRateLimits(),
+    queryFn: ({ signal }) => api.admin.rateLimits(signal),
+  })
+}
+
+export function useUpdateRateLimit() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (input: RateLimitPatchInput) => api.admin.updateRateLimit(input),
+    onSuccess: (rule, input) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminRateLimits() })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
+      toast.success(
+        'reset' in input && input.reset
+          ? `Reset ${rule.name} to default`
+          : `Updated ${rule.name}`,
+      )
+    },
+    onError: (error: Error) => {
+      toast.error('Could not update the rate limit', { description: error.message })
+    },
   })
 }
 

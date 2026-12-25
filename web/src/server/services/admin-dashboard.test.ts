@@ -43,6 +43,7 @@ vi.mock('@/lib/db', () => {
     rows.filter((at) => at >= where.createdAt.gte).map((createdAt) => ({ createdAt }))
   return {
     db: {
+      pluginSetting: { findMany: async () => [] },
       user: { count: async () => 3, findMany: async () => [] },
       chat: {
         count: async () => state.chats.length,

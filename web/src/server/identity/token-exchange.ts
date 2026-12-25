@@ -1,4 +1,5 @@
 import { RATE_LIMITS, rateLimit } from '@/server/rate-limit'
+import { getEffectiveRateLimit } from '@/server/services/rate-limit-service'
 
 /**
  * Failed exchanges allowed per caller address. Only failures count: the
@@ -23,7 +24,7 @@ export async function checkApiKey(
   const userId = key ? await resolve(key) : null
   if (userId) return { ok: true, userId }
 
-  const { limit, windowMs } = TOKEN_EXCHANGE_FAILURES
+  const { limit, windowMs } = await getEffectiveRateLimit('tokenExchange')
   const failures = rateLimit(`token-exchange-failures:${source}`, limit, windowMs)
   if (!failures.ok) {
     return { ok: false, reason: 'rate_limited', retryAfterSeconds: failures.retryAfterSeconds }

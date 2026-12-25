@@ -1,5 +1,7 @@
 import 'server-only'
 
+import type { RateLimitKey } from '@/types/admin'
+
 interface Bucket {
   count: number
   resetAt: number
@@ -7,7 +9,8 @@ interface Bucket {
 
 /**
  * Every limit the app enforces, in one place: the routes read them from here
- * and the admin console shows them, so the two cannot drift apart.
+ * (with optional admin overrides via rate-limit-service.ts) and the admin
+ * console shows them, so the two cannot drift apart.
  */
 export const RATE_LIMITS = {
   register: { limit: 5, windowMs: 60 * 60 * 1000, per: 'IP address' },
@@ -16,6 +19,14 @@ export const RATE_LIMITS = {
   signIn: { limit: 10, windowMs: 60_000, per: 'IP address' },
   signInFailures: { limit: 5, windowMs: 15 * 60_000, per: 'email, failed attempts only' },
 } as const
+
+export const RATE_LIMIT_LABELS: Record<RateLimitKey, string> = {
+  register: 'Sign-up',
+  signIn: 'Password sign-in',
+  signInFailures: 'Failed password sign-ins',
+  chat: 'Chat messages',
+  tokenExchange: 'Invalid API keys',
+}
 
 const buckets = new Map<string, Bucket>()
 let lastSweep = 0

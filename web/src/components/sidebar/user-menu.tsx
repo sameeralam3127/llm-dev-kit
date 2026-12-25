@@ -55,8 +55,8 @@ export function UserMenu({ user, compact = false }: UserMenuProps) {
           ref={triggerRef}
           type="button"
           className={cn(
-            'flex items-center gap-2.5 rounded-lg text-left transition-colors hover:bg-sidebar-accent',
-            compact ? 'p-1' : 'w-full border bg-foreground/[0.02] px-2.5 py-2 glass-border',
+            'flex items-center gap-2.5 rounded-xl text-left transition-colors hover:bg-sidebar-accent',
+            compact ? 'p-1' : 'glass-border w-full border bg-background/50 px-2.5 py-2 shadow-sm backdrop-blur-sm',
           )}
         >
           {avatar}
@@ -65,7 +65,14 @@ export function UserMenu({ user, compact = false }: UserMenuProps) {
           ) : (
             <>
               <span className="min-w-0 flex-1">
-                <span className="block truncate text-sm font-medium">{user.name ?? 'Account'}</span>
+                <span className="flex items-center gap-1.5">
+                  <span className="truncate text-sm font-medium">{user.name ?? 'Account'}</span>
+                  {user.isAdmin && (
+                    <span className="shrink-0 rounded-full border border-primary/25 bg-primary/10 px-1.5 py-px text-[9px] font-semibold uppercase tracking-wide text-primary">
+                      Admin
+                    </span>
+                  )}
+                </span>
                 <span className="block truncate text-xs text-muted-foreground">{user.email}</span>
               </span>
               <ChevronsUpDown className="size-3.5 shrink-0 text-muted-foreground" />

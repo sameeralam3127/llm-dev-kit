@@ -25,6 +25,10 @@ export const AUDIT_ACTIONS = [
   'observability.message_viewed',
   'rate_limit.updated',
   'chat.completed',
+  'plugin.updated',
+  'plugin.reset',
+  'marketplace.plugin_installed',
+  'marketplace.plugin_uninstalled',
 ] as const
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]

@@ -173,6 +173,23 @@ describe('secret box', () => {
   })
 })
 
+describe('signing key cold start', () => {
+  it('creates only one key when callers mint tokens concurrently', async () => {
+    user('u1', 'admin')
+    user('u2', 'user')
+    const [a, b, c] = await Promise.all([
+      mintAccessToken('u1'),
+      mintAccessToken('u2'),
+      publishedKeys(),
+    ])
+    expect(state.keys).toHaveLength(1)
+    expect(c).toHaveLength(1)
+    const kid = state.keys[0]!.id
+    expect((await verify(a.token)).protectedHeader.kid).toBe(kid)
+    expect((await verify(b.token)).protectedHeader.kid).toBe(kid)
+  })
+})
+
 describe('access tokens', () => {
   it('carry the role and its scopes, verifiable with the published keys', async () => {
     user('u1', 'viewer')

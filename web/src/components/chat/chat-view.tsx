@@ -25,6 +25,7 @@ export function ChatView({ chat, user }: ChatViewProps) {
   const { mutate: updateChat } = useUpdateChat()
 
   const [model, setModel] = React.useState(chat.model)
+  const [systemPrompt, setSystemPrompt] = React.useState<string | null>(chat.systemPrompt)
   // Read by the callbacks below so they can stay stable while the model changes.
   const modelRef = React.useRef(model)
   modelRef.current = model
@@ -54,6 +55,10 @@ export function ChatView({ chat, user }: ChatViewProps) {
   React.useEffect(() => {
     setModel(chat.model)
   }, [chat.id, chat.model])
+
+  React.useEffect(() => {
+    setSystemPrompt(chat.systemPrompt)
+  }, [chat.id, chat.systemPrompt])
 
   // A prompt typed on the landing screen before this chat existed. It is sent
   // on the next tick and cleared only then: React may mount, unmount and
@@ -99,6 +104,14 @@ export function ChatView({ chat, user }: ChatViewProps) {
     [chat.id, updateChat],
   )
 
+  const handleSystemPromptChange = React.useCallback(
+    (next: string | null) => {
+      setSystemPrompt(next)
+      updateChat({ chatId: chat.id, input: { systemPrompt: next } })
+    },
+    [chat.id, updateChat],
+  )
+
   const handleSend = React.useCallback(
     (content: string) => send(content, modelRef.current),
     [send],
@@ -126,12 +139,7 @@ export function ChatView({ chat, user }: ChatViewProps) {
 
   return (
     <div className="flex h-full min-w-0 flex-1 flex-col">
-      <ChatHeader
-        chat={headerChat}
-        model={model}
-        onModelChange={handleModelChange}
-        isBusy={isBusy}
-      />
+      <ChatHeader chat={headerChat} />
 
       {isLoading ? (
         <div className="flex-1 overflow-y-auto">
@@ -155,6 +163,10 @@ export function ChatView({ chat, user }: ChatViewProps) {
         onStop={stop}
         isBusy={isBusy}
         autoFocus
+        model={model}
+        onModelChange={handleModelChange}
+        systemPrompt={systemPrompt}
+        onSystemPromptChange={handleSystemPromptChange}
       />
     </div>
   )

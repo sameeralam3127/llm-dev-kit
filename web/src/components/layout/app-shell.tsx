@@ -64,7 +64,7 @@ export function AppShell({ user, children }: AppShellProps) {
         </SheetContent>
       </Sheet>
 
-      <main id="main-content" className="relative flex min-w-0 flex-1 flex-col">
+      <main id="main-content" className="chat-ambient relative flex min-w-0 flex-1 flex-col">
         {children}
       </main>
 

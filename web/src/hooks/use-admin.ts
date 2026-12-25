@@ -6,6 +6,11 @@ import { toast } from 'sonner'
 import { api, queryKeys } from '@/lib/api-client'
 import type { Role } from '@/lib/roles'
 import type { DocumentChunker } from '@/types/documents'
+import type {
+  InstallMarketplacePluginInput,
+  UninstallMarketplacePluginInput,
+} from '@/lib/validations/marketplace'
+import type { UpdatePluginSettingInput } from '@/lib/validations/plugins'
 import type { ObsRange, RequestFilter } from '@/types/observability'
 import type { SsoProviderSettings } from '@/types/sso'
 
@@ -216,6 +221,65 @@ export function usePluginInventory() {
   return useQuery({
     queryKey: queryKeys.adminPlugins(),
     queryFn: ({ signal }) => api.admin.plugins(signal),
+  })
+}
+
+export function useUpdatePlugin() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (input: UpdatePluginSettingInput) => api.admin.updatePlugin(input),
+    onSuccess: (_data, input) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminPlugins() })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
+      toast.success(
+        input.reset
+          ? `Reset ${input.kind}.${input.name} to default`
+          : `Saved ${input.kind}.${input.name}`,
+      )
+    },
+    onError: (error: Error) => {
+      toast.error('Could not update the plugin', { description: error.message })
+    },
+  })
+}
+
+export function useMarketplace() {
+  return useQuery({
+    queryKey: queryKeys.adminMarketplace(),
+    queryFn: ({ signal }) => api.admin.marketplace(signal),
+  })
+}
+
+export function useInstallMarketplacePlugin() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (input: InstallMarketplacePluginInput) => api.admin.installMarketplacePlugin(input),
+    onSuccess: (installed) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminMarketplace() })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
+      toast.success(`Approved ${installed.kind}.${installed.name} v${installed.version}`)
+    },
+    onError: (error: Error) => {
+      toast.error('Could not install plugin', { description: error.message })
+    },
+  })
+}
+
+export function useUninstallMarketplacePlugin() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (input: UninstallMarketplacePluginInput) => api.admin.uninstallMarketplacePlugin(input),
+    onSuccess: (_data, input) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminMarketplace() })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
+      toast.success(`Uninstalled ${input.kind}.${input.name}`)
+    },
+    onError: (error: Error) => {
+      toast.error('Could not uninstall plugin', { description: error.message })
+    },
   })
 }
 

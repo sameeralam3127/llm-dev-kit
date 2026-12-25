@@ -1,7 +1,15 @@
 'use client'
 
 import { formatDistanceToNow } from 'date-fns'
-import { ArrowRight } from 'lucide-react'
+import {
+  Activity,
+  ArrowRight,
+  Database,
+  KeyRound,
+  MessageSquare,
+  MessagesSquare,
+  Users,
+} from 'lucide-react'
 import Link from 'next/link'
 import type * as React from 'react'
 
@@ -14,16 +22,46 @@ import { useAdminHealth, useAdminOverview } from '@/hooks/use-admin'
 import { ROUTES } from '@/lib/constants'
 import type { CheckStatus } from '@/types/admin'
 
-function Stat({ label, value, hint }: { label: string; value: number | string | null; hint?: string }) {
-  return (
-    <div className="rounded-lg border bg-card p-4">
-      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-      <dd className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight">
+function Stat({
+  label,
+  value,
+  hint,
+  icon: Icon,
+  href,
+}: {
+  label: string
+  value: number | string | null
+  hint?: string
+  icon: React.ComponentType<{ className?: string }>
+  href?: string
+}) {
+  const inner = (
+    <>
+      <div className="flex items-center justify-between gap-2">
+        <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
+        <span className="flex size-7 items-center justify-center rounded-lg border border-primary/15 bg-primary/10 text-primary">
+          <Icon className="size-3.5" aria-hidden="true" />
+        </span>
+      </div>
+      <dd className="mt-2.5 text-2xl font-semibold tabular-nums tracking-tight">
         {value ?? '—'}
       </dd>
       {hint && <dd className="mt-0.5 text-xs text-muted-foreground">{hint}</dd>}
-    </div>
+    </>
   )
+
+  if (href) {
+    return (
+      <div className="surface-card surface-interactive relative p-4">
+        <Link href={href} className="block focus-visible:outline-none">
+          <span className="absolute inset-0 rounded-2xl" aria-hidden="true" />
+          {inner}
+        </Link>
+      </div>
+    )
+  }
+
+  return <div className="surface-card p-4">{inner}</div>
 }
 
 function SectionLink({ href, children }: { href: string; children: React.ReactNode }) {
@@ -68,19 +106,42 @@ export function OverviewPanel() {
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
         {counts ? (
           <>
-            <Stat label="Users" value={counts.users} hint={`${counts.admins} admin${counts.admins === 1 ? '' : 's'}`} />
-            <Stat label="Chats" value={counts.chats} hint={`${counts.sharedChats} shared`} />
-            <Stat label="Messages" value={counts.messages} />
-            <Stat label="Active API keys" value={counts.apiKeys} />
-            <Stat label="Indexed chunks" value={health.data?.counts.indexedChunks ?? null} />
+            <Stat
+              label="Users"
+              value={counts.users}
+              hint={`${counts.admins} admin${counts.admins === 1 ? '' : 's'}`}
+              icon={Users}
+              href={ROUTES.adminUsers}
+            />
+            <Stat
+              label="Chats"
+              value={counts.chats}
+              hint={`${counts.sharedChats} shared`}
+              icon={MessageSquare}
+            />
+            <Stat label="Messages" value={counts.messages} icon={MessagesSquare} />
+            <Stat
+              label="Active API keys"
+              value={counts.apiKeys}
+              icon={KeyRound}
+              href={ROUTES.adminApiKeys}
+            />
+            <Stat
+              label="Indexed chunks"
+              value={health.data?.counts.indexedChunks ?? null}
+              icon={Database}
+              href={ROUTES.adminDocuments}
+            />
             <Stat
               label="Services"
               value={overall ? STATUS[overall].label : null}
               hint={overall ? serviceSummary(checks.map((c) => c.status)) : 'Checking…'}
+              icon={Activity}
+              href={ROUTES.adminSystem}
             />
           </>
         ) : (
-          Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[6.25rem] rounded-lg" />)
+          Array.from({ length: 6 }, (_, i) => <Skeleton key={i} className="h-[7rem] rounded-2xl" />)
         )}
       </dl>
 
@@ -138,24 +199,28 @@ export function OverviewPanel() {
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <caption className="sr-only">Usage by user and model</caption>
-                <thead className="border-b text-xs text-muted-foreground">
+                <thead className="border-b border-border/70 bg-muted/30 text-xs text-muted-foreground">
                   <tr>
-                    <th scope="col" className="px-4 py-2.5 font-medium">User</th>
-                    <th scope="col" className="px-4 py-2.5 font-medium">Model</th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-medium">Chats</th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-medium">Messages</th>
+                    <th scope="col" className="px-5 py-2.5 font-medium">User</th>
+                    <th scope="col" className="px-5 py-2.5 font-medium">Model</th>
+                    <th scope="col" className="px-5 py-2.5 text-right font-medium">Chats</th>
+                    <th scope="col" className="px-5 py-2.5 text-right font-medium">Messages</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className="divide-y divide-border/60">
                   {overview.data.usage.map((row) => (
-                    <tr key={`${row.userId}:${row.model}`}>
-                      <th scope="row" className="max-w-[16rem] truncate px-4 py-2.5 font-medium">
+                    <tr key={`${row.userId}:${row.model}`} className="transition-colors hover:bg-muted/35">
+                      <th scope="row" className="max-w-[16rem] truncate px-5 py-2.5 font-medium">
                         <span className="block truncate">{row.user}</span>
                         <span className="block truncate text-xs font-normal text-muted-foreground">{row.email}</span>
                       </th>
-                      <td className="whitespace-nowrap px-4 py-2.5 font-mono text-xs">{row.model}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{row.chats}</td>
-                      <td className="px-4 py-2.5 text-right tabular-nums">{row.messages}</td>
+                      <td className="whitespace-nowrap px-5 py-2.5">
+                        <span className="rounded-md border border-border/70 bg-muted/50 px-1.5 py-0.5 font-mono text-xs text-muted-foreground">
+                          {row.model}
+                        </span>
+                      </td>
+                      <td className="px-5 py-2.5 text-right tabular-nums">{row.chats}</td>
+                      <td className="px-5 py-2.5 text-right tabular-nums">{row.messages}</td>
                     </tr>
                   ))}
                 </tbody>

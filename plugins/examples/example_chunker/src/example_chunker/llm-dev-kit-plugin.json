@@ -1,0 +1,19 @@
+{
+  "schema_version": 1,
+  "name": "example_paragraph",
+  "version": "0.1.0",
+  "kind": "chunker",
+  "description": "Example chunker that splits documents on blank-line paragraph boundaries with a configurable maximum chunk length.",
+  "permissions": [],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "max_chars": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      }
+    }
+  }
+}

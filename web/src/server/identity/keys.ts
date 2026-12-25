@@ -30,12 +30,24 @@ export interface ActiveKey {
 }
 
 let active: { key: ActiveKey; expiresAt: number } | null = null
+let inflight: Promise<ActiveKey> | null = null
 
 /** The key to sign with now, creating or rotating one when needed. */
 export async function activeSigningKey(): Promise<ActiveKey> {
   const now = Date.now()
   if (active && active.expiresAt > now) return active.key
+  if (inflight) return inflight
 
+  const load = loadActiveSigningKey(now)
+  inflight = load
+  try {
+    return await load
+  } finally {
+    if (inflight === load) inflight = null
+  }
+}
+
+async function loadActiveSigningKey(now: number): Promise<ActiveKey> {
   const secret = getEnv().AUTH_SECRET
   const newest = await db.signingKey.findFirst({ orderBy: { createdAt: 'desc' } })
 
@@ -93,4 +105,5 @@ async function createSigningKey(): Promise<ActiveKey> {
 /** For tests: forget the cached key. */
 export function resetSigningKeyCache(): void {
   active = null
+  inflight = null
 }

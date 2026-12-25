@@ -1,5 +1,6 @@
 'use client'
 
+import { useQueryClient } from '@tanstack/react-query'
 import { formatDistanceToNow } from 'date-fns'
 import {
   Check,
@@ -37,6 +38,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { useDeleteChat, useUpdateChat } from '@/hooks/use-chats'
+import { api, queryKeys } from '@/lib/api-client'
 import { folderColor, ROUTES } from '@/lib/constants'
 import { shortAge } from '@/lib/date-groups'
 import { cn } from '@/lib/utils'
@@ -56,8 +58,18 @@ export function ChatListItem({
   onNavigate,
 }: ChatListItemProps) {
   const router = useRouter()
+  const queryClient = useQueryClient()
   const updateChat = useUpdateChat()
   const deleteChat = useDeleteChat()
+
+  const prefetchChat = React.useCallback(() => {
+    if (isActive) return
+    void queryClient.prefetchQuery({
+      queryKey: queryKeys.chat(chat.id),
+      queryFn: ({ signal }) => api.chats.get(chat.id, signal),
+      staleTime: 30_000,
+    })
+  }, [chat.id, isActive, queryClient])
 
   const [isRenaming, setIsRenaming] = React.useState(false)
   const [draft, setDraft] = React.useState(chat.title)
@@ -118,11 +130,13 @@ export function ChatListItem({
       <Link
         href={ROUTES.chat(chat.id)}
         onClick={onNavigate}
+        onMouseEnter={prefetchChat}
+        onFocus={prefetchChat}
         aria-current={isActive ? 'page' : undefined}
         className={cn(
-          'relative flex items-center gap-2 rounded-lg py-[7px] pl-3 pr-2 text-[13px] transition-colors',
+          'relative flex items-center gap-2 rounded-xl py-[7px] pl-3 pr-2 text-[13px] transition-colors',
           isActive
-            ? 'bg-sidebar-accent font-medium text-foreground'
+            ? 'bg-sidebar-accent font-medium text-foreground shadow-sm'
             : 'text-muted-foreground hover:bg-foreground/[0.04] hover:text-foreground',
         )}
       >
@@ -143,7 +157,8 @@ export function ChatListItem({
 
       <div
         className={cn(
-          'absolute right-3 top-1/2 -translate-y-1/2 transition-opacity',
+          'absolute right-3 top-1/2 -translate-y-1/2 rounded-lg bg-sidebar/90 backdrop-blur-sm transition-opacity',
+          isActive && 'bg-sidebar-accent/95',
           'opacity-0 focus-within:opacity-100 group-hover/item:opacity-100',
           // Touch devices never hover, so the menu stays visible there.
           '[@media(pointer:coarse)]:opacity-100',

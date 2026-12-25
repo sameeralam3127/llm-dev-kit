@@ -37,6 +37,10 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'observability.message_viewed': 'Viewed an answer',
   'rate_limit.updated': 'Updated rate limits',
   'chat.completed': 'Completed a chat',
+  'plugin.updated': 'Updated a plugin',
+  'plugin.reset': 'Reset a plugin',
+  'marketplace.plugin_installed': 'Installed a marketplace plugin',
+  'marketplace.plugin_uninstalled': 'Uninstalled a marketplace plugin',
 }
 
 /** The filter options of the audit viewer: an action family and its label. */
@@ -49,6 +53,8 @@ export const AUDIT_FILTERS = [
   { prefix: 'sso.', label: 'SSO' },
   { prefix: 'rate_limit.', label: 'Rate limits' },
   { prefix: 'chat.', label: 'Chats' },
+  { prefix: 'plugin.', label: 'Plugins' },
+  { prefix: 'marketplace.', label: 'Marketplace' },
   { prefix: 'observability.', label: 'Observability' },
 ] as const
 
@@ -90,6 +96,21 @@ export function describeAudit(event: Pick<AuditEventDTO, 'action' | 'detail'>): 
       const locality = d['stayedLocal'] === false ? 'external' : 'stayed local'
       return docs > 0 ? `${model}, ${plural(docs, 'document')}, ${locality}` : `${model}, ${locality}`
     }
+    case 'plugin.updated': {
+      const state = d['enabled'] === false ? 'Disabled' : 'Enabled'
+      const keys = Array.isArray(d['configKeys']) ? d['configKeys'].map(String) : []
+      return keys.length > 0 ? `${state}; config keys: ${keys.join(', ')}` : state
+    }
+    case 'plugin.reset':
+      return 'Restored to service default'
+    case 'marketplace.plugin_installed': {
+      const scheme = text(d['signatureScheme'])
+      const perms = Array.isArray(d['permissions']) ? d['permissions'].map(String) : []
+      const suffix = perms.length ? `; permissions: ${perms.join(', ')}` : '; no extra permissions'
+      return `${text(d['version'])}${scheme ? ` (${scheme})` : ''}${suffix}`
+    }
+    case 'marketplace.plugin_uninstalled':
+      return 'Removed from marketplace installs'
     default:
       return Object.entries(d)
         .map(([key, value]) => `${key}: ${String(value)}`)

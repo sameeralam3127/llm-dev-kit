@@ -311,3 +311,46 @@ model RateLimitConfig {
   windowSeconds Int
   updatedAt     DateTime @updatedAt
 }
+
+/// Cluster-shared plugin state managed from the admin console. Non-secret
+/// settings only: secrets stay in environment/Docker secrets.
+model PluginSetting {
+  /// "${service}:${kind}:${name}"
+  id         String   @id
+  service    String
+  kind       String
+  name       String
+  enabled    Boolean  @default(true)
+  /// JSON object of safe, non-secret scalar configuration values.
+  configJson String?
+  updatedAt  DateTime @updatedAt
+
+  @@unique([service, kind, name])
+}
+
+/// Verified plugins approved and installed via the admin marketplace.
+/// Stores metadata and approval provenance only; executable wheels live in
+/// the plugins volume overlay verified offline before install.
+model PluginInstall {
+  /// "${kind}.${name}"
+  id              String   @id
+  kind            String
+  name            String
+  version         String
+  description     String
+  /// JSON array of declared permission strings approved at install time.
+  permissionsJson String
+  /// "local" | "remote"
+  source          String
+  sha256          String
+  /// "ed25519" | "cosign"
+  signatureScheme String
+  signerKeyId     String
+  approvedBy      String
+  approvedAt      DateTime @default(now())
+  /// "installed" | "removed"
+  status          String   @default("installed")
+  updatedAt       DateTime @updatedAt
+
+  @@unique([kind, name])
+}

@@ -129,10 +129,10 @@ export const MessageItem = React.memo(function MessageItem({
   const actionRow = !readOnly && !isStreaming && !(message.error && !displayed) && (
     <div
       className={cn(
-        'mt-2 flex flex-wrap items-center gap-0.5 transition-opacity',
+        'mt-2 inline-flex flex-wrap items-center gap-0.5 rounded-xl border border-border/70 bg-card/85 p-0.5 shadow-sm backdrop-blur-md transition-all duration-150',
         isUser && 'justify-end',
         // Always visible on touch, where there is no hover to reveal it.
-        'opacity-100 sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100',
+        'opacity-100 sm:translate-y-1 sm:opacity-0 sm:group-hover:translate-y-0 sm:group-hover:opacity-100 sm:group-focus-within:translate-y-0 sm:group-focus-within:opacity-100',
       )}
     >
       {!isUser && (
@@ -183,11 +183,11 @@ export const MessageItem = React.memo(function MessageItem({
     return (
       <article
         id={`message-${message.id}`}
-        className="group flex w-full animate-message-in items-start justify-end gap-3 px-4 py-3 sm:px-6"
+        className="message-turn group flex w-full animate-message-in items-start justify-end gap-3 px-4 py-3 sm:px-6"
         aria-label="Your message"
       >
         <div className="flex min-w-0 max-w-[85%] flex-col items-end sm:max-w-[70%]">
-          <div className="rounded-2xl rounded-br-md bg-secondary px-4 py-2.5 text-[0.9375rem] leading-7 text-secondary-foreground">
+          <div className="rounded-2xl rounded-br-md border border-border/70 bg-secondary/85 px-4 py-2.5 text-[0.9375rem] leading-7 text-secondary-foreground shadow-sm">
             <div className="whitespace-pre-wrap break-words">{displayed}</div>
           </div>
 
@@ -210,7 +210,10 @@ export const MessageItem = React.memo(function MessageItem({
       id={`message-${message.id}`}
       // `group` drives the hover-reveal of the action row on pointer devices;
       // focus-within keeps it reachable by keyboard.
-      className="group flex w-full animate-message-in gap-3 px-4 py-5 sm:px-6"
+      className={cn(
+        'group flex w-full animate-message-in gap-3 px-4 py-5 sm:px-6',
+        !isStreaming && 'message-turn',
+      )}
       aria-label="Assistant response"
     >
       <BrandMark size="sm" className="mt-0.5" />
@@ -241,7 +244,7 @@ export const MessageItem = React.memo(function MessageItem({
             />
           </CitationProvider>
         ) : (
-          isStreaming && <ThinkingIndicator />
+          isStreaming && <ThinkingIndicator sourceCount={sources.length} />
         )}
 
         {sources.length > 0 && (
@@ -298,7 +301,7 @@ function AnswerFailed({
   return (
     <div
       role="alert"
-      className="mt-3 flex items-start gap-3 rounded-lg border border-destructive/30 bg-destructive/[0.05] px-4 py-3"
+      className="mt-3 flex items-start gap-3 rounded-2xl border border-destructive/30 bg-destructive/[0.06] px-4 py-3.5 shadow-sm"
     >
       <AlertTriangle className="mt-0.5 size-4 shrink-0 text-destructive" aria-hidden="true" />
       <div className="min-w-0 flex-1">
@@ -383,19 +386,38 @@ function ActionButton({
   )
 }
 
-function ThinkingIndicator() {
+function ThinkingIndicator({ sourceCount = 0 }: { sourceCount?: number }) {
+  const [elapsedMs, setElapsedMs] = React.useState(0)
+
+  React.useEffect(() => {
+    const started = performance.now()
+    const timer = window.setInterval(() => {
+      setElapsedMs(performance.now() - started)
+    }, 200)
+    return () => window.clearInterval(timer)
+  }, [])
+
+  const label =
+    sourceCount > 0
+      ? `Drafting answer from ${sourceCount} ${sourceCount === 1 ? 'passage' : 'passages'}…`
+      : elapsedMs > 4500
+        ? 'Preparing response…'
+        : elapsedMs > 1600
+          ? 'Searching workspace context…'
+          : 'Thinking…'
+
   return (
-    <div className="flex items-center gap-2 py-1" role="status">
-      <span className="text-shimmer text-sm font-medium">Thinking</span>
-      <span className="flex gap-1" aria-hidden="true">
-        {[0, 160, 320].map((delay) => (
-          <span
-            key={delay}
-            className="size-1 animate-bounce rounded-full bg-muted-foreground"
-            style={{ animationDelay: `${delay}ms` }}
-          />
-        ))}
+    <div className="flex items-center gap-2.5 py-1.5" role="status">
+      <span className="relative flex size-2" aria-hidden="true">
+        <span className="absolute inline-flex size-full animate-ping rounded-full bg-primary/60" />
+        <span className="relative inline-flex size-2 rounded-full bg-primary" />
       </span>
+      <span className="text-shimmer text-sm font-medium">{label}</span>
+      {elapsedMs >= 600 && (
+        <span className="rounded-md bg-muted/60 px-1.5 py-0.5 font-mono text-[10px] tabular-nums text-muted-foreground">
+          {(elapsedMs / 1000).toFixed(1)}s
+        </span>
+      )}
     </div>
   )
 }

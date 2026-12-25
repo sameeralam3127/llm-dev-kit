@@ -167,6 +167,8 @@ export interface IngestionJobDTO {
   uploadedBy: string | null
 }
 
+export type PluginConfigValue = string | number | boolean
+
 export interface AdminPlugin {
   /** Which service's registry listed it. */
   service: 'llm-service' | 'rag-service' | 'core-api'
@@ -174,6 +176,16 @@ export interface AdminPlugin {
   name: string
   version: string
   enabled: boolean
+  /** Whether the runtime service reported it enabled before any admin override. */
+  defaultEnabled?: boolean
+  /** True when the plugin cannot be disabled (e.g. authentication). */
+  locked?: boolean
+  lockReason?: string | null
+  /** True when an admin override is persisted in the shared database. */
+  overridden?: boolean
+  /** Non-secret scalar configuration overrides persisted in the database. */
+  config?: Record<string, PluginConfigValue> | null
+  updatedAt?: string | null
   description: string
   /** What the plugin declares it does (disclosure, not a sandbox). */
   permissions: string[]

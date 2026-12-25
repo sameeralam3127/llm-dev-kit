@@ -84,23 +84,23 @@ export function Sidebar({ user, collapsed = false, onToggleCollapsed, onNavigate
           onClick={() => createChat.mutate({})}
           disabled={createChat.isPending}
           className={cn(
-            'flex h-9 items-center gap-2 rounded-lg bg-brand px-3 text-sm font-medium shadow-sm transition-colors',
-            'hover:bg-primary/90 disabled:opacity-60',
+            'flex h-9 items-center gap-2 rounded-xl bg-brand px-3 text-sm font-medium shadow-sm transition-all',
+            'hover:brightness-110 active:scale-[0.99] disabled:opacity-60',
           )}
         >
           <PenSquare className="size-4" />
           New chat
-          <span className="ml-auto flex gap-0.5 opacity-80 [@media(pointer:coarse)]:hidden">
-            <Kbd className="border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground">⇧</Kbd>
-            <Kbd className="border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground">⌘</Kbd>
-            <Kbd className="border-primary-foreground/30 bg-primary-foreground/10 text-primary-foreground">O</Kbd>
+          <span className="ml-auto flex gap-0.5 opacity-85 [@media(pointer:coarse)]:hidden">
+            <Kbd className="border-primary-foreground/30 bg-primary-foreground/15 text-primary-foreground">⇧</Kbd>
+            <Kbd className="border-primary-foreground/30 bg-primary-foreground/15 text-primary-foreground">⌘</Kbd>
+            <Kbd className="border-primary-foreground/30 bg-primary-foreground/15 text-primary-foreground">O</Kbd>
           </span>
         </button>
 
         <button
           type="button"
           onClick={() => setPaletteOpen(true)}
-          className="flex h-9 items-center gap-2 rounded-lg border bg-background px-3 text-sm text-muted-foreground transition-colors hover:bg-accent hover:text-foreground"
+          className="flex h-9 items-center gap-2 rounded-xl border border-border/80 bg-background/60 px-3 text-sm text-muted-foreground backdrop-blur-sm transition-colors hover:border-border hover:bg-accent/70 hover:text-foreground"
         >
           <Search className="size-3.5" />
           Search chats

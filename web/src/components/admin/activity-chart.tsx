@@ -60,8 +60,12 @@ export function ActivityChart({ days }: { days: ActivityDay[] }) {
                 className="group flex h-full flex-1 items-end justify-center rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <span
-                  className="w-full max-w-8 rounded-t-[4px] transition-opacity group-hover:opacity-80"
-                  style={{ height, backgroundColor: 'hsl(var(--chart-1))' }}
+                  className="w-full max-w-8 rounded-t-[6px] transition-all duration-150 group-hover:brightness-110 group-focus-visible:brightness-110"
+                  style={{
+                    height,
+                    backgroundImage:
+                      'linear-gradient(180deg, hsl(var(--chart-1)) 0%, hsl(var(--chart-1) / 0.55) 100%)',
+                  }}
                 />
               </button>
             )

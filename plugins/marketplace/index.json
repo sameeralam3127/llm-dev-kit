@@ -1,0 +1,40 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-25T00:00:00Z",
+  "signer_key_id": null,
+  "entries": [
+    {
+      "kind": "loader",
+      "name": "example_docx",
+      "version": "0.1.0",
+      "description": "Example stdlib-only DOCX loader that extracts word/document.xml safely with bounded decompression and DTD rejection.",
+      "permissions": ["filesystem"],
+      "wheel": "example_docx_loader-0.1.0-py3-none-any.whl",
+      "sha256": null,
+      "signature": null,
+      "signature_scheme": null
+    },
+    {
+      "kind": "tool",
+      "name": "example_echo",
+      "version": "0.1.0",
+      "description": "Example offline MCP tool that echoes text with basic character, word, and line counts.",
+      "permissions": [],
+      "wheel": "example_tool-0.1.0-py3-none-any.whl",
+      "sha256": null,
+      "signature": null,
+      "signature_scheme": null
+    },
+    {
+      "kind": "chunker",
+      "name": "example_paragraph",
+      "version": "0.1.0",
+      "description": "Example chunker that splits documents on blank-line paragraph boundaries with a configurable maximum chunk length.",
+      "permissions": [],
+      "wheel": "example_chunker-0.1.0-py3-none-any.whl",
+      "sha256": null,
+      "signature": null,
+      "signature_scheme": null
+    }
+  ]
+}

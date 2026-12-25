@@ -5,6 +5,10 @@ import { toast } from 'sonner'
 
 import { api, queryKeys } from '@/lib/api-client'
 import type { Role } from '@/lib/roles'
+import type {
+  InstallMarketplacePluginInput,
+  UninstallMarketplacePluginInput,
+} from '@/lib/validations/marketplace'
 import type { UpdatePluginSettingInput } from '@/lib/validations/plugins'
 import type { RateLimitPatchInput } from '@/lib/validations/rate-limit'
 import type { ObsRange, RequestFilter } from '@/types/observability'
@@ -240,6 +244,45 @@ export function useAdminRateLimits() {
   return useQuery({
     queryKey: queryKeys.adminRateLimits(),
     queryFn: ({ signal }) => api.admin.rateLimits(signal),
+  })
+}
+
+export function useMarketplace() {
+  return useQuery({
+    queryKey: queryKeys.adminMarketplace(),
+    queryFn: ({ signal }) => api.admin.marketplace(signal),
+  })
+}
+
+export function useInstallMarketplacePlugin() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (input: InstallMarketplacePluginInput) => api.admin.installMarketplacePlugin(input),
+    onSuccess: (installed) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminMarketplace() })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
+      toast.success(`Approved ${installed.kind}.${installed.name} v${installed.version}`)
+    },
+    onError: (error: Error) => {
+      toast.error('Could not install plugin', { description: error.message })
+    },
+  })
+}
+
+export function useUninstallMarketplacePlugin() {
+  const queryClient = useQueryClient()
+
+  return useMutation({
+    mutationFn: (input: UninstallMarketplacePluginInput) => api.admin.uninstallMarketplacePlugin(input),
+    onSuccess: (_data, input) => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.adminMarketplace() })
+      void queryClient.invalidateQueries({ queryKey: ['admin', 'audit'] })
+      toast.success(`Uninstalled ${input.kind}.${input.name}`)
+    },
+    onError: (error: Error) => {
+      toast.error('Could not uninstall plugin', { description: error.message })
+    },
   })
 }
 

@@ -1,0 +1,22 @@
+[project]
+name = "example-chunker"
+version = "0.1.0"
+description = "Example llm-dev-kit marketplace plugin: paragraph-boundary text chunker."
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "ldk-core",
+]
+
+[project.entry-points."llm_dev_kit.plugins"]
+"chunker.example_paragraph" = "example_chunker:plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+example_chunker = ["llm-dev-kit-plugin.json"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"

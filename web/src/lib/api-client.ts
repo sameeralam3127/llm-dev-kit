@@ -20,7 +20,12 @@ import type {
   UploadResult,
 } from '@/types/admin'
 import type { UpdatePluginSettingInput } from '@/lib/validations/plugins'
+import type {
+  InstallMarketplacePluginInput,
+  UninstallMarketplacePluginInput,
+} from '@/lib/validations/marketplace'
 import type { RateLimitPatchInput } from '@/lib/validations/rate-limit'
+import type { InstalledPluginDTO, MarketplaceSnapshot } from '@/types/marketplace'
 import type { ApiKeySummary, CreatedApiKey } from '@/types/api-key'
 import type { SsoProviderSettings } from '@/types/sso'
 import type {
@@ -257,6 +262,18 @@ export const api = {
       return request('/api/admin/rate-limits', { method: 'PATCH', body: JSON.stringify(input) })
     },
 
+    marketplace(signal?: AbortSignal): Promise<MarketplaceSnapshot> {
+      return request('/api/admin/marketplace', { signal })
+    },
+
+    installMarketplacePlugin(input: InstallMarketplacePluginInput): Promise<InstalledPluginDTO> {
+      return request('/api/admin/marketplace', { method: 'POST', body: JSON.stringify(input) })
+    },
+
+    uninstallMarketplacePlugin(input: UninstallMarketplacePluginInput): Promise<void> {
+      return request('/api/admin/marketplace', { method: 'DELETE', body: JSON.stringify(input) })
+    },
+
     audit(
       params: { prefix?: string; before?: string },
       signal?: AbortSignal,
@@ -332,6 +349,7 @@ export const queryKeys = {
   adminDocuments: () => ['admin', 'documents'] as const,
   adminJobs: () => ['admin', 'documents', 'jobs'] as const,
   adminPlugins: () => ['admin', 'plugins'] as const,
+  adminMarketplace: () => ['admin', 'marketplace'] as const,
   adminRateLimits: () => ['admin', 'rate-limits'] as const,
   adminAudit: (prefix: string) => ['admin', 'audit', prefix] as const,
   adminObsUsage: (range: string) => ['admin', 'observability', 'usage', range] as const,

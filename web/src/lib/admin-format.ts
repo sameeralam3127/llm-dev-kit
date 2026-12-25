@@ -39,6 +39,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'rate_limit.reset': 'Reset a rate limit',
   'plugin.updated': 'Updated a plugin',
   'plugin.reset': 'Reset a plugin',
+  'marketplace.plugin_installed': 'Installed a marketplace plugin',
+  'marketplace.plugin_uninstalled': 'Uninstalled a marketplace plugin',
 }
 
 /** The filter options of the audit viewer: an action family and its label. */
@@ -52,6 +54,7 @@ export const AUDIT_FILTERS = [
   { prefix: 'observability.', label: 'Observability' },
   { prefix: 'rate_limit.', label: 'Rate limits' },
   { prefix: 'plugin.', label: 'Plugins' },
+  { prefix: 'marketplace.', label: 'Marketplace' },
 ] as const
 
 const text = (value: unknown): string => (typeof value === 'string' ? value : '')
@@ -95,6 +98,14 @@ export function describeAudit(event: Pick<AuditEventDTO, 'action' | 'detail'>): 
     }
     case 'plugin.reset':
       return 'Restored to service default'
+    case 'marketplace.plugin_installed': {
+      const scheme = text(d['signatureScheme'])
+      const perms = Array.isArray(d['permissions']) ? d['permissions'].map(String) : []
+      const suffix = perms.length ? `; permissions: ${perms.join(', ')}` : '; no extra permissions'
+      return `${text(d['version'])}${scheme ? ` (${scheme})` : ''}${suffix}`
+    }
+    case 'marketplace.plugin_uninstalled':
+      return 'Removed from marketplace installs'
     default:
       return Object.entries(d)
         .map(([key, value]) => `${key}: ${String(value)}`)

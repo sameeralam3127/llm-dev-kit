@@ -9,6 +9,7 @@ import {
   LayoutDashboard,
   ListTree,
   type LucideIcon,
+  Package,
   ScrollText,
   ShieldCheck,
   ThumbsDown,
@@ -53,6 +54,7 @@ export const ADMIN_SECTIONS: { label: string; items: NavItem[] }[] = [
     label: 'System',
     items: [
       { href: ROUTES.adminSso, label: 'Sign-in providers', icon: ShieldCheck },
+      { href: ROUTES.adminMarketplace, label: 'Marketplace', icon: Package },
       { href: ROUTES.adminAudit, label: 'Audit log', icon: ScrollText },
       { href: ROUTES.adminSystem, label: 'Health & settings', icon: Activity },
     ],

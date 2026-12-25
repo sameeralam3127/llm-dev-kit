@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "name": "example_echo",
+  "version": "0.1.0",
+  "kind": "tool",
+  "description": "Example offline MCP tool that echoes text with basic character, word, and line counts.",
+  "permissions": [],
+  "config_schema": {
+    "type": "object",
+    "additionalProperties": false,
+    "properties": {
+      "prefix": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "max_length": {
+        "type": "integer",
+        "minimum": 1,
+        "maximum": 100000
+      }
+    }
+  }
+}

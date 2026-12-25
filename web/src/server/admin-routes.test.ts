@@ -59,12 +59,25 @@ const rateLimitService = vi.hoisted(() => ({
 const pluginSettings = vi.hoisted(() => ({
   updatePluginSetting: vi.fn(async () => ({ id: 'core-api:chunker:fixed', enabled: false })),
 }))
+const marketplaceService = vi.hoisted(() => ({
+  getMarketplaceSnapshot: vi.fn(async () => ({
+    sovereignMode: true,
+    registrySource: 'local',
+    signerKeyId: null,
+    entries: [],
+    installed: [],
+    warning: null,
+  })),
+  installMarketplacePlugin: vi.fn(async () => ({ id: 'loader.example_docx', status: 'installed' })),
+  uninstallMarketplacePlugin: vi.fn(async () => undefined),
+}))
 vi.mock('@/server/audit', () => audit)
 vi.mock('@/server/services/observability-service', () => observability)
 vi.mock('@/server/services/admin-service', () => service)
 vi.mock('@/server/services/sso-service', () => sso)
 vi.mock('@/server/services/rate-limit-service', () => rateLimitService)
 vi.mock('@/server/services/plugin-settings-service', () => pluginSettings)
+vi.mock('@/server/services/marketplace-service', () => marketplaceService)
 
 type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>
 
@@ -95,7 +108,17 @@ function invoke(handler: (typeof handlers)[number]) {
           ? { key: 'chat', limit: 30, windowSeconds: 60 }
           : handler.name === 'PATCH /api/admin/plugins'
             ? { service: 'core-api', kind: 'chunker', name: 'fixed', enabled: false }
-            : { role: 'viewer' },
+            : handler.name === 'POST /api/admin/marketplace'
+              ? {
+                  kind: 'loader',
+                  name: 'example_docx',
+                  version: '0.1.0',
+                  approvedPermissions: ['filesystem'],
+                  acknowledgeUnsandboxed: true,
+                }
+              : handler.name === 'DELETE /api/admin/marketplace'
+                ? { kind: 'loader', name: 'example_docx' }
+                : { role: 'viewer' },
     )
     init.headers = { 'Content-Type': 'application/json' }
   }
@@ -122,11 +145,13 @@ describe('admin API routes', () => {
     expect(handlers.map((h) => h.name).sort()).toEqual([
       'DELETE /api/admin/api-keys/[keyId]',
       'DELETE /api/admin/documents/[id]',
+      'DELETE /api/admin/marketplace',
       'GET /api/admin/api-keys',
       'GET /api/admin/audit',
       'GET /api/admin/documents',
       'GET /api/admin/documents/jobs',
       'GET /api/admin/health',
+      'GET /api/admin/marketplace',
       'GET /api/admin/observability/requests',
       'GET /api/admin/observability/requests/[id]',
       'GET /api/admin/observability/usage',
@@ -142,6 +167,7 @@ describe('admin API routes', () => {
       'POST /api/admin/cache/clear',
       'POST /api/admin/documents',
       'POST /api/admin/documents/clear',
+      'POST /api/admin/marketplace',
     ])
   })
 
@@ -165,6 +191,7 @@ describe('admin API routes', () => {
         ...Object.values(observability),
         ...Object.values(rateLimitService),
         ...Object.values(pluginSettings),
+        ...Object.values(marketplaceService),
       ]) {
         expect(fn).not.toHaveBeenCalled()
       }

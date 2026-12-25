@@ -1,0 +1,22 @@
+[project]
+name = "example-tool"
+version = "0.1.0"
+description = "Example llm-dev-kit marketplace plugin: offline structured echo/summary MCP tool."
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "ldk-core",
+]
+
+[project.entry-points."llm_dev_kit.plugins"]
+"tool.example_echo" = "example_tool:plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+example_tool = ["llm-dev-kit-plugin.json"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"

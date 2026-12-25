@@ -27,6 +27,8 @@ export const AUDIT_ACTIONS = [
   'rate_limit.reset',
   'plugin.updated',
   'plugin.reset',
+  'marketplace.plugin_installed',
+  'marketplace.plugin_uninstalled',
 ] as const
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]

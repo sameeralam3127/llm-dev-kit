@@ -1,0 +1,22 @@
+[project]
+name = "example-docx-loader"
+version = "0.1.0"
+description = "Example llm-dev-kit marketplace plugin: stdlib-only DOCX document loader."
+requires-python = ">=3.12"
+license = "MIT"
+dependencies = [
+    "ldk-core",
+]
+
+[project.entry-points."llm_dev_kit.plugins"]
+"loader.example_docx" = "example_docx_loader:plugin"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+example_docx_loader = ["llm-dev-kit-plugin.json"]
+
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"

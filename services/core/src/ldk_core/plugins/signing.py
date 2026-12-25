@@ -331,9 +331,7 @@ class CosignVerifier:
                     shell=False,
                 )
             except FileNotFoundError as exc:
-                raise SignatureError(
-                    f"cosign binary not found: '{self._cosign_bin}'."
-                ) from exc
+                raise SignatureError(f"cosign binary not found: '{self._cosign_bin}'.") from exc
             except subprocess.TimeoutExpired as exc:
                 raise SignatureError(
                     f"cosign verification timed out after {self._timeout}s."

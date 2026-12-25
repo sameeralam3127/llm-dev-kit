@@ -191,9 +191,7 @@ def _cmd_install(args: argparse.Namespace) -> int:
 
     entry = candidates[0]
     registry_dir = (
-        args.registry_dir
-        if args.registry_dir is not None
-        else Path(args.index).resolve().parent
+        args.registry_dir if args.registry_dir is not None else Path(args.index).resolve().parent
     )
     verifier = _build_verifier(args.public_key, args.scheme)
     approved = frozenset(Permission(p) for p in (args.approve_permission or []))

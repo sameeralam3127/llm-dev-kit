@@ -141,9 +141,7 @@ def load_registry_index(
                     "Remote registry indexes are blocked while sovereign_mode is enabled."
                 )
             if not allow_remote:
-                raise MarketplaceError(
-                    "Remote registry indexes require allow_remote=True."
-                )
+                raise MarketplaceError("Remote registry indexes require allow_remote=True.")
             if scheme != "https":
                 raise MarketplaceError("Remote registry URLs must use HTTPS.")
             try:
@@ -241,9 +239,7 @@ def extract_manifest_from_wheel(wheel_path: Path, *, max_bytes: int = _MAX_MANIF
         raise MarketplaceError(f"Unable to read wheel '{wheel_path}': {exc}") from exc
 
     if len(data) > max_bytes:
-        raise MarketplaceError(
-            f"Manifest in wheel '{wheel_path.name}' exceeds {max_bytes} bytes."
-        )
+        raise MarketplaceError(f"Manifest in wheel '{wheel_path.name}' exceeds {max_bytes} bytes.")
     return data
 
 
@@ -292,9 +288,7 @@ def install_wheel(wheel_path: Path, target_dir: Path) -> None:
             str(wheel_path),
         ]
     else:
-        raise MarketplaceError(
-            "Neither 'pip' nor 'uv' is available to install wheels offline."
-        )
+        raise MarketplaceError("Neither 'pip' nor 'uv' is available to install wheels offline.")
     try:
         result = subprocess.run(  # noqa: S603 - explicit argv list, shell=False
             cmd,
@@ -455,9 +449,7 @@ def verify_and_install(
     unapproved = entry_permissions - approved_permissions
     if unapproved:
         names = ", ".join(sorted(p.value for p in unapproved))
-        raise MarketplaceError(
-            f"Plugin '{entry.name}' requests unapproved permission(s): {names}."
-        )
+        raise MarketplaceError(f"Plugin '{entry.name}' requests unapproved permission(s): {names}.")
 
     wheel_path = safe_wheel_path(registry_dir, entry.wheel)
     if not wheel_path.is_file():

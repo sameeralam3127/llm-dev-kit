@@ -219,8 +219,7 @@ def test_example_docx_rejects_missing_document_xml() -> None:
         b'<?xml version="1.0"?><!doctype html><w:document/>',
         b'<?xml version="1.0"?><!ENTITY lol "lol"><w:document/>',
         (
-            '<?xml version="1.0" encoding="UTF-16"?>'
-            '<!DOCTYPE x [<!ENTITY y "z">]><w:document/>'
+            '<?xml version="1.0" encoding="UTF-16"?><!DOCTYPE x [<!ENTITY y "z">]><w:document/>'
         ).encode("utf-16"),
     ],
 )

@@ -204,9 +204,7 @@ class ExampleDocxLoader:
 def _factory(config: Mapping[str, Any]) -> ExampleDocxLoader:
     return ExampleDocxLoader(
         max_chars=config.get("max_chars", DEFAULT_MAX_CHARS),
-        max_uncompressed_bytes=config.get(
-            "max_uncompressed_bytes", DEFAULT_MAX_UNCOMPRESSED_BYTES
-        ),
+        max_uncompressed_bytes=config.get("max_uncompressed_bytes", DEFAULT_MAX_UNCOMPRESSED_BYTES),
         max_entries=config.get("max_entries", DEFAULT_MAX_ENTRIES),
     )
 

@@ -66,9 +66,7 @@ def _build_test_wheel(
     manifest_bytes = json.dumps(manifest, indent=2).encode("utf-8")
     init_bytes = extra_code.encode("utf-8")
     dist_info = f"{dist_name}-{version}.dist-info"
-    metadata_bytes = (
-        f"Metadata-Version: 2.1\nName: {dist_name}\nVersion: {version}\n"
-    ).encode()
+    metadata_bytes = (f"Metadata-Version: 2.1\nName: {dist_name}\nVersion: {version}\n").encode()
     wheel_meta_bytes = (
         b"Wheel-Version: 1.0\nGenerator: pytest\nRoot-Is-Purelib: true\nTag: py3-none-any\n"
     )
@@ -79,9 +77,7 @@ def _build_test_wheel(
         f"{dist_info}/METADATA": metadata_bytes,
         f"{dist_info}/WHEEL": wheel_meta_bytes,
     }
-    record_lines = [
-        f"{name},{_record_hash(data)},{len(data)}" for name, data in files.items()
-    ]
+    record_lines = [f"{name},{_record_hash(data)},{len(data)}" for name, data in files.items()]
     record_path = f"{dist_info}/RECORD"
     record_lines.append(f"{record_path},,")
     files[record_path] = ("\n".join(record_lines) + "\n").encode("utf-8")

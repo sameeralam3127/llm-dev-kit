@@ -3,6 +3,7 @@ import { CredentialsSignin } from 'next-auth'
 import { loginSchema } from '@/lib/validations/auth'
 import { recordRateRejection } from '@/server/observability'
 import { clearLimit, clientKey, isLimited, RATE_LIMITS, rateLimit } from '@/server/rate-limit'
+import { getEffectiveRateLimit } from '@/server/services/rate-limit-service'
 
 /**
  * Limits on password sign-in, both checked before bcrypt runs.
@@ -51,7 +52,10 @@ export async function authorizePassword(raw: unknown, request: Request, deps: Pa
   const { email, password } = parsed.data // email is trimmed and lower-cased
   const emailKey = `login-email:${email}`
 
-  const { perAddress, perEmail } = SIGN_IN_LIMITS
+  const [perAddress, perEmail] = await Promise.all([
+    getEffectiveRateLimit('signIn'),
+    getEffectiveRateLimit('signInFailures'),
+  ])
   const addressKey = clientKey(request, 'login')
   if (!rateLimit(addressKey, perAddress.limit, perAddress.windowMs).ok) {
     recordRateRejection('sign-in')

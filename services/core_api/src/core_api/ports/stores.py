@@ -130,6 +130,24 @@ class DocumentRecord:
     last_error: str | None = None
 
 
+@dataclass(frozen=True, slots=True)
+class IngestionJobRecord:
+    """An ingestion job as listed to a workspace owner."""
+
+    id: int
+    document_id: UUID
+    workspace_id: UUID
+    title: str | None
+    state: str
+    attempts: int
+    max_attempts: int
+    last_error: str | None
+    chunk_count: int
+    created_at: datetime
+    updated_at: datetime
+    locked_at: datetime | None
+
+
 class DocumentStore(Protocol):
     """Uploads and listings, used by core-api's document endpoints."""
 
@@ -152,6 +170,9 @@ class DocumentStore(Protocol):
 
     async def documents_of(self, workspace_id: UUID) -> list[DocumentRecord]:
         """A workspace's documents, newest first, with chunk counts."""
+
+    async def jobs_of(self, workspace_id: UUID, *, limit: int = 50) -> list[IngestionJobRecord]:
+        """A workspace's ingestion jobs, newest first, with document title and chunk counts."""
 
     async def delete_document(self, workspace_id: UUID, document_id: UUID) -> str | None:
         """Remove a document with its chunks, upload and job, in one statement.

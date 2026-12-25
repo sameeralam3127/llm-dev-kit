@@ -7,7 +7,8 @@ import { registerSchema } from '@/lib/validations/auth'
 import { claimFirstAdmin, ensureRolesStarted } from '@/server/identity/admin'
 import { ApiError, jsonError, parseBody, withErrorHandling } from '@/server/http'
 import { observeRoute, recordRateRejection } from '@/server/observability'
-import { clientKey, RATE_LIMITS, rateLimit } from '@/server/rate-limit'
+import { clientKey, rateLimit } from '@/server/rate-limit'
+import { getEffectiveRateLimit } from '@/server/services/rate-limit-service'
 
 export const runtime = 'nodejs'
 
@@ -22,10 +23,11 @@ const register = withErrorHandling(async (request: Request) => {
     throw new ApiError('forbidden', 'Registration is disabled on this instance')
   }
 
+  const registerLimit = await getEffectiveRateLimit('register')
   const limit = rateLimit(
     clientKey(request, 'register'),
-    RATE_LIMITS.register.limit,
-    RATE_LIMITS.register.windowMs,
+    registerLimit.limit,
+    registerLimit.windowMs,
   )
   if (!limit.ok) {
     recordRateRejection('register')

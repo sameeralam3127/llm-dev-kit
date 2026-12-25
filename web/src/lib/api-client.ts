@@ -16,8 +16,11 @@ import type {
   DocumentStats,
   IngestionJobDTO,
   PluginInventory,
+  RateLimitRuleDTO,
   UploadResult,
 } from '@/types/admin'
+import type { UpdatePluginSettingInput } from '@/lib/validations/plugins'
+import type { RateLimitPatchInput } from '@/lib/validations/rate-limit'
 import type { ApiKeySummary, CreatedApiKey } from '@/types/api-key'
 import type { SsoProviderSettings } from '@/types/sso'
 import type {
@@ -242,6 +245,18 @@ export const api = {
       return request('/api/admin/plugins', { signal })
     },
 
+    updatePlugin(input: UpdatePluginSettingInput): Promise<unknown> {
+      return request('/api/admin/plugins', { method: 'PATCH', body: JSON.stringify(input) })
+    },
+
+    rateLimits(signal?: AbortSignal): Promise<RateLimitRuleDTO[]> {
+      return request('/api/admin/rate-limits', { signal })
+    },
+
+    updateRateLimit(input: RateLimitPatchInput): Promise<RateLimitRuleDTO> {
+      return request('/api/admin/rate-limits', { method: 'PATCH', body: JSON.stringify(input) })
+    },
+
     audit(
       params: { prefix?: string; before?: string },
       signal?: AbortSignal,
@@ -317,6 +332,7 @@ export const queryKeys = {
   adminDocuments: () => ['admin', 'documents'] as const,
   adminJobs: () => ['admin', 'documents', 'jobs'] as const,
   adminPlugins: () => ['admin', 'plugins'] as const,
+  adminRateLimits: () => ['admin', 'rate-limits'] as const,
   adminAudit: (prefix: string) => ['admin', 'audit', prefix] as const,
   adminObsUsage: (range: string) => ['admin', 'observability', 'usage', range] as const,
   adminObsRequests: (filter: object) => ['admin', 'observability', 'requests', filter] as const,

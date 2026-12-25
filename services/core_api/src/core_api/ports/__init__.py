@@ -8,6 +8,7 @@ from core_api.ports.stores import (
     AuditSink,
     DocumentRecord,
     DocumentStore,
+    IngestionJobRecord,
     Workspace,
     WorkspaceStore,
 )
@@ -20,6 +21,7 @@ __all__ = [
     "Blob",
     "DocumentRecord",
     "DocumentStore",
+    "IngestionJobRecord",
     "IngestionStore",
     "Job",
     "JobQueue",

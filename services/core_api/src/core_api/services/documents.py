@@ -2,11 +2,18 @@
 
 from __future__ import annotations
 
+import builtins
 import hashlib
 from uuid import UUID
 
 from core_api.domain.access import Access
-from core_api.ports.stores import AuditEvent, AuditSink, DocumentRecord, DocumentStore
+from core_api.ports.stores import (
+    AuditEvent,
+    AuditSink,
+    DocumentRecord,
+    DocumentStore,
+    IngestionJobRecord,
+)
 from ldk_core.auth import forbidden
 from ldk_core.errors import bad_request, not_found
 from ldk_core.observability.telemetry import operation
@@ -92,3 +99,11 @@ class DocumentService:
         if not access.allows("chat"):
             raise forbidden("chat")
         return await self._documents.documents_of(access.workspace_id)
+
+    async def list_jobs(
+        self, access: Access, *, limit: int = 50
+    ) -> builtins.list[IngestionJobRecord]:
+        """The workspace's ingestion jobs, newest first. Owners only."""
+        if not access.allows("manage"):
+            raise forbidden("manage")
+        return await self._documents.jobs_of(access.workspace_id, limit=limit)

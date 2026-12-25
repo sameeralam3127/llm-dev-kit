@@ -79,7 +79,7 @@ export function ConfigPanel({ config }: { config: AdminConfig }) {
         </Row>
         <Row
           label="Rate limits"
-          hint="Set in web/src/server/rate-limit.ts. Each web replica counts on its own."
+          hint="Built-in defaults shown here; edit live overrides in the Rate limits panel below. Each web replica caches overrides for 30 s."
         >
           <ul className="space-y-0.5">
             {config.rateLimits.map((rule) => (

@@ -23,6 +23,10 @@ export const AUDIT_ACTIONS = [
   'cache.cleared',
   'sso.provider_updated',
   'observability.message_viewed',
+  'rate_limit.updated',
+  'rate_limit.reset',
+  'plugin.updated',
+  'plugin.reset',
 ] as const
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[number]

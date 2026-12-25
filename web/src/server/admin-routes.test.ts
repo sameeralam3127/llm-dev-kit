@@ -51,10 +51,20 @@ const observability = vi.hoisted(() => ({
   listRequests: vi.fn(async () => ({ rows: [], nextCursor: null })),
   getRequest: vi.fn(async () => ({ id: 'ckabcdefghij0123456789' })),
 }))
+const rateLimitService = vi.hoisted(() => ({
+  listRateLimits: vi.fn(async () => []),
+  updateRateLimit: vi.fn(async () => ({ key: 'chat', name: 'Chat messages', limit: 30, windowSeconds: 60 })),
+  resetRateLimit: vi.fn(async () => ({ key: 'chat', name: 'Chat messages', limit: 60, windowSeconds: 60 })),
+}))
+const pluginSettings = vi.hoisted(() => ({
+  updatePluginSetting: vi.fn(async () => ({ id: 'core-api:chunker:fixed', enabled: false })),
+}))
 vi.mock('@/server/audit', () => audit)
 vi.mock('@/server/services/observability-service', () => observability)
 vi.mock('@/server/services/admin-service', () => service)
 vi.mock('@/server/services/sso-service', () => sso)
+vi.mock('@/server/services/rate-limit-service', () => rateLimitService)
+vi.mock('@/server/services/plugin-settings-service', () => pluginSettings)
 
 type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>
 
@@ -81,7 +91,11 @@ function invoke(handler: (typeof handlers)[number]) {
     init.body = JSON.stringify(
       handler.name === 'PATCH /api/admin/sso'
         ? { id: 'github', enabled: true, clientId: 'test-client', clientSecret: 'test-secret' }
-        : { role: 'viewer' },
+        : handler.name === 'PATCH /api/admin/rate-limits'
+          ? { key: 'chat', limit: 30, windowSeconds: 60 }
+          : handler.name === 'PATCH /api/admin/plugins'
+            ? { service: 'core-api', kind: 'chunker', name: 'fixed', enabled: false }
+            : { role: 'viewer' },
     )
     init.headers = { 'Content-Type': 'application/json' }
   }
@@ -118,8 +132,11 @@ describe('admin API routes', () => {
       'GET /api/admin/observability/usage',
       'GET /api/admin/overview',
       'GET /api/admin/plugins',
+      'GET /api/admin/rate-limits',
       'GET /api/admin/sso',
       'GET /api/admin/users',
+      'PATCH /api/admin/plugins',
+      'PATCH /api/admin/rate-limits',
       'PATCH /api/admin/sso',
       'PATCH /api/admin/users/[userId]',
       'POST /api/admin/cache/clear',
@@ -146,6 +163,8 @@ describe('admin API routes', () => {
         audit.listAuditEvents,
         ...Object.values(sso),
         ...Object.values(observability),
+        ...Object.values(rateLimitService),
+        ...Object.values(pluginSettings),
       ]) {
         expect(fn).not.toHaveBeenCalled()
       }

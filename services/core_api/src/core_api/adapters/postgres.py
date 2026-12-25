@@ -17,7 +17,13 @@ from core_api.domain.access import Role, Scope
 from core_api.domain.ingestion import IndexedChunk
 from core_api.domain.retrieval import Hit
 from core_api.ports.jobs import Blob, Job
-from core_api.ports.stores import ApiKeyRecord, AuditEvent, DocumentRecord, Workspace
+from core_api.ports.stores import (
+    ApiKeyRecord,
+    AuditEvent,
+    DocumentRecord,
+    IngestionJobRecord,
+    Workspace,
+)
 from ldk_core.observability.telemetry import operation, telemetry_enabled, trace_headers
 
 _KEY_COLUMNS = """id, workspace_id, user_id, name, prefix, hash, scopes,
@@ -348,6 +354,25 @@ class PostgresStore:
                 (workspace_id,),
             )
             return [DocumentRecord(**row) for row in await cur.fetchall()]
+
+    async def jobs_of(self, workspace_id: UUID, *, limit: int = 50) -> list[IngestionJobRecord]:
+        """Newest first; the WHERE clause is the tenant boundary."""
+        async with self._pool.connection() as conn:
+            cur = conn.cursor(row_factory=dict_row)
+            await cur.execute(
+                """SELECT j.id, j.document_id, j.workspace_id, d.title, j.state,
+                          j.attempts, j.max_attempts, j.last_error,
+                          (SELECT count(*) FROM core.chunks c
+                           WHERE c.document_id = j.document_id) AS chunk_count,
+                          j.created_at, j.updated_at, j.locked_at
+                   FROM core.ingestion_jobs j
+                   JOIN core.documents d ON d.id = j.document_id
+                   WHERE j.workspace_id = %s
+                   ORDER BY j.created_at DESC, j.id DESC
+                   LIMIT %s""",
+                (workspace_id, limit),
+            )
+            return [IngestionJobRecord(**row) for row in await cur.fetchall()]
 
     async def delete_document(self, workspace_id: UUID, document_id: UUID) -> str | None:
         """One DELETE; ON DELETE CASCADE removes chunks, blob and job with it.

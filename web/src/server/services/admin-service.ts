@@ -11,10 +11,12 @@ import { plural } from '@/lib/utils'
 import {
   type CoreCaller,
   listTeamDocuments,
+  listTeamIngestionJobs,
   removeTeamDocument,
   uploadTeamDocument,
 } from '@/server/core-api/documents'
 import { listCorePlugins } from '@/server/core-api/plugins'
+import { mergePluginSettings } from '@/server/services/plugin-settings-service'
 import { ApiError, notFound } from '@/server/http'
 import { getSsoProviders } from '@/server/identity/sso-providers'
 import { mintAccessToken } from '@/server/identity/tokens'
@@ -702,8 +704,15 @@ export async function removeDocument(actor: Actor, documentId: string): Promise<
 /** A "running" job older than this outlived any possible upload: the web app restarted mid-way. */
 const INTERRUPTED_AFTER_MS = UPLOAD_TIMEOUT_MS + 60_000
 
-/** The most recent console uploads, newest first. */
-export async function listIngestionJobs(limit = 20): Promise<IngestionJobDTO[]> {
+/** The most recent ingestion jobs: from core-api's queue (includes API uploads) or the web DB. */
+export async function listIngestionJobs(actorOrLimit?: Actor | number, maybeLimit = 20): Promise<IngestionJobDTO[]> {
+  const actor = typeof actorOrLimit === 'object' && actorOrLimit !== null ? actorOrLimit : undefined
+  const limit = typeof actorOrLimit === 'number' ? actorOrLimit : maybeLimit
+  const env = getEnv()
+  if (env.CORE_API_URL && actor) {
+    const caller = await teamCaller(actor.id)
+    if (caller) return listTeamIngestionJobs(caller, limit)
+  }
   const rows = await db.ingestionJob.findMany({ orderBy: { startedAt: 'desc' }, take: limit })
   const now = Date.now()
   return rows.map((row) => ({
@@ -719,14 +728,15 @@ export async function listIngestionJobs(limit = 20): Promise<IngestionJobDTO[]> 
     startedAt: row.startedAt.toISOString(),
     finishedAt: row.finishedAt?.toISOString() ?? null,
     uploadedBy: row.uploadedBy,
+    source: 'console',
   }))
 }
 
 // ----------------------------------------------------------------- plugins
 
 /**
- * What each Python service has installed, from its own plugin registry.
- * Read-only: a toggle would apply to one replica and be lost on restart.
+ * What each Python service has installed, merged with cluster-shared overrides
+ * stored in the database (authentication plugins remain locked enabled).
  */
 export async function getPluginInventory(actor: Actor): Promise<PluginInventory> {
   const env = getEnv()
@@ -735,7 +745,7 @@ export async function getPluginInventory(actor: Actor): Promise<PluginInventory>
     const caller = await teamCaller(actor.id).catch(() => null)
     const rows = caller ? await listCorePlugins(caller).catch(() => null) : null
     return {
-      plugins: (rows ?? []).map((row) => toPlugin('core-api', row)),
+      plugins: await mergePluginSettings((rows ?? []).map((row) => toPlugin('core-api', row))),
       unreachable: rows ? [] : ['core-api'],
     }
   }
@@ -755,7 +765,7 @@ export async function getPluginInventory(actor: Actor): Promise<PluginInventory>
   )
 
   return {
-    plugins: results.flatMap((result) => result.plugins ?? []),
+    plugins: await mergePluginSettings(results.flatMap((result) => result.plugins ?? [])),
     unreachable: results.filter((result) => result.plugins === null).map((result) => result.name),
   }
 }

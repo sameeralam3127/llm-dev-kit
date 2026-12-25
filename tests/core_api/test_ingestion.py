@@ -19,9 +19,9 @@ from postgres import CORE_API, INGEST_WORKER, role_url
 from psycopg_pool import AsyncConnectionPool
 
 from core_api.adapters.postgres import PostgresStore
-from core_api.api.documents import DocumentOut
+from core_api.api.documents import DocumentOut, IngestionJobOut
 from core_api.ports.jobs import Job, JobQueue
-from core_api.ports.stores import DocumentRecord
+from core_api.ports.stores import DocumentRecord, IngestionJobRecord
 from ingest_worker import pipeline
 from ingest_worker.pipeline import process_next
 from ldk_core.errors import ErrorCode, ServiceError
@@ -75,6 +75,42 @@ def test_failed_document_never_returns_a_legacy_error_string() -> None:
         last_error="synthetic-legacy-detail",
     )
     assert DocumentOut.of(record).last_error == "Document processing failed"
+
+
+def test_failed_job_never_returns_a_legacy_error_string() -> None:
+    now = datetime.now(UTC)
+
+    def make(state: str, last_error: str | None) -> IngestionJobRecord:
+        return IngestionJobRecord(
+            id=1,
+            document_id=uuid4(),
+            workspace_id=uuid4(),
+            title="example.pdf",
+            state=state,
+            attempts=1,
+            max_attempts=5,
+            last_error=last_error,
+            chunk_count=0,
+            created_at=now,
+            updated_at=now,
+            locked_at=None,
+        )
+
+    assert IngestionJobOut.of(make("failed", "synthetic-legacy-detail")).last_error == (
+        "Document processing failed"
+    )
+    assert IngestionJobOut.of(make("failed", None)).last_error == "Document processing failed"
+    assert IngestionJobOut.of(make("failed", "upstream_unavailable")).last_error == (
+        "The model gateway was unavailable"
+    )
+    assert IngestionJobOut.of(make("queued", "synthetic-legacy-detail")).last_error == (
+        "Document processing failed"
+    )
+    assert IngestionJobOut.of(make("queued", "timeout")).last_error == (
+        "Document processing timed out"
+    )
+    assert IngestionJobOut.of(make("queued", None)).last_error is None
+    assert IngestionJobOut.of(make("succeeded", "synthetic-legacy-detail")).last_error is None
 
 
 @asynccontextmanager
@@ -403,3 +439,130 @@ def test_a_document_over_the_chunk_cap_fails_at_once(
     assert upload(client, issuer, ws, make_pdf([LONG_TEXT])).status_code == 202
     assert asyncio.run(work(db_url)) == "failed"
     assert sql(db_url, "SELECT state, attempts FROM core.ingestion_jobs") == [("failed", 1)]
+
+
+def test_listing_jobs_requires_manage_role(client, issuer, db_url) -> None:
+    ws = new_workspace(client, issuer)
+    add_member(db_url, ws, "rita-reader", "reader")
+    add_member(db_url, ws, "ed-editor", "editor")
+
+    for sub in ("rita-reader", "ed-editor", "mallory"):
+        res = client.get(
+            "/api/v1/documents/jobs", headers={**as_user(issuer, sub), "X-Workspace-Id": ws}
+        )
+        assert res.status_code == 403, sub
+
+    ingest_key = new_key(client, issuer, ws, scopes=("ingest",))["key"]
+    assert client.get("/api/v1/documents/jobs", headers=bearer(ingest_key)).status_code == 403
+
+    owner_res = client.get(
+        "/api/v1/documents/jobs", headers={**as_user(issuer, "alice"), "X-Workspace-Id": ws}
+    )
+    assert owner_res.status_code == 200
+    assert owner_res.json()["data"] == []
+
+
+def test_direct_api_upload_appears_in_jobs_and_tracks_completion(client, issuer, db_url) -> None:
+    ws = new_workspace(client, issuer)
+    key = new_key(client, issuer, ws, scopes=("ingest",))["key"]
+    uploaded = client.post(
+        "/api/v1/documents",
+        files={"file": ("api-upload.pdf", make_pdf([LONG_TEXT]), "application/pdf")},
+        headers=bearer(key),
+    )
+    assert uploaded.status_code == 202
+    doc_id = uploaded.json()["data"]["id"]
+
+    queued = client.get(
+        "/api/v1/documents/jobs", headers={**as_user(issuer, "alice"), "X-Workspace-Id": ws}
+    )
+    assert queued.status_code == 200
+    (job,) = queued.json()["data"]
+    assert job["document_id"] == doc_id
+    assert job["workspace_id"] == ws
+    assert job["title"] == "api-upload.pdf"
+    assert job["state"] == "queued"
+    assert job["attempts"] == 0
+    assert job["max_attempts"] == 5
+    assert job["chunk_count"] == 0
+    assert job["last_error"] is None
+    assert job["locked_at"] is None
+
+    assert asyncio.run(work(db_url)) == "succeeded"
+
+    done = client.get(
+        "/api/v1/documents/jobs", headers={**as_user(issuer, "alice"), "X-Workspace-Id": ws}
+    )
+    (job,) = done.json()["data"]
+    assert job["state"] == "succeeded"
+    assert job["attempts"] == 1
+    assert job["chunk_count"] > 1
+    assert job["last_error"] is None
+
+
+def test_listing_jobs_never_shows_another_workspaces_jobs(client, issuer) -> None:
+    mine = new_workspace(client, issuer, sub="alice", slug="mine")
+    theirs = new_workspace(client, issuer, sub="bob", slug="theirs")
+    upload(client, issuer, mine, make_pdf(["alice's notes"]), sub="alice")
+    upload(client, issuer, theirs, make_pdf(["bob's notes"]), sub="bob")
+
+    listed = client.get(
+        "/api/v1/documents/jobs", headers={**as_user(issuer, "bob"), "X-Workspace-Id": theirs}
+    )
+    assert listed.status_code == 200
+    assert [j["workspace_id"] for j in listed.json()["data"]] == [theirs]
+
+    peek = client.get(
+        "/api/v1/documents/jobs", headers={**as_user(issuer, "bob"), "X-Workspace-Id": mine}
+    )
+    assert peek.status_code == 403
+
+
+def test_listing_jobs_maps_errors_and_respects_limit(client, issuer, db_url) -> None:
+    ws = new_workspace(client, issuer)
+    upload(client, issuer, ws, make_pdf(["first"]))
+    upload(client, issuer, ws, make_pdf(["second"]))
+    sql(
+        db_url,
+        """UPDATE core.ingestion_jobs
+           SET state = 'failed', attempts = 5, last_error = 'synthetic-secret-worker-exception'
+           WHERE id = (SELECT min(id) FROM core.ingestion_jobs)""",
+    )
+    sql(
+        db_url,
+        """UPDATE core.ingestion_jobs
+           SET state = 'failed', attempts = 5, last_error = 'upstream_unavailable'
+           WHERE id = (SELECT max(id) FROM core.ingestion_jobs)""",
+    )
+
+    all_jobs = client.get(
+        "/api/v1/documents/jobs", headers={**as_user(issuer, "alice"), "X-Workspace-Id": ws}
+    )
+    assert all_jobs.status_code == 200
+    jobs = all_jobs.json()["data"]
+    assert len(jobs) == 2
+    assert jobs[0]["id"] > jobs[1]["id"]
+    assert jobs[0]["last_error"] == "The model gateway was unavailable"
+    assert jobs[1]["last_error"] == "Document processing failed"
+
+    limited = client.get(
+        "/api/v1/documents/jobs?limit=1",
+        headers={**as_user(issuer, "alice"), "X-Workspace-Id": ws},
+    )
+    assert limited.status_code == 200
+    assert [j["id"] for j in limited.json()["data"]] == [jobs[0]["id"]]
+
+    assert (
+        client.get(
+            "/api/v1/documents/jobs?limit=0",
+            headers={**as_user(issuer, "alice"), "X-Workspace-Id": ws},
+        ).status_code
+        == 400
+    )
+    assert (
+        client.get(
+            "/api/v1/documents/jobs?limit=201",
+            headers={**as_user(issuer, "alice"), "X-Workspace-Id": ws},
+        ).status_code
+        == 400
+    )

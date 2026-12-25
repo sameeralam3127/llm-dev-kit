@@ -15,6 +15,7 @@ const state = vi.hoisted(() => ({
 const plugins = vi.hoisted(() => ({ listCorePlugins: vi.fn() }))
 const core = vi.hoisted(() => ({
   listTeamDocuments: vi.fn(),
+  listTeamIngestionJobs: vi.fn(),
   uploadTeamDocument: vi.fn(),
   removeTeamDocument: vi.fn(),
 }))
@@ -57,6 +58,7 @@ vi.mock('@/server/http', () => {
 })
 vi.mock('@/lib/db', () => ({
   db: {
+    pluginSetting: { findMany: async () => [] },
     auditEvent: { create: async (args: { data: Record<string, unknown> }) => void state.audit.push(args) },
     ingestionJob: {
       create: async () => {

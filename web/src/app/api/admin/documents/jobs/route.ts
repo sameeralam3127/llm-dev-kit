@@ -7,6 +7,6 @@ export const runtime = 'nodejs'
 export const dynamic = 'force-dynamic'
 
 export const GET = withErrorHandling(async () => {
-  await requireAdmin()
-  return NextResponse.json({ data: await listIngestionJobs() })
+  const admin = await requireAdmin()
+  return NextResponse.json({ data: await listIngestionJobs(admin) })
 })

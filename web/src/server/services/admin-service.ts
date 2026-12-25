@@ -23,6 +23,7 @@ import {
 } from '@/server/core-api/documents'
 import type { DocumentChunker, DocumentChunksPageDTO } from '@/types/documents'
 import { listCorePlugins } from '@/server/core-api/plugins'
+import { mergePluginSettings } from '@/server/services/plugin-settings-service'
 import { ApiError, notFound } from '@/server/http'
 import { getSsoProviders } from '@/server/identity/sso-providers'
 import { mintAccessToken } from '@/server/identity/tokens'
@@ -793,8 +794,8 @@ export async function listIngestionJobs(limit = 20): Promise<IngestionJobDTO[]> 
 // ----------------------------------------------------------------- plugins
 
 /**
- * What each Python service has installed, from its own plugin registry.
- * Read-only: a toggle would apply to one replica and be lost on restart.
+ * What each Python service has installed, merged with cluster-shared overrides
+ * stored in the database (authentication plugins remain locked enabled).
  */
 export async function getPluginInventory(actor: Actor): Promise<PluginInventory> {
   const env = getEnv()
@@ -803,7 +804,7 @@ export async function getPluginInventory(actor: Actor): Promise<PluginInventory>
     const caller = await teamCaller(actor.id).catch(() => null)
     const rows = caller ? await listCorePlugins(caller).catch(() => null) : null
     return {
-      plugins: (rows ?? []).map((row) => toPlugin('core-api', row)),
+      plugins: await mergePluginSettings((rows ?? []).map((row) => toPlugin('core-api', row))),
       unreachable: rows ? [] : ['core-api'],
     }
   }
@@ -823,7 +824,7 @@ export async function getPluginInventory(actor: Actor): Promise<PluginInventory>
   )
 
   return {
-    plugins: results.flatMap((result) => result.plugins ?? []),
+    plugins: await mergePluginSettings(results.flatMap((result) => result.plugins ?? [])),
     unreachable: results.filter((result) => result.plugins === null).map((result) => result.name),
   }
 }

@@ -57,6 +57,7 @@ vi.mock('@/server/http', () => {
 })
 vi.mock('@/lib/db', () => ({
   db: {
+    pluginSetting: { findMany: async () => [] },
     auditEvent: { create: async (args: { data: Record<string, unknown> }) => void state.audit.push(args) },
     ingestionJob: {
       create: async () => {

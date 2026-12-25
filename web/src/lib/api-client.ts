@@ -27,6 +27,12 @@ import type {
   UpdateFolderInput,
 } from '@/lib/validations/chat'
 import type { UpdateSsoProviderInput } from '@/lib/validations/sso'
+import type { UpdatePluginSettingInput } from '@/lib/validations/plugins'
+import type {
+  InstallMarketplacePluginInput,
+  UninstallMarketplacePluginInput,
+} from '@/lib/validations/marketplace'
+import type { InstalledPluginDTO, MarketplaceSnapshot } from '@/types/marketplace'
 import type { FeedbackInput } from '@/lib/validations/feedback'
 import type { CreateWorkspaceInput } from '@/lib/validations/documents'
 import type { ObsRange, ObsUsage, RequestDetail, RequestFilter, RequestPage } from '@/types/observability'
@@ -318,6 +324,22 @@ export const api = {
       return request('/api/admin/plugins', { signal })
     },
 
+    updatePlugin(input: UpdatePluginSettingInput): Promise<unknown> {
+      return request('/api/admin/plugins', { method: 'PATCH', body: JSON.stringify(input) })
+    },
+
+    marketplace(signal?: AbortSignal): Promise<MarketplaceSnapshot> {
+      return request('/api/admin/marketplace', { signal })
+    },
+
+    installMarketplacePlugin(input: InstallMarketplacePluginInput): Promise<InstalledPluginDTO> {
+      return request('/api/admin/marketplace', { method: 'POST', body: JSON.stringify(input) })
+    },
+
+    uninstallMarketplacePlugin(input: UninstallMarketplacePluginInput): Promise<void> {
+      return request('/api/admin/marketplace', { method: 'DELETE', body: JSON.stringify(input) })
+    },
+
     audit(
       params: { prefix?: string; before?: string },
       signal?: AbortSignal,
@@ -399,6 +421,7 @@ export const queryKeys = {
   adminDocuments: () => ['admin', 'documents'] as const,
   adminJobs: () => ['admin', 'documents', 'jobs'] as const,
   adminPlugins: () => ['admin', 'plugins'] as const,
+  adminMarketplace: () => ['admin', 'marketplace'] as const,
   adminAudit: (prefix: string) => ['admin', 'audit', prefix] as const,
   adminObsUsage: (range: string) => ['admin', 'observability', 'usage', range] as const,
   adminObsRequests: (filter: object) => ['admin', 'observability', 'requests', filter] as const,

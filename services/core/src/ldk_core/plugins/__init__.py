@@ -1,8 +1,4 @@
-"""Plugin manifests, entry-point discovery and the registry.
-
-Signature verification (``signing.py``) arrives with the marketplace in
-Phase 8; until then ``PluginManifest.signature`` is carried but not checked.
-"""
+"""Plugin manifests, entry-point discovery, registry, signing and marketplace."""
 
 from ldk_core.plugins.discovery import (
     ENTRY_POINT_GROUP,
@@ -33,6 +29,15 @@ from ldk_core.plugins.manifest import (
     load_manifest,
     parse_manifest,
 )
+from ldk_core.plugins.marketplace import (
+    MarketplaceError,
+    RegistryEntry,
+    RegistryIndex,
+    install_wheel,
+    load_registry_index,
+    uninstall_plugin,
+    verify_and_install,
+)
 from ldk_core.plugins.registry import (
     PluginConflictError,
     PluginContractError,
@@ -40,6 +45,19 @@ from ldk_core.plugins.registry import (
     PluginError,
     PluginNotFoundError,
     PluginRegistry,
+)
+from ldk_core.plugins.signing import (
+    CosignVerifier,
+    Ed25519Verifier,
+    SignatureError,
+    SignatureVerifier,
+    canonical_payload,
+    generate_ed25519_keypair,
+    key_fingerprint,
+    sha256_file,
+    sign_ed25519,
+    verify_plugin_bundle,
+    verify_sha256,
 )
 
 __all__ = [
@@ -55,9 +73,12 @@ __all__ = [
     "STORAGE",
     "TOOL",
     "VECTOR_STORE",
+    "CosignVerifier",
     "DiscoveryFailure",
     "DiscoveryResult",
+    "Ed25519Verifier",
     "ManifestError",
+    "MarketplaceError",
     "Permission",
     "Plugin",
     "PluginConflictError",
@@ -69,7 +90,22 @@ __all__ = [
     "PluginNotFoundError",
     "PluginRegistry",
     "PortSpec",
+    "RegistryEntry",
+    "RegistryIndex",
+    "SignatureError",
+    "SignatureVerifier",
+    "canonical_payload",
     "discover",
+    "generate_ed25519_keypair",
+    "install_wheel",
+    "key_fingerprint",
     "load_manifest",
+    "load_registry_index",
     "parse_manifest",
+    "sha256_file",
+    "sign_ed25519",
+    "uninstall_plugin",
+    "verify_and_install",
+    "verify_plugin_bundle",
+    "verify_sha256",
 ]

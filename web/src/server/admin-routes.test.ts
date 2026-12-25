@@ -55,10 +55,27 @@ const observability = vi.hoisted(() => ({
   listRequests: vi.fn(async () => ({ rows: [], nextCursor: null })),
   getRequest: vi.fn(async () => ({ id: 'ckabcdefghij0123456789' })),
 }))
+const pluginSettings = vi.hoisted(() => ({
+  updatePluginSetting: vi.fn(async () => ({ id: 'core-api:chunker:fixed', enabled: false })),
+}))
+const marketplaceService = vi.hoisted(() => ({
+  getMarketplaceSnapshot: vi.fn(async () => ({
+    sovereignMode: true,
+    registrySource: 'local',
+    signerKeyId: null,
+    entries: [],
+    installed: [],
+    warning: null,
+  })),
+  installMarketplacePlugin: vi.fn(async () => ({ id: 'loader.example_docx', status: 'installed' })),
+  uninstallMarketplacePlugin: vi.fn(async () => undefined),
+}))
 vi.mock('@/server/audit', () => audit)
 vi.mock('@/server/services/observability-service', () => observability)
 vi.mock('@/server/services/admin-service', () => service)
 vi.mock('@/server/services/sso-service', () => sso)
+vi.mock('@/server/services/plugin-settings-service', () => pluginSettings)
+vi.mock('@/server/services/marketplace-service', () => marketplaceService)
 
 type Handler = (request: Request, context: { params: Promise<Record<string, string>> }) => Promise<Response>
 
@@ -87,7 +104,19 @@ function invoke(handler: (typeof handlers)[number]) {
         ? { id: 'github', enabled: true, clientId: 'test-client', clientSecret: 'test-secret' }
         : handler.name === 'PUT /api/admin/rate-limits'
           ? { buckets: { chat: { limit: 60, windowSeconds: 60 } } }
-          : { role: 'viewer' },
+          : handler.name === 'PATCH /api/admin/plugins'
+            ? { service: 'core-api', kind: 'chunker', name: 'fixed', enabled: false }
+            : handler.name === 'POST /api/admin/marketplace'
+              ? {
+                  kind: 'loader',
+                  name: 'example_docx',
+                  version: '0.1.0',
+                  approvedPermissions: ['filesystem'],
+                  acknowledgeUnsandboxed: true,
+                }
+              : handler.name === 'DELETE /api/admin/marketplace'
+                ? { kind: 'loader', name: 'example_docx' }
+                : { role: 'viewer' },
     )
     init.headers = { 'Content-Type': 'application/json' }
   }
@@ -114,6 +143,7 @@ describe('admin API routes', () => {
     expect(handlers.map((h) => h.name).sort()).toEqual([
       'DELETE /api/admin/api-keys/[keyId]',
       'DELETE /api/admin/documents/[id]',
+      'DELETE /api/admin/marketplace',
       'GET /api/admin/api-keys',
       'GET /api/admin/audit',
       'GET /api/admin/documents',
@@ -121,6 +151,7 @@ describe('admin API routes', () => {
       'GET /api/admin/documents/events',
       'GET /api/admin/documents/jobs',
       'GET /api/admin/health',
+      'GET /api/admin/marketplace',
       'GET /api/admin/observability/requests',
       'GET /api/admin/observability/requests/[id]',
       'GET /api/admin/observability/usage',
@@ -129,11 +160,13 @@ describe('admin API routes', () => {
       'GET /api/admin/rate-limits',
       'GET /api/admin/sso',
       'GET /api/admin/users',
+      'PATCH /api/admin/plugins',
       'PATCH /api/admin/sso',
       'PATCH /api/admin/users/[userId]',
       'POST /api/admin/cache/clear',
       'POST /api/admin/documents',
       'POST /api/admin/documents/clear',
+      'POST /api/admin/marketplace',
       'PUT /api/admin/rate-limits',
     ])
   })
@@ -156,6 +189,8 @@ describe('admin API routes', () => {
         audit.listAuditEvents,
         ...Object.values(sso),
         ...Object.values(observability),
+        ...Object.values(pluginSettings),
+        ...Object.values(marketplaceService),
       ]) {
         expect(fn).not.toHaveBeenCalled()
       }

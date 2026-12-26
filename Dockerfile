@@ -4,10 +4,13 @@
 
 # The gateway image is now plain nginx: the frontend is the `web` service
 # (Next.js), which nginx reverse-proxies rather than serving from disk.
-# nginx.conf is bind-mounted by docker-compose so config changes need no rebuild.
+# nginx.conf is baked in so the published gateway image runs standalone
+# without bind mounts; docker-compose.yml still bind-mounts it over the top
+# so local config edits need no rebuild.
 # The "starting up" fallback page is baked in — it's static and never changes.
 # 1.27.3+ is needed for re-resolving upstreams (`resolve` in nginx.conf).
 FROM nginx:1.27.5-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10 AS gateway
+COPY nginx/nginx.conf /etc/nginx/nginx.conf
 COPY nginx/starting.html /usr/share/nginx/html/_starting.html
 
 

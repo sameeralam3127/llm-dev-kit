@@ -1,0 +1,311 @@
+# Standalone single-file install for LLM Dev Kit (published multi-arch images).
+#
+# No clone, no build, no bind mounts, and no extra config files required.
+# Download this file anywhere and start the stack:
+#
+#   curl -fsSL https://raw.githubusercontent.com/sameeralam3127/llm-dev-kit/main/deploy/compose.standalone.yml -o compose.yml
+#   echo "AUTH_SECRET=$(openssl rand -base64 32)" > .env
+#   docker compose pull && docker compose up -d --wait
+#
+# Images default to Docker Hub (docker.io/sameeralam3127/llm-dev-kit-*).
+# Override with LDK_REGISTRY (e.g. ghcr.io/sameeralam3127 — deprecated for one
+# release) and LDK_IMAGE_TAG (e.g. 1.4.0).
+#
+# For the hardened v3 Postgres/pgvector stack with Docker secrets, see
+# deploy/compose.yml instead.
+
+x-python-healthcheck: &python-healthcheck
+  interval: 15s
+  timeout: 5s
+  retries: 10
+  start_period: 60s
+  start_interval: 1s
+
+x-high-connection-ulimits: &high-connection-ulimits
+  nofile:
+    soft: 65536
+    hard: 65536
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: ${LOG_MAX_SIZE:-10m}
+    max-file: ${LOG_MAX_FILE:-3}
+
+services:
+  # ----------------------------------------------------------------- gateway
+  # Only published port. nginx.conf and the starting fallback page are baked
+  # into the published gateway image, so no host bind mount is needed.
+  nginx:
+    logging: *default-logging
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-gateway:${LDK_IMAGE_TAG:-latest}
+    ports:
+      - "${GATEWAY_BIND:-127.0.0.1}:${LDK_PORT:-8080}:80"
+    ulimits: *high-connection-ulimits
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.1"
+          memory: 64M
+        limits:
+          cpus: "0.5"
+          memory: 128M
+    restart: unless-stopped
+
+  # ---------------------------------------------------------------- frontend
+  web-migrate:
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-web:${LDK_IMAGE_TAG:-latest}
+    command: ["node", "prisma/migrate.mjs"]
+    environment:
+      DATABASE_URL: file:/data/web.db
+    volumes:
+      - web_data:/data
+    healthcheck:
+      disable: true
+    logging: *default-logging
+    restart: "no"
+
+  web:
+    logging: *default-logging
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-web:${LDK_IMAGE_TAG:-latest}
+    environment:
+      LLM_BASE_URL: http://rag-service:8020/v1
+      RAG_SERVICE_URL: http://rag-service:8020
+      LLM_SERVICE_URL: http://llm-service:8010
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      REDIS_URL: redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}redis:6379/0
+      DEBUG_LOG_PROMPTS: ${DEBUG_LOG_PROMPTS:-false}
+      DEFAULT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
+      DATABASE_URL: file:/data/web.db
+      # Required — generate with: openssl rand -base64 32
+      AUTH_SECRET: "${AUTH_SECRET:?set AUTH_SECRET in .env - run openssl rand -base64 32}"
+      AUTH_SECRET_PREVIOUS: ${AUTH_SECRET_PREVIOUS:-}
+      AUTH_URL: ${WEB_PUBLIC_URL:-http://localhost:8080}
+      AUTH_TRUST_HOST: "true"
+      ALLOW_REGISTRATION: ${ALLOW_REGISTRATION:-true}
+      AUTH_SSO_CREATE_USERS: ${AUTH_SSO_CREATE_USERS:-false}
+      AUTH_GOOGLE_ID: ${AUTH_GOOGLE_ID:-}
+      AUTH_GOOGLE_SECRET: ${AUTH_GOOGLE_SECRET:-}
+      RETENTION_CHAT_DAYS: ${RETENTION_CHAT_DAYS:-}
+      SHARE_LINK_TTL_DAYS: ${SHARE_LINK_TTL_DAYS:-}
+      API_KEY_MAX_AGE_DAYS: ${API_KEY_MAX_AGE_DAYS:-}
+      AUTH_KEYCLOAK_ID: ${AUTH_KEYCLOAK_ID:-}
+      AUTH_KEYCLOAK_SECRET: ${AUTH_KEYCLOAK_SECRET:-}
+      AUTH_KEYCLOAK_ISSUER: ${AUTH_KEYCLOAK_ISSUER:-}
+      AUTH_KEYCLOAK_INTERNAL_ISSUER: ${AUTH_KEYCLOAK_INTERNAL_ISSUER:-}
+    volumes:
+      - web_data:/data
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+        limits:
+          cpus: "1.0"
+          memory: 768M
+    depends_on:
+      web-migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/login').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 60s
+      start_interval: 1s
+    restart: unless-stopped
+
+  # ----------------------------------------------------------- microservices
+  llm-service:
+    logging: *default-logging
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-llm-service:${LDK_IMAGE_TAG:-latest}
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      DEBUG_LOG_PROMPTS: ${DEBUG_LOG_PROMPTS:-false}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      EMBEDDING_DIMENSION: ${EMBEDDING_DIMENSION:-}
+      OLLAMA_HOST: ${OLLAMA_HOST:-http://host.docker.internal:11434}
+      DEFAULT_CHAT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
+      DEFAULT_EMBEDDING_MODEL: ${DEFAULT_EMBEDDING_MODEL:-nomic-embed-text}
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      ALLOW_REQUEST_API_KEYS: ${ALLOW_REQUEST_API_KEYS:-false}
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
+      ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+      ANTHROPIC_BASE_URL: ${ANTHROPIC_BASE_URL:-https://api.anthropic.com}
+      AUTH_OIDC_ISSUER: ${AUTH_OIDC_ISSUER:-}
+      AUTH_OIDC_DISCOVERY_URL: ${AUTH_OIDC_DISCOVERY_URL:-}
+      AUTH_OIDC_ISSUERS: ${AUTH_OIDC_ISSUERS:-}
+      AUTH_OIDC_AUDIENCE: ${AUTH_OIDC_AUDIENCE:-llm-dev-kit}
+      AUTH_OIDC_ROLES_CLAIM: ${AUTH_OIDC_ROLES_CLAIM:-realm_access.roles}
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ulimits: *high-connection-ulimits
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.25"
+          memory: 256M
+        limits:
+          cpus: "1.0"
+          memory: 768M
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8010/health', timeout=3)"]
+      <<: *python-healthcheck
+    restart: unless-stopped
+
+  rag-service:
+    logging: *default-logging
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-rag-service:${LDK_IMAGE_TAG:-latest}
+    deploy:
+      replicas: 2
+      resources:
+        reservations:
+          cpus: "0.5"
+          memory: 512M
+        limits:
+          cpus: "1.5"
+          memory: 1536M
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      DEBUG_LOG_PROMPTS: ${DEBUG_LOG_PROMPTS:-false}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      SOVEREIGN_MODE: ${SOVEREIGN_MODE:-true}
+      LLM_SERVICE_URL: http://llm-service:8010
+      REDIS_URL: redis://${REDIS_PASSWORD:+:${REDIS_PASSWORD}@}redis:6379/0
+      CHROMA_HOST: chroma
+      CHROMA_PORT: 8000
+      DEFAULT_CHAT_MODEL: ${DEFAULT_CHAT_MODEL:-llama3.1}
+      CACHE_TTL: ${CACHE_TTL:-3600}
+      AUTH_OIDC_ISSUER: ${AUTH_OIDC_ISSUER:-}
+      AUTH_OIDC_DISCOVERY_URL: ${AUTH_OIDC_DISCOVERY_URL:-}
+      AUTH_OIDC_ISSUERS: ${AUTH_OIDC_ISSUERS:-}
+      AUTH_OIDC_AUDIENCE: ${AUTH_OIDC_AUDIENCE:-llm-dev-kit}
+      AUTH_OIDC_ROLES_CLAIM: ${AUTH_OIDC_ROLES_CLAIM:-realm_access.roles}
+    ulimits: *high-connection-ulimits
+    depends_on:
+      llm-service:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      chroma:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8020/health', timeout=3)"]
+      <<: *python-healthcheck
+    restart: unless-stopped
+
+  mcp:
+    logging: *default-logging
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-mcp-service:${LDK_IMAGE_TAG:-latest}
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LOG_FORMAT: ${LOG_FORMAT:-json}
+      DEBUG_LOG_PROMPTS: ${DEBUG_LOG_PROMPTS:-false}
+      OTEL_SDK_DISABLED: ${OTEL_SDK_DISABLED:-true}
+      LLM_SERVICE_URL: http://llm-service:8010
+      RAG_SERVICE_URL: http://rag-service:8020
+      LDK_API_KEY: ${LDK_API_KEY:-}
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.1"
+          memory: 128M
+        limits:
+          cpus: "0.5"
+          memory: 256M
+    depends_on:
+      rag-service:
+        condition: service_healthy
+    profiles:
+      - mcp
+
+  # ----------------------------------------------------------- infrastructure
+  redis:
+    logging: *default-logging
+    image: redis:7.4.11-alpine
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-}
+    command:
+      - sh
+      - -c
+      - |
+        if [ -n "$$REDIS_PASSWORD" ]; then
+          umask 077
+          printf 'requirepass %s\n' "$$REDIS_PASSWORD" > /tmp/redis.conf
+          exec redis-server /tmp/redis.conf --save "" --appendonly no
+        fi
+        exec redis-server --save "" --appendonly no
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.1"
+          memory: 64M
+        limits:
+          cpus: "0.5"
+          memory: 512M
+    healthcheck:
+      test:
+        - CMD-SHELL
+        - |
+          if [ -n "$$REDIS_PASSWORD" ]; then
+            REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -q PONG
+          else
+            redis-cli ping | grep -q PONG
+          fi
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+      start_interval: 1s
+    restart: unless-stopped
+
+  chroma:
+    logging: *default-logging
+    image: chromadb/chroma:1.5.9
+    volumes:
+      - chroma_data:/data
+    environment:
+      IS_PERSISTENT: "TRUE"
+      ANONYMIZED_TELEMETRY: "FALSE"
+    deploy:
+      resources:
+        reservations:
+          cpus: "0.5"
+          memory: 512M
+        limits:
+          cpus: "2.0"
+          memory: 2048M
+    restart: unless-stopped
+
+  # Optional: run Ollama in Docker instead of on the host. Enable with
+  # `docker compose --profile ollama up -d` and set OLLAMA_HOST=http://ollama:11434.
+  ollama:
+    logging: *default-logging
+    image: ollama/ollama:0.32.14
+    volumes:
+      - ollama_data:/root/.ollama
+    deploy:
+      resources:
+        reservations:
+          cpus: "1.0"
+          memory: 1024M
+        limits:
+          cpus: "4.0"
+          memory: 6144M
+    profiles:
+      - ollama
+    restart: unless-stopped
+
+volumes:
+  chroma_data:
+  ollama_data:
+  web_data:
+
+networks:
+  default:
+    name: llm-dev-kit-network

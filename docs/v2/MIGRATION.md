@@ -132,3 +132,57 @@ pgvector, Docker secrets, `core-api`, `ingest-worker`, and `model-gateway`.
 4. **Re-upload documents:** v1 Chroma vectors are not migrated; upload your PDFs in the `/admin/documents` console so `ingest-worker` indexes them into `core.chunks`.
 5. **Internal streaming protocol:** `core-api` streams `/v1/chat/completions` as Server-Sent Events (`text/event-stream`) rather than NDJSON.
 6. **External `/v1` scripts:** `core-api` rejects v2 personal API keys (`401`) and requires a workspace-scoped API key from `/api/v1/workspaces/{id}/api-keys`.
+
+---
+
+## Phase 9 (M7) — Docker Hub registry, multi-arch images, and single-file install
+
+### What changed
+
+- **Primary registry moved to Docker Hub:**
+  `docker.io/sameeralam3127/llm-dev-kit-<service>` is now the canonical image
+  name across all 10 published images (v1: `gateway`, `web`, `llm-service`,
+  `rag-service`, `mcp-service`; v3: `edge`, `web-pg`, `core-api`,
+  `model-gateway`, `ingest-worker`).
+- **GHCR deprecation:** `ghcr.io/sameeralam3127/llm-dev-kit-<service>` keeps
+  publishing for **one release** with a deprecation warning in the publish
+  workflow, after which only Docker Hub will receive new tags.
+- **Multi-arch manifests:** every published image is built with Buildx for both
+  `linux/amd64` and `linux/arm64`, with per-platform SPDX SBOMs and keyless
+  cosign signatures.
+- **Single-file install:** [`deploy/compose.standalone.yml`](../../deploy/compose.standalone.yml)
+  runs the published stack from one downloaded file (`nginx.conf` is now baked
+  into the `gateway` image, so no host bind mounts or repository clone are
+  needed).
+
+### What to do
+
+1. **New installs (no clone, no build):**
+
+   ```bash
+   curl -fsSL https://raw.githubusercontent.com/sameeralam3127/llm-dev-kit/main/deploy/compose.standalone.yml -o compose.yml
+   echo "AUTH_SECRET=$(openssl rand -base64 32)" > .env
+   docker compose pull && docker compose up -d --wait
+   ```
+
+2. **Existing installs pulling from GHCR:** switch to Docker Hub (the default)
+   or pin explicitly via `.env`:
+
+   ```bash
+   LDK_REGISTRY=docker.io/sameeralam3127
+   LDK_IMAGE_TAG=1.4.0   # or latest
+   ```
+
+   To stay on GHCR temporarily during the one-release transition window, set
+   `LDK_REGISTRY=ghcr.io/sameeralam3127`.
+
+3. **Repository maintainers:** add the `DOCKERHUB_TOKEN` repository secret in
+   GitHub Settings → Secrets and variables → Actions (and optionally
+   `DOCKERHUB_USERNAME` if different from the repository owner). Until
+   `DOCKERHUB_TOKEN` is set, `.github/workflows/publish.yml` skips Docker Hub
+   with a warning annotation and continues publishing to GHCR.
+
+4. **PyPI dependency-confusion note (#11):** first-party Python packages
+   (`ldk-core`, `devkit-common`, `ldk-plugin-*`) are not registered on PyPI.
+   Install them only from local source paths with `--no-deps` and hash-locked
+   third-party requirements until those names are reserved or published.

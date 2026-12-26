@@ -4,9 +4,11 @@
 # committed), or set SECRETS_DIR to an external directory, then:
 #   docker compose -f deploy/compose.yml up -d --wait
 #
-# Image publishing status: CI builds and scans these v3 images today, while
-# .github/workflows/publish.yml will publish them to GHCR alongside 2.0.0.
-# Override the registry or tag with LDK_REGISTRY and LDK_IMAGE_TAG.
+# Image registry: defaults to Docker Hub (`docker.io/sameeralam3127`).
+# GHCR (`ghcr.io/sameeralam3127`) is kept for one release with a deprecation
+# notice. Override the registry or tag with LDK_REGISTRY and LDK_IMAGE_TAG.
+# For a zero-dependency single-file download without Docker secret files, see
+# `deploy/compose.standalone.yml`.
 #
 # Security defaults:
 # - Postgres 16 + pgvector is the single system of record (schemas `core` and `app`).
@@ -44,7 +46,7 @@ services:
   edge:
     <<: *hardened
     logging: *default-logging
-    image: ${LDK_REGISTRY:-ghcr.io/sameeralam3127}/llm-dev-kit-edge:${LDK_IMAGE_TAG:-latest}
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-edge:${LDK_IMAGE_TAG:-latest}
     user: "101:101"
     ports:
       - "${GATEWAY_BIND:-127.0.0.1}:${LITE_PORT:-8080}:8080"
@@ -111,7 +113,7 @@ services:
   core-migrate:
     <<: *hardened
     logging: *default-logging
-    image: ${LDK_REGISTRY:-ghcr.io/sameeralam3127}/llm-dev-kit-core-api:${LDK_IMAGE_TAG:-latest}
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-core-api:${LDK_IMAGE_TAG:-latest}
     user: appuser
     command: ["python", "-m", "core_api.bootstrap"]
     environment:
@@ -148,7 +150,7 @@ services:
   model-gateway:
     <<: *hardened
     logging: *default-logging
-    image: ${LDK_REGISTRY:-ghcr.io/sameeralam3127}/llm-dev-kit-model-gateway:${LDK_IMAGE_TAG:-latest}
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-model-gateway:${LDK_IMAGE_TAG:-latest}
     user: appuser
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -197,7 +199,7 @@ services:
   core-api:
     <<: *hardened
     logging: *default-logging
-    image: ${LDK_REGISTRY:-ghcr.io/sameeralam3127}/llm-dev-kit-core-api:${LDK_IMAGE_TAG:-latest}
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-core-api:${LDK_IMAGE_TAG:-latest}
     user: appuser
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -254,7 +256,7 @@ services:
   ingest-worker:
     <<: *hardened
     logging: *default-logging
-    image: ${LDK_REGISTRY:-ghcr.io/sameeralam3127}/llm-dev-kit-ingest-worker:${LDK_IMAGE_TAG:-latest}
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-ingest-worker:${LDK_IMAGE_TAG:-latest}
     user: appuser
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
@@ -301,7 +303,7 @@ services:
   web:
     <<: *hardened
     logging: *default-logging
-    image: ${LDK_REGISTRY:-ghcr.io/sameeralam3127}/llm-dev-kit-web-pg:${LDK_IMAGE_TAG:-latest}
+    image: ${LDK_REGISTRY:-docker.io/sameeralam3127}/llm-dev-kit-web-pg:${LDK_IMAGE_TAG:-latest}
     command: ["node", "docker-entrypoint.mjs"]
     user: "1001:1001"
     environment:

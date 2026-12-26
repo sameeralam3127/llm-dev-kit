@@ -131,3 +131,23 @@ See [PRIVACY.md](PRIVACY.md) for the privacy model, telemetry kill list, data in
 - [ADR 0001 — Postgres 16 + pgvector over Qdrant, Chroma, and Kafka](adr/0001-postgres-over-qdrant-chroma-kafka.md)
 - [ADR 0002 — Authentication at the edge, web identity issuer, and core-api](adr/0002-auth-at-edge-and-core-api.md)
 - [ADR 0003 — Egress isolation and sovereign mode by construction](adr/0003-egress-isolation.md)
+
+---
+
+## Distribution and published images
+
+All 10 container images are built for **`linux/amd64` and `linux/arm64`** via
+Docker Buildx and gated by `.github/workflows/ci.yml` before
+`.github/workflows/publish.yml` pushes anything:
+
+| Stack | Published images (`<registry>/llm-dev-kit-<service>`) |
+| --- | --- |
+| v1 default / standalone | `gateway` (with `nginx.conf` baked in), `web`, `llm-service`, `rag-service`, `mcp-service` |
+| v3 lite (`deploy/compose.yml`) | `edge`, `web-pg` (`DATABASE_PROVIDER=postgresql`), `core-api`, `model-gateway`, `ingest-worker` |
+
+- **Pipeline order:** `lint` → `typecheck` → `test` → `build` → `size budget` → `Trivy` (fails on `HIGH`/`CRITICAL`) → `Syft SPDX SBOM` → stack smoke/e2e → multi-arch Buildx (`amd64` + `arm64`) → `cosign sign` → GitHub build-provenance attestation → push.
+- **Registry transition:** Docker Hub (`docker.io/sameeralam3127/llm-dev-kit-<service>`) is primary (enabled when `DOCKERHUB_TOKEN` is set in repository secrets). GHCR (`ghcr.io/sameeralam3127/llm-dev-kit-<service>`) remains published for one release with a deprecation warning.
+- **Compose entry points:**
+  - [`deploy/compose.standalone.yml`](../deploy/compose.standalone.yml) — single-file download with zero bind mounts or build contexts; needs only `AUTH_SECRET`.
+  - [`deploy/compose.yml`](../deploy/compose.yml) — hardened v3 stack using published images, `internal: true` networking, and Docker secrets.
+  - [`docker-compose.yml`](../docker-compose.yml) / [`compose.lite.yml`](../compose.lite.yml) — build-from-source stacks for local development and CI.

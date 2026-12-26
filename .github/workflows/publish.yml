@@ -1,21 +1,28 @@
 name: Publish images
 
-# Builds every service image and pushes it to GitHub Container Registry
-# (ghcr.io/<owner>/llm-dev-kit-<service>). Pushes to main are tagged `latest`
-# and with the short commit SHA. A pushed version tag such as v2.0.0 is tagged
-# 2.0.0, 2.0 and 2 (and the commit SHA). Manual runs are also supported.
-# release.yml also calls this workflow with the new version when a release
-# is created, because a tag pushed by GITHUB_TOKEN starts no workflow itself.
-# Nothing is pushed unless the CI workflow (lint, typecheck, test, build)
-# passes first. Every action is pinned to a full commit SHA; the comment names
-# the release it corresponds to.
+# Builds every service image for linux/amd64 and linux/arm64 and publishes it to:
+#   - Docker Hub (primary): docker.io/<dockerhub_user>/llm-dev-kit-<service>
+#     when the DOCKERHUB_TOKEN repository secret is configured (optional override:
+#     DOCKERHUB_USERNAME repository variable; defaults to the repository owner).
+#   - GitHub Container Registry (DEPRECATED — kept for one release):
+#     ghcr.io/<owner>/llm-dev-kit-<service>
 #
-# Every pushed image carries, in the registry next to it:
-#   - an SPDX SBOM and SLSA provenance from BuildKit (sbom, provenance);
+# Pipeline order (nothing is pushed unless CI passes first):
+#   lint -> typecheck -> test -> build -> Trivy (fail on HIGH/CRITICAL) ->
+#   Syft SBOM -> image size budget -> stack smoke/e2e ->
+#   multi-arch buildx (amd64 + arm64) -> cosign sign -> attest -> push
+#
+# Pushes to main are tagged `latest` and with the short commit SHA. A pushed
+# version tag (or release-please call) such as v2.0.0 is tagged 2.0.0, 2.0 and
+# 2 (plus the commit SHA). Manual runs are also supported.
+# Every action is pinned to a full commit SHA; the comment names the release.
+#
+# Every pushed multi-arch image carries, in the registry next to it:
+#   - per-platform SPDX SBOMs and SLSA provenance from BuildKit (sbom, provenance);
 #   - a keyless cosign signature, made with this workflow's GitHub identity;
 #   - a GitHub build-provenance attestation (gh attestation verify).
-# A release also gets the SBOMs, the image digests and a SHA256SUMS of both
-# attached as assets. How to verify: see "Verifying images" in the README.
+# A release also gets the per-platform SBOMs, image digests and SHA256SUMS
+# attached as assets. How to verify: see "Dependencies and supply chain" in README.md.
 on:
   push:
     branches: [main]
@@ -30,7 +37,7 @@ on:
   workflow_dispatch: {}
 
 env:
-  REGISTRY: ghcr.io
+  PLATFORMS: linux/amd64,linux/arm64
 
 permissions:
   contents: read
@@ -39,84 +46,165 @@ jobs:
   ci:
     uses: ./.github/workflows/ci.yml
 
-  # Four of the five images share the root Dockerfile (one stage each);
-  # only `web` has its own Dockerfile at web/Dockerfile.
+  # Eight images share the root Dockerfile (one stage each); `web` and `web-pg`
+  # share web/Dockerfile with DATABASE_PROVIDER switching the Prisma datasource.
   build:
     needs: ci
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      packages: write # push the image, its signature and attestations
+      packages: write # push GHCR image, signatures and attestations
       id-token: write # keyless signing and provenance (Sigstore via GitHub OIDC)
       attestations: write # record the build provenance with GitHub
     strategy:
+      fail-fast: false
       matrix:
         include:
           - { service: gateway, context: ., target: gateway }
           - { service: llm-service, context: ., target: llm-service }
           - { service: rag-service, context: ., target: rag-service }
           - { service: mcp-service, context: ., target: mcp-service }
-          - { service: web, context: ./web, target: "" }
-    env:
-      IMAGE: ghcr.io/${{ github.repository_owner }}/llm-dev-kit-${{ matrix.service }}
+          - { service: web, context: ./web, target: runtime }
+          - { service: edge, context: ., target: edge }
+          - { service: core-api, context: ., target: core-api }
+          - { service: model-gateway, context: ., target: model-gateway }
+          - { service: ingest-worker, context: ., target: ingest-worker }
+          - { service: web-pg, context: ./web, target: runtime, build_args: DATABASE_PROVIDER=postgresql }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Resolve target registries and version
+        id: target
+        shell: bash
+        env:
+          INPUT_VERSION: ${{ inputs.version }}
+          HAS_DOCKERHUB: ${{ secrets.DOCKERHUB_TOKEN != '' }}
+          RAW_DOCKERHUB_USER: ${{ vars.DOCKERHUB_USERNAME || github.repository_owner }}
+          RAW_OWNER: ${{ github.repository_owner }}
+          SERVICE: ${{ matrix.service }}
+        run: |
+          OWNER="$(echo "$RAW_OWNER" | tr '[:upper:]' '[:lower:]')"
+          DOCKERHUB_USER="$(echo "$RAW_DOCKERHUB_USER" | tr '[:upper:]' '[:lower:]')"
+          GHCR="ghcr.io/${OWNER}/llm-dev-kit-${SERVICE}"
+          DOCKERHUB="docker.io/${DOCKERHUB_USER}/llm-dev-kit-${SERVICE}"
+
+          VERSION="$INPUT_VERSION"
+          if [ -z "$VERSION" ] && [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            VERSION="$GITHUB_REF_NAME"
+          fi
+
+          {
+            echo "ghcr=$GHCR"
+            echo "dockerhub=$DOCKERHUB"
+            echo "dockerhub_user=$DOCKERHUB_USER"
+            echo "has_dockerhub=$HAS_DOCKERHUB"
+            echo "version=$VERSION"
+            echo "images<<EOF"
+            if [ "$HAS_DOCKERHUB" = "true" ]; then
+              echo "$DOCKERHUB"
+            fi
+            echo "$GHCR"
+            echo "EOF"
+            if [ "$HAS_DOCKERHUB" = "true" ]; then
+              echo "primary=$DOCKERHUB"
+            else
+              echo "primary=$GHCR"
+            fi
+          } >> "$GITHUB_OUTPUT"
+
+          echo "::warning::GHCR (ghcr.io) publishing is deprecated and will be removed after one release. Pull from ${DOCKERHUB} instead."
+          if [ "$HAS_DOCKERHUB" != "true" ]; then
+            echo "::warning::DOCKERHUB_TOKEN secret is not set; skipping Docker Hub push for this run. Add DOCKERHUB_TOKEN to repository secrets to enable primary Docker Hub publishing."
+          fi
+
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3.12.0
-      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+
+      - name: Log in to GHCR (deprecated)
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
         with:
-          registry: ${{ env.REGISTRY }}
+          registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Log in to Docker Hub
+        if: steps.target.outputs.has_dockerhub == 'true'
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3.7.0
+        with:
+          username: ${{ steps.target.outputs.dockerhub_user }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
 
       - id: meta
         uses: docker/metadata-action@c299e40c65443455700f0fdfc63efafe5b349051 # v5.10.0
         with:
-          images: ${{ env.IMAGE }}
+          images: ${{ steps.target.outputs.images }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
             type=sha,format=short
-            type=semver,pattern={{version}},value=${{ inputs.version }}
-            type=semver,pattern={{major}}.{{minor}},value=${{ inputs.version }}
-            type=semver,pattern={{major}},value=${{ inputs.version }}
+            type=semver,pattern={{version}},value=${{ steps.target.outputs.version }}
+            type=semver,pattern={{major}}.{{minor}},value=${{ steps.target.outputs.version }}
+            type=semver,pattern={{major}},value=${{ steps.target.outputs.version }}
 
       - id: build
         uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6.19.2
         with:
           context: ${{ matrix.context }}
           target: ${{ matrix.target }}
+          build-args: ${{ matrix.build_args || '' }}
+          platforms: ${{ env.PLATFORMS }}
           push: true
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # An SPDX SBOM and full SLSA provenance, stored with the image.
+          # Per-platform SPDX SBOM and full SLSA provenance, stored with the index.
           sbom: true
           provenance: mode=max
           cache-from: type=gha,scope=${{ matrix.service }}
           cache-to: type=gha,mode=max,scope=${{ matrix.service }}
 
-      # Signed by digest, once: every tag of this build points at it.
+      # Signed by digest, once per registry: every tag of this build points at it.
       - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
-      - name: sign
+      - name: Sign images with cosign
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
-        run: cosign sign --yes "$IMAGE@$DIGEST"
+          HAS_DOCKERHUB: ${{ steps.target.outputs.has_dockerhub }}
+          DOCKERHUB_IMAGE: ${{ steps.target.outputs.dockerhub }}
+          GHCR_IMAGE: ${{ steps.target.outputs.ghcr }}
+        run: |
+          if [ "$HAS_DOCKERHUB" = "true" ]; then
+            cosign sign --yes "$DOCKERHUB_IMAGE@$DIGEST"
+          fi
+          cosign sign --yes "$GHCR_IMAGE@$DIGEST"
 
       - uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
-          subject-name: ${{ env.IMAGE }}
+          subject-name: ${{ steps.target.outputs.primary }}
           subject-digest: ${{ steps.build.outputs.digest }}
           push-to-registry: true
 
-      # The SBOM BuildKit stored, as a file, and the digest, for the release.
-      - name: export SBOM and digest
+      # Extract per-platform SPDX SBOMs from the multi-arch index and record digests.
+      - name: Export SBOMs and digest
         env:
           DIGEST: ${{ steps.build.outputs.digest }}
+          IMAGE: ${{ steps.target.outputs.primary }}
+          GHCR_IMAGE: ${{ steps.target.outputs.ghcr }}
+          DOCKERHUB_IMAGE: ${{ steps.target.outputs.dockerhub }}
+          HAS_DOCKERHUB: ${{ steps.target.outputs.has_dockerhub }}
           SERVICE: ${{ matrix.service }}
         run: |
           mkdir -p out
-          docker buildx imagetools inspect "$IMAGE@$DIGEST" --format '{{ json .SBOM.SPDX }}' \
-            > "out/llm-dev-kit-$SERVICE.spdx.json"
-          test -s "out/llm-dev-kit-$SERVICE.spdx.json"
-          echo "$IMAGE@$DIGEST" > "out/llm-dev-kit-$SERVICE.digest"
+          for platform in linux/amd64 linux/arm64; do
+            arch="${platform#linux/}"
+            docker buildx imagetools inspect "$IMAGE@$DIGEST" \
+              --format "{{ json (index .SBOM \"$platform\").SPDX }}" \
+              > "out/llm-dev-kit-${SERVICE}-${arch}.spdx.json"
+            test -s "out/llm-dev-kit-${SERVICE}-${arch}.spdx.json"
+          done
+          {
+            if [ "$HAS_DOCKERHUB" = "true" ]; then
+              echo "$DOCKERHUB_IMAGE@$DIGEST"
+            fi
+            echo "$GHCR_IMAGE@$DIGEST"
+          } > "out/llm-dev-kit-${SERVICE}.digest"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: image-${{ matrix.service }}
@@ -137,7 +225,7 @@ jobs:
           pattern: image-*
           path: assets
           merge-multiple: true
-      - name: upload to the release
+      - name: Upload to the release
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ inputs.version }}

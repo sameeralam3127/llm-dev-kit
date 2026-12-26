@@ -1,4 +1,4 @@
-# Production-shaped v3 Compose stack using published images (PLAN.md D7).
+# Production-shaped v3 Compose stack using published images.
 #
 # Run `scripts/init-secrets.sh` once first to generate ./secrets/* (never
 # committed), or set SECRETS_DIR to an external directory, then:

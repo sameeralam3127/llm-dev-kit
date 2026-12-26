@@ -130,17 +130,25 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          - service: gateway
+            context: .
+            port: ""
+            check: nginx -t
+            size_budget_mb: 150
           - service: llm-service
             context: .
             port: "8010"
             health: /health
+            size_budget_mb: 1050
           - service: rag-service
             context: .
             port: "8020"
             health: /health
+            size_budget_mb: 750
           - service: mcp-service
             context: .
             port: ""
+            size_budget_mb: 450
           # The web server serves without touching the schema (the stack job
           # runs the web-migrate step); a throwaway path and placeholder
           # secret are enough to prove it starts.
@@ -149,6 +157,7 @@ jobs:
             target: runtime
             port: "3000"
             health: /api/health
+            size_budget_mb: 950
             run_args: >-
               -e DATABASE_URL=file:/data/ci.db
               -e AUTH_SECRET=ci-placeholder-not-a-real-credential-0123
@@ -160,26 +169,31 @@ jobs:
             target: runtime
             build_args: DATABASE_PROVIDER=postgresql
             port: ""
+            size_budget_mb: 950
             check: sh -c "test -f docker-entrypoint.mjs && test -f server.js"
           - service: edge
             context: .
             target: edge
             port: ""
+            size_budget_mb: 150
             check: nginx -t
           - service: core-api
             context: .
             target: core-api
             port: ""
+            size_budget_mb: 750
             check: python -c "import core_api.main, core_api.bootstrap"
           - service: model-gateway
             context: .
             target: model-gateway
             port: ""
+            size_budget_mb: 1050
             check: python -c "import model_gateway.main"
           - service: ingest-worker
             context: .
             target: ingest-worker
             port: ""
+            size_budget_mb: 750
             check: python -c "import ingest_worker.main"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -193,6 +207,19 @@ jobs:
           push: false
           tags: ldk-ci/${{ matrix.service }}:test
           cache-from: type=gha,scope=${{ matrix.service }}
+
+      - name: Enforce image size budget
+        env:
+          IMAGE: ldk-ci/${{ matrix.service }}:test
+          BUDGET_MB: ${{ matrix.size_budget_mb }}
+        run: |
+          bytes=$(docker image inspect --format '{{.Size}}' "$IMAGE")
+          mb=$(( (bytes + 1048575) / 1048576 ))
+          echo "$IMAGE: ${mb} MiB (budget: ${BUDGET_MB} MiB)"
+          if [ "$mb" -gt "$BUDGET_MB" ]; then
+            echo "::error::$IMAGE is ${mb} MiB, exceeding its ${BUDGET_MB} MiB size budget."
+            exit 1
+          fi
 
       - name: Scan image with Trivy
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0

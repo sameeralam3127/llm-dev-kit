@@ -90,7 +90,23 @@ stack fit together. If that is what you want too, come and build it with me.
 You need [Docker](https://docs.docker.com/get-docker/) with Compose v2 and
 [Ollama](https://ollama.com/download) running on the host.
 
-### One command
+### Single-file install (no clone, no build)
+
+Download one file and pull the published multi-arch images (`linux/amd64` and
+`linux/arm64`) from Docker Hub:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/sameeralam3127/llm-dev-kit/main/deploy/compose.standalone.yml -o compose.yml
+echo "AUTH_SECRET=$(openssl rand -base64 32)" > .env
+docker compose pull && docker compose up -d --wait
+```
+
+Pull a specific release or registry with `LDK_IMAGE_TAG` (e.g. `1.4.0`) and
+`LDK_REGISTRY` (defaults to `docker.io/sameeralam3127`; `ghcr.io/sameeralam3127`
+remains published for one release with a deprecation notice). See
+[`docs/v2/MIGRATION.md`](docs/v2/MIGRATION.md) for registry migration notes.
+
+### One command (from source)
 
 ```bash
 git clone https://github.com/sameeralam3127/llm-dev-kit.git
@@ -615,7 +631,7 @@ published from `main`:
 | `python` | Installs from the hash lock, fails if a lock no longer matches its requirements files, then ruff, mypy, pytest against a real Chroma and a real Postgres with pgvector |
 | `dependency-audit` | pip-audit over every Python lock |
 | `web` | typecheck, lint, Vitest, production build |
-| `images` | Builds every image and proves each one starts |
+| `images` | Builds all 10 images (v1 and v3), enforces per-image size budgets, scans with Trivy (fails on `HIGH`/`CRITICAL`), generates SPDX SBOMs with Syft, and proves each image starts |
 | `stack` | Starts the full Compose stack and runs `scripts/smoke.sh` against it, including a real sign-up, then `scripts/gateway-failure-check.sh`, which stops web and checks the gateway reports it honestly, `scripts/replica-failover-check.sh`, which kills a `rag-service` replica and checks the gateway fails over to the other, and `scripts/restore-check.sh`, which restores a backup into a second stack and compares the two |
 
 ### Releases and versions
@@ -630,8 +646,11 @@ from [Conventional Commits](https://www.conventionalcommits.org/) by
 - **Every merge to `main`** updates one open release PR with the next version
   and its [changelog](.github/CHANGELOG.md) entry.
 - **Merging the release PR** tags `vX.Y.Z`, publishes the GitHub release, and
-  pushes the images to `ghcr.io/sameeralam3127/llm-dev-kit-<service>` as
-  `X.Y.Z`, `X.Y` and `X`. Pushes to `main` are also published as `latest`.
+  pushes multi-arch images (`linux/amd64`, `linux/arm64`) to
+  `docker.io/sameeralam3127/llm-dev-kit-<service>` as `X.Y.Z`, `X.Y` and `X`
+  (when `DOCKERHUB_TOKEN` is configured), and to
+  `ghcr.io/sameeralam3127/llm-dev-kit-<service>` (deprecated, kept for one
+  release). Pushes to `main` are also published as `latest`.
 - **The commits decide the number;** it is never chosen by hand. A
   `Release-As: X.Y.Z` footer exists only to correct a mistake.
 - **"v3" is the name of the current plan, not a version.** It changes storage
@@ -645,16 +664,25 @@ from [Conventional Commits](https://www.conventionalcommits.org/) by
   install only from them. After changing a requirements file, run `make lock`
   and commit the locks with it; CI fails when they disagree. To move a pin,
   run `scripts/lock-python.sh --upgrade-package <name>`.
-- **Every published image is signed and documented.** Each image in
-  `ghcr.io/sameeralam3127/llm-dev-kit-<service>` carries an SPDX SBOM, SLSA
-  build provenance and a keyless [cosign](https://docs.sigstore.dev/) signature
-  from this repository's release workflow. Each GitHub release also lists the
-  image digests, the SBOMs and a `SHA256SUMS` file.
+- **Every published image is multi-arch, signed and documented.** Each image
+  (`linux/amd64` and `linux/arm64`) in
+  `docker.io/sameeralam3127/llm-dev-kit-<service>` (and deprecated
+  `ghcr.io/sameeralam3127/llm-dev-kit-<service>` for one release) carries
+  per-platform SPDX SBOMs, SLSA build provenance and a keyless
+  [cosign](https://docs.sigstore.dev/) signature from this repository's release
+  workflow. Each GitHub release also lists the image digests, the per-platform
+  SBOMs and a `SHA256SUMS` file.
+
+> [!NOTE]
+> The first-party Python package names (`ldk-core`, `devkit-common`, and
+> `ldk-plugin-*`) are not published on PyPI. Docker images and CI install them
+> from local source paths with hash-locked third-party requirements to prevent
+> dependency confusion.
 
 To check an image before you run it:
 
 ```bash
-IMAGE=ghcr.io/sameeralam3127/llm-dev-kit-rag-service:latest
+IMAGE=docker.io/sameeralam3127/llm-dev-kit-rag-service:latest
 
 # Signed by this repository's publish workflow, and logged in Sigstore's transparency log
 cosign verify "$IMAGE" \
@@ -664,8 +692,9 @@ cosign verify "$IMAGE" \
 # Built by this repository's workflow, from a commit in it
 gh attestation verify "oci://$IMAGE" --repo sameeralam3127/llm-dev-kit
 
-# The packages inside it
-docker buildx imagetools inspect "$IMAGE" --format '{{ json .SBOM.SPDX }}'
+# The packages inside it (per architecture)
+docker buildx imagetools inspect "$IMAGE" --format '{{ json (index .SBOM "linux/amd64").SPDX }}'
+docker buildx imagetools inspect "$IMAGE" --format '{{ json (index .SBOM "linux/arm64").SPDX }}'
 ```
 
 <details>
@@ -726,7 +755,8 @@ Every release is listed in [the changelog](.github/CHANGELOG.md).
 | ✅ | v3 sign-in and observability | SSO providers managed from the admin console with presets for Entra ID, Okta, GitLab and Auth0 (no bundled Keycloak), OpenTelemetry tracing, and an admin page of usage, requests and answer feedback |
 | ✅ | Sovereign mode end to end | Enforced by default in `llm-service`, `model-gateway`, and `compose.lite.yml` (`internal: true` network isolation) |
 | ⏳ | Per-user documents | Personal workspaces, after v3; v3 keeps one shared team workspace |
-| ⏳ | Distribution | Multi-arch images, Helm chart, any-cloud hosting (later milestones) |
+| ✅ | Distribution | Multi-arch images (`linux/amd64`, `linux/arm64`), Docker Hub primary + GHCR deprecation window, Trivy/Syft/size-budget CI gates, single-file `deploy/compose.standalone.yml` |
+| ⏳ | Orchestration | Helm chart / Kubernetes (#41), cloud guides (#42) |
 
 **Good to know today:**
 

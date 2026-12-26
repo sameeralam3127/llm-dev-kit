@@ -65,10 +65,9 @@ application settings and leaves telemetry disabled by default.
 
 ## Run the v3 services from source
 
-At this revision the checked-in base Compose file deploys v1. The v3 service
-factories and worker are available for source runs while the secure `lite`
-deployment is tracked in [the roadmap](ROADMAP.md#milestone-1--secure-core).
-Use a disposable PostgreSQL 16 + pgvector database, install
+The base `docker-compose.yml` deploys v1, while `compose.lite.yml` and
+`deploy/compose.yml` run the v3 stack. To run the v3 service factories and
+worker from source, use a disposable PostgreSQL 16 + pgvector database, install
 `requirements-dev.txt`, run `npm ci` under `web/`, and apply the core schema
 as its migration owner.
 
@@ -258,8 +257,7 @@ approved TLS-protected OTLP receiver. Route through a managed internal
 Collector for stronger control over authentication and redaction. For
 Kubernetes, keep OTLP on private Services with NetworkPolicies, separate
 Grafana access, use Kubernetes Secrets and persistent volumes, and scale
-Collectors independently. Helm and a supported v3 deployment remain tracked
-in [#41](https://github.com/sameeralam3127/llm-dev-kit/issues/41) and the v3 roadmap.
+Collectors independently.
 
 ## Verify
 
@@ -280,10 +278,8 @@ value from the provisioned Grafana panel. Set `OBSERVABILITY_TEST_APP` or
 
 The profile instruments v3 service paths. v1 RAG, legacy LLM service and
 Redis remain outside Python telemetry coverage. Distributed rate limiting,
-cache-hit metrics, reranking, OCR, runtime plugin configuration, API job
-listing in the admin console, alert routing, resource metrics, reliable cost
-estimation and complete v3 deployment CI remain open. See
-[the baseline checkpoint](OBSERVABILITY-CHECKPOINT.md).
+cache-hit metrics, alert routing, resource metrics, and provider cost
+estimation are not yet covered by this profile.
 
 References: [OpenTelemetry](https://opentelemetry.io/docs/),
 [Prometheus](https://prometheus.io/docs/), [Grafana](https://grafana.com/docs/),

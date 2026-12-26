@@ -10,13 +10,13 @@
 # The "starting up" fallback page is baked in — it's static and never changes.
 # 1.27.3+ is needed for re-resolving upstreams (`resolve` in nginx.conf).
 FROM nginx:1.27.5-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10 AS gateway
+RUN apk upgrade --no-cache
 COPY nginx/nginx.conf /etc/nginx/nginx.conf
 COPY nginx/starting.html /usr/share/nginx/html/_starting.html
 
 
 # Non-root gateway for the v3 lite profile (read-only rootfs, port 8080).
 FROM gateway AS edge
-RUN apk upgrade --no-cache
 COPY nginx/nginx.lite.conf /etc/nginx/nginx.conf
 USER nginx
 EXPOSE 8080

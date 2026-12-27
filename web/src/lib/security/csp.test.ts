@@ -35,6 +35,19 @@ describe('content security policy', () => {
     expect(images).not.toContain('*')
   })
 
+  it('allows an explicit external logo origin when provided', () => {
+    const images = directives(
+      contentSecurityPolicy('n', { imgOrigins: ['https://cdn.example.com'] }),
+    )['img-src']
+    expect(images).toEqual([
+      "'self'",
+      'data:',
+      'blob:',
+      'https://avatars.githubusercontent.com',
+      'https://cdn.example.com',
+    ])
+  })
+
   it('relaxes only what the dev server needs, only in development', () => {
     const dev = directives(contentSecurityPolicy('n', { dev: true }))
     expect(dev['script-src']).toContain("'unsafe-eval'")

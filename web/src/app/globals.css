@@ -446,7 +446,7 @@
 
   /* The accent as a fill, for primary actions and selection markers. */
   .bg-brand {
-    background-image: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(245 82% 62%) 100%);
+    background-image: linear-gradient(135deg, hsl(var(--primary)) 0%, hsl(var(--brand-gradient-end, 245 82% 62%)) 100%);
     color: hsl(var(--primary-foreground));
   }
 

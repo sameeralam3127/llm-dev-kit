@@ -2,6 +2,7 @@ import NextAuth from 'next-auth'
 import { type NextRequest, NextResponse } from 'next/server'
 
 import { authConfig } from '@/lib/auth/config'
+import { logoOriginFromUrl } from '@/lib/branding'
 import { ROUTES } from '@/lib/constants'
 import { contentSecurityPolicy, newNonce } from '@/lib/security/csp'
 
@@ -16,6 +17,7 @@ const PUBLIC_PREFIXES = [
   '/login',
   '/register',
   '/share',
+  '/branding',
   '/api/auth',
   '/.well-known',
   '/api/identity',
@@ -66,7 +68,11 @@ function route(request: NextRequest & { auth: unknown }, nonce: string, csp: str
 
 export default auth((request) => {
   const nonce = newNonce()
-  const csp = contentSecurityPolicy(nonce, { dev: process.env.NODE_ENV === 'development' })
+  const logoOrigin = logoOriginFromUrl(process.env.APP_LOGO_URL)
+  const csp = contentSecurityPolicy(nonce, {
+    dev: process.env.NODE_ENV === 'development',
+    ...(logoOrigin ? { imgOrigins: [logoOrigin] } : {}),
+  })
   const response = route(request, nonce, csp)
   response.headers.set('Content-Security-Policy', csp)
   return response

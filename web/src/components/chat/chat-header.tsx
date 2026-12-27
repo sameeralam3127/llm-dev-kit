@@ -42,6 +42,7 @@ import { Input } from '@/components/ui/input'
 import { useCopy } from '@/hooks/use-copy'
 import { useDeleteChat, useUpdateChat } from '@/hooks/use-chats'
 import { ROUTES } from '@/lib/constants'
+import { useBranding } from '@/components/brand/branding-provider'
 import { useUiStore } from '@/stores/ui-store'
 import type { ChatDetail } from '@/types/chat'
 
@@ -55,6 +56,7 @@ export const ChatHeader = React.memo(function ChatHeader({
   chat,
   isBusy = false,
 }: ChatHeaderProps) {
+  const { assistantName } = useBranding()
   const router = useRouter()
   const { copy } = useCopy()
   const updateChat = useUpdateChat()
@@ -65,7 +67,7 @@ export const ChatHeader = React.memo(function ChatHeader({
     const header = `# ${chat.title}\n\n`
     const body = chat.messages
       .map((message) => {
-        const speaker = message.role === 'user' ? 'User' : `Assistant${message.model ? ` (${message.model})` : ''}`
+        const speaker = message.role === 'user' ? 'User' : `${assistantName}${message.model ? ` (${message.model})` : ''}`
         return `## ${speaker}\n\n${message.content}`
       })
       .join('\n\n---\n\n')

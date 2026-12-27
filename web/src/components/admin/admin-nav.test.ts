@@ -11,6 +11,7 @@ describe('currentAdminItem', () => {
     expect(currentAdminItem('/admin/observability/feedback').label).toBe('Feedback')
     expect(currentAdminItem('/admin/observability').label).toBe('Usage')
     expect(currentAdminItem('/admin/users/x').label).toBe('Users')
+    expect(currentAdminItem('/admin/branding').label).toBe('Branding')
     expect(currentAdminItem('/admin').label).toBe('Overview')
   })
 })

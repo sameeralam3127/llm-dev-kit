@@ -88,6 +88,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
       '1_v3_schema',
       '2_rate_limit_config',
       '3_plugin_settings_and_marketplace',
+      '4_branding_config',
     ])
     expect(tables(path)).toEqual(expect.arrayContaining(['User', 'Chat', 'Message']))
   })
@@ -117,6 +118,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
       '1_v3_schema',
       '2_rate_limit_config',
       '3_plugin_settings_and_marketplace',
+      '4_branding_config',
     ])
     expect(query(path, 'SELECT id, email FROM "User"')).toEqual([{ id: 'u1', email: 'a@example.test' }])
     expect(
@@ -141,6 +143,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
       '1_v3_schema',
       '2_rate_limit_config',
       '3_plugin_settings_and_marketplace',
+      '4_branding_config',
     ])
   })
 

@@ -11,13 +11,16 @@
  */
 const GITHUB_AVATARS = 'https://avatars.githubusercontent.com'
 
-export function contentSecurityPolicy(nonce: string, { dev = false } = {}): string {
+export function contentSecurityPolicy(
+  nonce: string,
+  { dev = false, imgOrigins = [] }: { dev?: boolean; imgOrigins?: string[] } = {},
+): string {
   const directives: Record<string, string[]> = {
     'default-src': ["'self'"],
     // The dev server evaluates code for fast refresh and talks over a websocket.
     'script-src': [`'nonce-${nonce}'`, "'strict-dynamic'", ...(dev ? ["'unsafe-eval'"] : [])],
     'style-src': ["'self'", "'unsafe-inline'"],
-    'img-src': ["'self'", 'data:', 'blob:', GITHUB_AVATARS],
+    'img-src': ["'self'", 'data:', 'blob:', GITHUB_AVATARS, ...imgOrigins],
     'font-src': ["'self'", 'data:'],
     'connect-src': ["'self'", ...(dev ? ['ws:'] : [])],
     'object-src': ["'none'"],

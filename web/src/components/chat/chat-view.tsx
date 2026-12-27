@@ -3,6 +3,7 @@
 import { useQueryClient } from '@tanstack/react-query'
 import * as React from 'react'
 
+import { useBranding } from '@/components/brand/branding-provider'
 import { ChatHeader } from '@/components/chat/chat-header'
 import { Composer } from '@/components/chat/composer'
 import { MessageList } from '@/components/chat/message-list'
@@ -20,6 +21,7 @@ interface ChatViewProps {
 }
 
 export function ChatView({ chat, user }: ChatViewProps) {
+  const { appName } = useBranding()
   const queryClient = useQueryClient()
   // `mutate` is stable across renders; the mutation object is not.
   const { mutate: updateChat } = useUpdateChat()
@@ -48,8 +50,8 @@ export function ChatView({ chat, user }: ChatViewProps) {
   const headerChat = live ?? chat
 
   React.useEffect(() => {
-    document.title = `${title} · LLM Dev Kit`
-  }, [title])
+    document.title = `${title} · ${appName}`
+  }, [title, appName])
 
   // Server data is authoritative after a navigation between chats.
   React.useEffect(() => {

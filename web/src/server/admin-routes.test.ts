@@ -70,7 +70,15 @@ const marketplaceService = vi.hoisted(() => ({
   installMarketplacePlugin: vi.fn(async () => ({ id: 'loader.example_docx', status: 'installed' })),
   uninstallMarketplacePlugin: vi.fn(async () => undefined),
 }))
+const brandingService = vi.hoisted(() => ({
+  getAdminBrandingSettings: vi.fn(async () => ({ effective: {}, overrides: {}, defaults: {} })),
+  updateBrandingSettings: vi.fn(async () => ({ effective: {}, overrides: {}, defaults: {} })),
+  resetBrandingSettings: vi.fn(async () => ({ effective: {}, overrides: {}, defaults: {} })),
+  uploadBrandingLogo: vi.fn(async () => ({ effective: {}, overrides: {}, defaults: {} })),
+  removeBrandingLogo: vi.fn(async () => ({ effective: {}, overrides: {}, defaults: {} })),
+}))
 vi.mock('@/server/audit', () => audit)
+vi.mock('@/server/branding', () => brandingService)
 vi.mock('@/server/services/observability-service', () => observability)
 vi.mock('@/server/services/admin-service', () => service)
 vi.mock('@/server/services/sso-service', () => sso)
@@ -98,11 +106,17 @@ function invoke(handler: (typeof handlers)[number]) {
     const form = new FormData()
     form.append('file', new File(['%PDF-1.7'], 'a.pdf', { type: 'application/pdf' }))
     init.body = form
+  } else if (handler.name === 'PUT /api/admin/branding/logo') {
+    const form = new FormData()
+    form.append('file', new File([new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])], 'logo.png', { type: 'image/png' }))
+    init.body = form
   } else if (handler.method !== 'GET') {
     init.body = JSON.stringify(
       handler.name === 'PATCH /api/admin/sso'
         ? { id: 'github', enabled: true, clientId: 'test-client', clientSecret: 'test-secret' }
-        : handler.name === 'PUT /api/admin/rate-limits'
+        : handler.name === 'PUT /api/admin/branding'
+          ? { appName: 'Acme AI' }
+          : handler.name === 'PUT /api/admin/rate-limits'
           ? { buckets: { chat: { limit: 60, windowSeconds: 60 } } }
           : handler.name === 'PATCH /api/admin/plugins'
             ? { service: 'core-api', kind: 'chunker', name: 'fixed', enabled: false }
@@ -142,10 +156,13 @@ describe('admin API routes', () => {
   it('are discovered', () => {
     expect(handlers.map((h) => h.name).sort()).toEqual([
       'DELETE /api/admin/api-keys/[keyId]',
+      'DELETE /api/admin/branding',
+      'DELETE /api/admin/branding/logo',
       'DELETE /api/admin/documents/[id]',
       'DELETE /api/admin/marketplace',
       'GET /api/admin/api-keys',
       'GET /api/admin/audit',
+      'GET /api/admin/branding',
       'GET /api/admin/documents',
       'GET /api/admin/documents/[id]/chunks',
       'GET /api/admin/documents/events',
@@ -167,6 +184,8 @@ describe('admin API routes', () => {
       'POST /api/admin/documents',
       'POST /api/admin/documents/clear',
       'POST /api/admin/marketplace',
+      'PUT /api/admin/branding',
+      'PUT /api/admin/branding/logo',
       'PUT /api/admin/rate-limits',
     ])
   })
@@ -191,6 +210,7 @@ describe('admin API routes', () => {
         ...Object.values(observability),
         ...Object.values(pluginSettings),
         ...Object.values(marketplaceService),
+        ...Object.values(brandingService),
       ]) {
         expect(fn).not.toHaveBeenCalled()
       }

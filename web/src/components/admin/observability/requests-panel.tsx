@@ -1,9 +1,18 @@
 'use client'
 
 import { format, parseISO } from 'date-fns'
-import { Loader2 } from 'lucide-react'
+import { ListTree, Loader2 } from 'lucide-react'
 import * as React from 'react'
 
+import {
+  EmptyState,
+  ErrorBanner,
+  TABLE_BODY_CLASS,
+  TABLE_HEAD_CLASS,
+  TABLE_TD_CLASS,
+  TABLE_TH_CLASS,
+  TABLE_TR_CLASS,
+} from '@/components/admin/admin-primitives'
 import { Panel } from '@/components/admin/page-header'
 import { FlagBadges, ratingIcon } from '@/components/admin/observability/flag-badges'
 import { formatMs, formatTokens } from '@/components/admin/observability/format'
@@ -50,8 +59,8 @@ function FilterSelect<T extends string>({
 function Row({ row, onOpen }: { row: RequestRow; onOpen: (id: string) => void }) {
   const who = row.user.name ?? row.user.email
   return (
-    <tr className="hover:bg-muted/40">
-      <td className="whitespace-nowrap px-4 py-2.5">
+    <tr className={TABLE_TR_CLASS}>
+      <td className={`${TABLE_TD_CLASS} whitespace-nowrap`}>
         <button
           type="button"
           onClick={() => onOpen(row.id)}
@@ -61,17 +70,23 @@ function Row({ row, onOpen }: { row: RequestRow; onOpen: (id: string) => void })
           {format(parseISO(row.createdAt), 'd MMM HH:mm')}
         </button>
       </td>
-      <td className="px-4 py-2.5">{who}</td>
-      <td className="px-4 py-2.5 font-mono text-xs">{row.model ?? '—'}</td>
-      <td className="whitespace-nowrap px-4 py-2.5 text-right tabular-nums">
+      <td className={TABLE_TD_CLASS}>{who}</td>
+      <td className={`${TABLE_TD_CLASS} font-mono text-xs`}>
+        {row.model ? (
+          <span className="rounded border border-border/70 bg-muted/50 px-1.5 py-0.5">{row.model}</span>
+        ) : (
+          '—'
+        )}
+      </td>
+      <td className={`${TABLE_TD_CLASS} whitespace-nowrap text-right tabular-nums`}>
         {formatTokens(row.promptTokens)} / {formatTokens(row.completionTokens)}
       </td>
-      <td className="px-4 py-2.5 text-right tabular-nums">{formatMs(row.latencyMs)}</td>
-      <td className="px-4 py-2.5 text-right tabular-nums">{formatMs(row.firstTokenMs)}</td>
-      <td className="px-4 py-2.5">
+      <td className={`${TABLE_TD_CLASS} text-right tabular-nums`}>{formatMs(row.latencyMs)}</td>
+      <td className={`${TABLE_TD_CLASS} text-right tabular-nums`}>{formatMs(row.firstTokenMs)}</td>
+      <td className={TABLE_TD_CLASS}>
         <FlagBadges flags={row.flags} />
       </td>
-      <td className="px-4 py-2.5 text-center" aria-label={row.rating ? `Rated ${row.rating}` : 'Not rated'}>
+      <td className={`${TABLE_TD_CLASS} text-center`} aria-label={row.rating ? `Rated ${row.rating}` : 'Not rated'}>
         {ratingIcon(row.rating)}
       </td>
     </tr>
@@ -123,35 +138,46 @@ export function RequestsPanel({ review = false }: { review?: boolean }) {
 
       <Panel>
         {requests.isLoading ? (
-          <div className="space-y-2 p-4">
-            <Skeleton className="h-4 w-1/2" />
-            <Skeleton className="h-4 w-1/3" />
+          <div className="space-y-3 p-5">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-2/3" />
           </div>
         ) : requests.isError ? (
-          <p role="alert" className="px-4 py-3 text-sm text-destructive">
-            Could not load answers: {requests.error?.message}
-          </p>
+          <div className="p-5">
+            <ErrorBanner
+              title="Could not load answers"
+              message={requests.error?.message ?? 'Request failed'}
+              onRetry={() => void requests.refetch()}
+            />
+          </div>
         ) : rows.length === 0 ? (
-          <p className="px-4 py-6 text-sm text-muted-foreground">
-            {review ? 'Nothing to review in this period.' : 'No answers in this period.'}
-          </p>
+          <EmptyState
+            icon={ListTree}
+            title={review ? 'Nothing to review in this period.' : 'No answers in this period.'}
+            description={
+              review
+                ? 'Flagged or negatively rated answers will appear here.'
+                : 'Try selecting a wider time range or clearing filters.'
+            }
+          />
         ) : (
           <div className="overflow-x-auto">
             <table className="w-full text-left text-sm">
               <caption className="sr-only">{review ? 'Answers to review' : 'Answers'}</caption>
-              <thead className="border-b text-xs text-muted-foreground">
+              <thead className={TABLE_HEAD_CLASS}>
                 <tr>
-                  <th scope="col" className="px-4 py-2.5 font-medium">Time</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">User</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">Model</th>
-                  <th scope="col" className="px-4 py-2.5 text-right font-medium">Tokens in / out</th>
-                  <th scope="col" className="px-4 py-2.5 text-right font-medium">Latency</th>
-                  <th scope="col" className="px-4 py-2.5 text-right font-medium">First token</th>
-                  <th scope="col" className="px-4 py-2.5 font-medium">Flags</th>
-                  <th scope="col" className="px-4 py-2.5 text-center font-medium">Rating</th>
+                  <th scope="col" className={TABLE_TH_CLASS}>Time</th>
+                  <th scope="col" className={TABLE_TH_CLASS}>User</th>
+                  <th scope="col" className={TABLE_TH_CLASS}>Model</th>
+                  <th scope="col" className={`${TABLE_TH_CLASS} text-right`}>Tokens in / out</th>
+                  <th scope="col" className={`${TABLE_TH_CLASS} text-right`}>Latency</th>
+                  <th scope="col" className={`${TABLE_TH_CLASS} text-right`}>First token</th>
+                  <th scope="col" className={TABLE_TH_CLASS}>Flags</th>
+                  <th scope="col" className={`${TABLE_TH_CLASS} text-center`}>Rating</th>
                 </tr>
               </thead>
-              <tbody className="divide-y">
+              <tbody className={TABLE_BODY_CLASS}>
                 {rows.map((row) => (
                   <Row key={row.id} row={row} onOpen={setOpenId} />
                 ))}

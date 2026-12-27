@@ -23,7 +23,7 @@ export default async function AdminSystemPage() {
       />
       <div className="space-y-6">
         <HealthPanel dashboardUrl={config.dashboardUrl} />
-        <div className="grid gap-6 lg:grid-cols-3">
+        <div className="grid items-start gap-6 lg:grid-cols-3">
           <div className="lg:col-span-2">
             <ConfigPanel config={config} />
           </div>

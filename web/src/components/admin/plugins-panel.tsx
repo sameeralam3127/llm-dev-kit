@@ -3,6 +3,15 @@
 import { Lock, Plus, RotateCcw, Settings2, Trash2 } from 'lucide-react'
 import { useState } from 'react'
 
+import {
+  EmptyState,
+  ErrorBanner,
+  TABLE_BODY_CLASS,
+  TABLE_HEAD_CLASS,
+  TABLE_TD_CLASS,
+  TABLE_TH_CLASS,
+  TABLE_TR_CLASS,
+} from '@/components/admin/admin-primitives'
 import { Panel } from '@/components/admin/page-header'
 import { StatusLabel } from '@/components/admin/status'
 import { Badge } from '@/components/ui/badge'
@@ -263,38 +272,47 @@ export function PluginsPanel({
         description="Installed in each service, read from its plugin registry. Changes are persisted in the shared database across replicas and survive restarts. Authentication plugins cannot be disabled, and secrets stay in environment or Docker secrets."
       >
         {inventory.isLoading ? (
-          <div className="space-y-2 p-4">
-            <Skeleton className="h-4 w-1/2" />
-            <Skeleton className="h-4 w-1/3" />
+          <div className="space-y-3 p-5">
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-full" />
+            <Skeleton className="h-10 w-2/3" />
           </div>
         ) : inventory.isError ? (
-          <p role="alert" className="px-4 py-3 text-sm text-destructive">
-            Could not load plugins: {inventory.error.message}
-          </p>
+          <div className="p-5">
+            <ErrorBanner
+              title="Could not load plugins"
+              message={inventory.error.message}
+              onRetry={() => void inventory.refetch()}
+            />
+          </div>
         ) : (
           <>
             {data && data.unreachable.length > 0 && (
-              <p role="alert" className="border-b px-4 py-2.5 text-sm text-destructive">
+              <p role="alert" className="border-b border-destructive/25 bg-destructive/5 px-5 py-2.5 text-xs text-destructive">
                 Could not reach {data.unreachable.join(' and ')}, so its plugins are missing from this list.
               </p>
             )}
             <div className="overflow-x-auto">
               <table className="w-full text-left text-sm">
                 <caption className="sr-only">Installed plugins</caption>
-                <thead className="border-b text-xs text-muted-foreground">
+                <thead className={TABLE_HEAD_CLASS}>
                   <tr>
-                    <th scope="col" className="px-4 py-2.5 font-medium">Plugin</th>
-                    <th scope="col" className="px-4 py-2.5 font-medium">Service</th>
-                    <th scope="col" className="px-4 py-2.5 font-medium">State</th>
-                    <th scope="col" className="px-4 py-2.5 font-medium">Declares</th>
-                    <th scope="col" className="px-4 py-2.5 text-right font-medium">Actions</th>
+                    <th scope="col" className={TABLE_TH_CLASS}>Plugin</th>
+                    <th scope="col" className={TABLE_TH_CLASS}>Service</th>
+                    <th scope="col" className={TABLE_TH_CLASS}>State</th>
+                    <th scope="col" className={TABLE_TH_CLASS}>Permissions</th>
+                    <th scope="col" className={`${TABLE_TH_CLASS} text-right`}>Actions</th>
                   </tr>
                 </thead>
-                <tbody className="divide-y">
+                <tbody className={TABLE_BODY_CLASS}>
                   {data?.plugins.length === 0 && (
                     <tr>
-                      <td colSpan={5} className="px-4 py-6 text-center text-muted-foreground">
-                        No plugins reported.
+                      <td colSpan={5}>
+                        <EmptyState
+                          icon={Settings2}
+                          title="No plugins reported"
+                          description="Installed service plugins will appear here automatically."
+                        />
                       </td>
                     </tr>
                   )}
@@ -306,8 +324,8 @@ export function PluginsPanel({
                     const configCount = plugin.config ? Object.keys(plugin.config).length : 0
 
                     return (
-                      <tr key={id}>
-                        <th scope="row" className="px-4 py-2.5 font-medium">
+                      <tr key={id} className={TABLE_TR_CLASS}>
+                        <th scope="row" className={`${TABLE_TD_CLASS} font-medium`}>
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="font-mono text-xs">
                               {plugin.kind}.{plugin.name}

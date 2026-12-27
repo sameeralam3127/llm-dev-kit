@@ -1,25 +1,26 @@
 'use client'
 
+import { Activity, AlertTriangle, BarChart3, Clock, MessageSquare, ThumbsUp, Zap } from 'lucide-react'
 import * as React from 'react'
 
-import { Panel } from '@/components/admin/page-header'
+import {
+  EmptyState,
+  ErrorBanner,
+  MetricCard,
+  TABLE_BODY_CLASS,
+  TABLE_HEAD_CLASS,
+  TABLE_TD_CLASS,
+  TABLE_TH_CLASS,
+  TABLE_TR_CLASS,
+} from '@/components/admin/admin-primitives'
 import { DayChart } from '@/components/admin/observability/day-chart'
 import { formatMs, formatPercent, formatTokens } from '@/components/admin/observability/format'
 import { RangeToggle } from '@/components/admin/observability/range-toggle'
+import { Panel } from '@/components/admin/page-header'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useIngestionJobs, useObsUsage } from '@/hooks/use-admin'
 import { percentile } from '@/lib/observability/stats'
 import type { ObsRange, ObsUsage } from '@/types/observability'
-
-function Stat({ label, value, hint }: { label: string; value: string; hint?: string | undefined }) {
-  return (
-    <div className="rounded-lg border bg-card p-4">
-      <dt className="text-xs font-medium text-muted-foreground">{label}</dt>
-      <dd className="mt-1.5 text-2xl font-semibold tabular-nums tracking-tight">{value}</dd>
-      {hint && <dd className="mt-0.5 text-xs text-muted-foreground">{hint}</dd>}
-    </div>
-  )
-}
 
 /** Token totals are only meaningful when some backend reported them. */
 function tokensOrDash(usage: ObsUsage, n: number): string {
@@ -29,19 +30,45 @@ function tokensOrDash(usage: ObsUsage, n: number): string {
 function Tiles({ usage }: { usage: ObsUsage }) {
   const partial = usage.tokens.reported < usage.answers
   const split = `${formatTokens(usage.tokens.prompt)} in · ${formatTokens(usage.tokens.completion)} out`
-  const tokensHint = partial ? `${split} · ${usage.tokens.reported} of ${usage.answers} answers reported` : split
+  const tokensHint = partial
+    ? `${split} · ${usage.tokens.reported} of ${usage.answers} reported`
+    : split
+
   return (
     <dl className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
-      <Stat label="Answers" value={usage.answers.toLocaleString('en-US')} />
-      <Stat
+      <MetricCard
+        label="Answers"
+        value={usage.answers.toLocaleString('en-US')}
+        icon={MessageSquare}
+      />
+      <MetricCard
         label="Tokens"
         value={tokensOrDash(usage, usage.tokens.prompt + usage.tokens.completion)}
-        hint={usage.tokens.reported === 0 ? 'Not reported by the model backend' : tokensHint}
+        hint={usage.tokens.reported === 0 ? 'Not reported by backend' : tokensHint}
+        icon={Zap}
       />
-      <Stat label="Latency p95" value={formatMs(usage.latency.p95)} hint={`p50 ${formatMs(usage.latency.p50)}`} />
-      <Stat label="First token p95" value={formatMs(usage.firstToken.p95)} />
-      <Stat label="Error rate" value={formatPercent(usage.errorRate)} />
-      <Stat label="Feedback" value={`${usage.feedback.up} / ${usage.feedback.down}`} hint="good / bad" />
+      <MetricCard
+        label="Latency p95"
+        value={formatMs(usage.latency.p95)}
+        hint={`p50 ${formatMs(usage.latency.p50)}`}
+        icon={Clock}
+      />
+      <MetricCard
+        label="First token p95"
+        value={formatMs(usage.firstToken.p95)}
+        icon={Activity}
+      />
+      <MetricCard
+        label="Error rate"
+        value={formatPercent(usage.errorRate)}
+        icon={AlertTriangle}
+      />
+      <MetricCard
+        label="Feedback"
+        value={`${usage.feedback.up} / ${usage.feedback.down}`}
+        hint="positive / negative"
+        icon={ThumbsUp}
+      />
     </dl>
   )
 }
@@ -51,22 +78,22 @@ function Table({ caption, head, children }: { caption: string; head: string[]; c
     <div className="overflow-x-auto">
       <table className="w-full text-left text-sm">
         <caption className="sr-only">{caption}</caption>
-        <thead className="border-b text-xs text-muted-foreground">
+        <thead className={TABLE_HEAD_CLASS}>
           <tr>
             {head.map((h, i) => (
-              <th key={h} scope="col" className={`px-4 py-2.5 font-medium ${i > 0 ? 'text-right' : ''}`}>
+              <th key={h} scope="col" className={`${TABLE_TH_CLASS} ${i > 0 ? 'text-right' : ''}`}>
                 {h}
               </th>
             ))}
           </tr>
         </thead>
-        <tbody className="divide-y">{children}</tbody>
+        <tbody className={TABLE_BODY_CLASS}>{children}</tbody>
       </table>
     </div>
   )
 }
 
-const cell = 'px-4 py-2.5 text-right tabular-nums'
+const cell = `${TABLE_TD_CLASS} text-right tabular-nums`
 
 function IngestionCard() {
   const jobs = useIngestionJobs()
@@ -78,8 +105,8 @@ function IngestionCard() {
     .filter((j) => j.finishedAt)
     .map((j) => new Date(j.finishedAt!).getTime() - new Date(j.startedAt).getTime())
   return (
-    <Panel title="Document uploads" description="Recent uploads made from this console.">
-      <dl className="grid grid-cols-3 divide-x">
+    <Panel title="Document uploads" description="Recent ingestion jobs from this console.">
+      <dl className="grid grid-cols-3 divide-x divide-border/70">
         <div className="p-4">
           <dt className="text-xs text-muted-foreground">Indexed</dt>
           <dd className="mt-1 text-lg font-semibold tabular-nums">{indexed.length}</dd>
@@ -107,23 +134,31 @@ export function UsagePanel() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <RangeToggle value={range} onChange={setRange} />
         {data?.capped && (
-          <p className="text-xs text-muted-foreground">Showing the most recent 50,000 answers in this period.</p>
+          <p className="text-xs text-muted-foreground">
+            Showing the most recent 50,000 answers in this period.
+          </p>
         )}
       </div>
 
       {usage.isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          Could not load usage: {usage.error.message}
-        </p>
+        <ErrorBanner
+          title="Could not load usage"
+          message={usage.error.message}
+          onRetry={() => void usage.refetch()}
+        />
       ) : !data ? (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
           {Array.from({ length: 6 }, (_, i) => (
-            <Skeleton key={i} className="h-24" />
+            <Skeleton key={i} className="h-[7rem] rounded-2xl" />
           ))}
         </div>
       ) : data.answers === 0 ? (
         <Panel>
-          <p className="px-4 py-6 text-sm text-muted-foreground">No answers in this period.</p>
+          <EmptyState
+            icon={BarChart3}
+            title="No answers in this period"
+            description="Try selecting a wider time range or start a conversation."
+          />
         </Panel>
       ) : (
         <>
@@ -131,7 +166,7 @@ export function UsagePanel() {
 
           <div className="grid gap-6 lg:grid-cols-2">
             <Panel title="Answers per day">
-              <div className="p-4 pt-6">
+              <div className="p-5 pt-6">
                 <DayChart
                   caption="Answers per day"
                   days={data.days.map((d) => ({ date: d.date, value: d.answers }))}
@@ -140,7 +175,7 @@ export function UsagePanel() {
               </div>
             </Panel>
             <Panel title="p95 latency per day">
-              <div className="p-4 pt-6">
+              <div className="p-5 pt-6">
                 <DayChart
                   caption="p95 latency per day"
                   days={data.days.map((d) => ({ date: d.date, value: d.p95LatencyMs }))}
@@ -150,11 +185,15 @@ export function UsagePanel() {
             </Panel>
           </div>
 
-          <Panel title="By model" description="Answers, tokens, speed and problems per model.">
+          <Panel title="By model" description="Answers, tokens, speed, and errors per model.">
             <Table caption="Usage by model" head={['Model', 'Answers', 'Tokens', 'p95 latency', 'Errors', '👎']}>
               {data.models.map((m) => (
-                <tr key={m.model}>
-                  <td className="px-4 py-2.5 font-mono text-xs">{m.model}</td>
+                <tr key={m.model} className={TABLE_TR_CLASS}>
+                  <td className={`${TABLE_TD_CLASS} font-mono text-xs`}>
+                    <span className="rounded border border-border/70 bg-muted/50 px-1.5 py-0.5">
+                      {m.model}
+                    </span>
+                  </td>
                   <td className={cell}>{m.answers.toLocaleString('en-US')}</td>
                   <td className={cell}>{tokensOrDash(data, m.tokens)}</td>
                   <td className={cell}>{formatMs(m.p95LatencyMs)}</td>
@@ -169,9 +208,9 @@ export function UsagePanel() {
             <Panel title="Top users" description="By tokens used in this period.">
               <Table caption="Top users by tokens" head={['User', 'Answers', 'Tokens']}>
                 {data.users.map((u) => (
-                  <tr key={u.userId}>
-                    <td className="px-4 py-2.5">
-                      <div className="font-medium">{u.name ?? u.email}</div>
+                  <tr key={u.userId} className={TABLE_TR_CLASS}>
+                    <td className={TABLE_TD_CLASS}>
+                      <div className="font-medium text-foreground">{u.name ?? u.email}</div>
                       {u.name && <div className="text-xs text-muted-foreground">{u.email}</div>}
                     </td>
                     <td className={cell}>{u.answers.toLocaleString('en-US')}</td>

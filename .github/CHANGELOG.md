@@ -6,6 +6,32 @@ release, `feat:` a minor one, and a breaking change a major one. Entries are
 written by [release-please](https://github.com/googleapis/release-please) from
 the [Conventional Commits](https://www.conventionalcommits.org) on `main`.
 
+## [1.5.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.4.0...v1.5.0) (2026-12-27)
+
+
+### Features
+
+* add cloud egress overlay, deploy/compose.yml, and lite restore-after-wipe CI ([#13](https://github.com/sameeralam3127/llm-dev-kit/issues/13)) ([#248](https://github.com/sameeralam3127/llm-dev-kit/issues/248)) ([1129f9d](https://github.com/sameeralam3127/llm-dev-kit/commit/1129f9dd3df503a940127ea176e23d24402c300d))
+* **dist:** multi-arch publishing, image size budgets, and single-file install ([#264](https://github.com/sameeralam3127/llm-dev-kit/issues/264)) ([e4a4fd8](https://github.com/sameeralam3127/llm-dev-kit/commit/e4a4fd888321ca0ec358a3aa7a63b842ea939251))
+* harden sovereign mode, backups, egress checks, and privacy docs ([#13](https://github.com/sameeralam3127/llm-dev-kit/issues/13)) ([#246](https://github.com/sameeralam3127/llm-dev-kit/issues/246)) ([0177b68](https://github.com/sameeralam3127/llm-dev-kit/commit/0177b682a80f70a1ef30e94484afb41a7c02f875))
+* **k8s:** add Helm chart for v3 stack, kind smoke test, and docs ([#41](https://github.com/sameeralam3127/llm-dev-kit/issues/41)) ([#267](https://github.com/sameeralam3127/llm-dev-kit/issues/267)) ([04f2817](https://github.com/sameeralam3127/llm-dev-kit/commit/04f28172d08d77724dbe95764cdde4bcec22e34a))
+* **loader:** add text and Markdown document loader plugin ([#29](https://github.com/sameeralam3127/llm-dev-kit/issues/29)) ([#254](https://github.com/sameeralam3127/llm-dev-kit/issues/254)) ([4627b8a](https://github.com/sameeralam3127/llm-dev-kit/commit/4627b8a0d4e592f761a84117855b112fdafd6684))
+* per-user workspaces, chunker selection, chunk preview, SSE progress, and recall tests ([#15](https://github.com/sameeralam3127/llm-dev-kit/issues/15)) ([#253](https://github.com/sameeralam3127/llm-dev-kit/issues/253)) ([aa4fed5](https://github.com/sameeralam3127/llm-dev-kit/commit/aa4fed574b12c20d209ef8a4cb9f1613465d81e7))
+* sync v3 UI modernization, plugin controls, and signed marketplace ([#18](https://github.com/sameeralam3127/llm-dev-kit/issues/18)) to main ([#263](https://github.com/sameeralam3127/llm-dev-kit/issues/263)) ([15debdb](https://github.com/sameeralam3127/llm-dev-kit/commit/15debdb673552402ca2a6cd43376bfba266dbc97))
+* **web:** configurable instance branding with Admin -&gt; Branding UI ([#39](https://github.com/sameeralam3127/llm-dev-kit/issues/39)) ([#266](https://github.com/sameeralam3127/llm-dev-kit/issues/266)) ([89b752e](https://github.com/sameeralam3127/llm-dev-kit/commit/89b752ea9849d635d9ed8774cbb267615b63f193))
+
+
+### Bug fixes
+
+* **deps:** bump the web-minor-and-patch group in /web with 30 updates ([#250](https://github.com/sameeralam3127/llm-dev-kit/issues/250)) ([63d7dcd](https://github.com/sameeralam3127/llm-dev-kit/commit/63d7dcd7e10bba1bc77f17109d04f6473e9efd04))
+* **deps:** update litellm requirement in /services/plugins/litellm ([#251](https://github.com/sameeralam3127/llm-dev-kit/issues/251)) ([be6db82](https://github.com/sameeralam3127/llm-dev-kit/commit/be6db82ca44c60f7764509e873d9b0bcd82e844a))
+* **security:** resolve 13 open CodeQL code-scanning alerts ([#245](https://github.com/sameeralam3127/llm-dev-kit/issues/245)) ([#252](https://github.com/sameeralam3127/llm-dev-kit/issues/252)) ([a1456fb](https://github.com/sameeralam3127/llm-dev-kit/commit/a1456fbb264245f943ea6ad098ec9a3b6c193951))
+
+
+### Documentation
+
+* remove obsolete markdown docs and rewrite README without issue tracking ([#265](https://github.com/sameeralam3127/llm-dev-kit/issues/265)) ([ebda7f5](https://github.com/sameeralam3127/llm-dev-kit/commit/ebda7f5b693c1195eebd492e43e6bd40dbfc835f))
+
 ## [1.4.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.3.0...v1.4.0) (2026-12-16)
 
 

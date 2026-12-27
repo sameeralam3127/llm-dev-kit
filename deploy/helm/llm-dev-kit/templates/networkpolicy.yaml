@@ -1,0 +1,538 @@
+{{- if .Values.networkPolicy.enabled -}}
+{{/*
+Default-deny ingress and egress for every pod belonging to this release.
+Matches the sovereign-mode boundary (ADR 0003): no workload may reach the
+public internet unless explicitly opted in (e.g. sovereignMode=false with
+networkPolicy.allowCloudEgress=true on model-gateway only).
+*/}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "llm-dev-kit.fullname" . }}-default-deny
+  labels:
+    {{- include "llm-dev-kit.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: {{ include "llm-dev-kit.name" . }}
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    # Allow CoreDNS resolution only.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.dnsNamespaceSelector | nindent 14 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if and .Values.config.telemetry.enabled .Values.config.telemetry.egressCidrs }}
+    - to:
+        {{- range .Values.config.telemetry.egressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 4317
+        - protocol: TCP
+          port: 4318
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "web") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "web") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "web") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    {{- if .Values.ingress.enabled }}
+    - from:
+        {{- if .Values.networkPolicy.ingressControllerNamespaceSelector }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.ingressControllerNamespaceSelector | nindent 14 }}
+        {{- else }}
+        - namespaceSelector: {}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.web.port }}
+    {{- end }}
+    {{- if .Values.edge.enabled }}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "edge") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.web.port }}
+    {{- end }}
+    # core-api fetches JWKS and token endpoint from web.
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.web.port }}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.coreApi.service.port }}
+    {{- if .Values.postgres.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "postgres") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.postgres.port }}
+    {{- else if .Values.externalPostgres.egressCidrs }}
+    - to:
+        {{- range .Values.externalPostgres.egressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.externalPostgres.port }}
+    {{- end }}
+    {{- if .Values.redis.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "redis") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.redis.port }}
+    {{- else if and .Values.externalRedis.enabled .Values.externalRedis.egressCidrs }}
+    - to:
+        {{- range .Values.externalRedis.egressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.externalRedis.port }}
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "core-api") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "core-api") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    {{- if .Values.ingress.enabled }}
+    - from:
+        {{- if .Values.networkPolicy.ingressControllerNamespaceSelector }}
+        - namespaceSelector:
+            matchLabels:
+              {{- toYaml .Values.networkPolicy.ingressControllerNamespaceSelector | nindent 14 }}
+        {{- else }}
+        - namespaceSelector: {}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.coreApi.port }}
+    {{- end }}
+    {{- if .Values.edge.enabled }}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "edge") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.coreApi.port }}
+    {{- end }}
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "web") | nindent 14 }}
+        {{- if .Values.mcp.enabled }}
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "mcp") | nindent 14 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.coreApi.port }}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "web") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.web.service.port }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "model-gateway") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.modelGateway.service.port }}
+    {{- if .Values.postgres.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "postgres") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.postgres.port }}
+    {{- else if .Values.externalPostgres.egressCidrs }}
+    - to:
+        {{- range .Values.externalPostgres.egressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.externalPostgres.port }}
+    {{- end }}
+    {{- if .Values.redis.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "redis") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.redis.port }}
+    {{- else if and .Values.externalRedis.enabled .Values.externalRedis.egressCidrs }}
+    - to:
+        {{- range .Values.externalRedis.egressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.externalRedis.port }}
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "ingest-worker") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "ingest-worker") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "ingest-worker") | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "model-gateway") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.modelGateway.service.port }}
+    {{- if .Values.postgres.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "postgres") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.postgres.port }}
+    {{- else if .Values.externalPostgres.egressCidrs }}
+    - to:
+        {{- range .Values.externalPostgres.egressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.externalPostgres.port }}
+    {{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "model-gateway") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "model-gateway") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "model-gateway") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "ingest-worker") | nindent 14 }}
+        {{- if .Values.mcp.enabled }}
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "mcp") | nindent 14 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.modelGateway.port }}
+  egress:
+    {{- if .Values.postgres.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "postgres") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.postgres.port }}
+    {{- else if .Values.externalPostgres.egressCidrs }}
+    - to:
+        {{- range .Values.externalPostgres.egressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.externalPostgres.port }}
+    {{- end }}
+    {{- if .Values.ollama.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "ollama") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.ollama.port }}
+    {{- else if .Values.ollama.egressCidrs }}
+    - to:
+        {{- range .Values.ollama.egressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.ollama.egressPort }}
+    {{- end }}
+    {{- if and (not .Values.sovereignMode) .Values.networkPolicy.allowCloudEgress }}
+    - to:
+        {{- if .Values.networkPolicy.cloudEgressCidrs }}
+        {{- range .Values.networkPolicy.cloudEgressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+        {{- else }}
+        - ipBlock:
+            cidr: 0.0.0.0/0
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: 443
+    {{- end }}
+{{- if .Values.migrate.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "core-migrate") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "core-migrate") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-migrate") | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    {{- if .Values.postgres.enabled }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "postgres") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.postgres.port }}
+    {{- else if .Values.externalPostgres.egressCidrs }}
+    - to:
+        {{- range .Values.externalPostgres.egressCidrs }}
+        - ipBlock:
+            cidr: {{ . | quote }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.externalPostgres.port }}
+    {{- end }}
+{{- end }}
+{{- if .Values.postgres.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "postgres") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "postgres") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "postgres") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "web") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "ingest-worker") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "model-gateway") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-migrate") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.postgres.port }}
+{{- end }}
+{{- if .Values.redis.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "redis") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "redis") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "redis") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "web") | nindent 14 }}
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.redis.port }}
+{{- end }}
+{{- if .Values.ollama.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "ollama") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "ollama") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "ollama") | nindent 6 }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "model-gateway") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.ollama.port }}
+{{- end }}
+{{- if .Values.edge.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "edge") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "edge") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "edge") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.edge.port }}
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "web") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.web.service.port }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.coreApi.service.port }}
+{{- end }}
+{{- if .Values.mcp.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "mcp") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "mcp") | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "mcp") | nindent 6 }}
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.coreApi.service.port }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "model-gateway") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.modelGateway.service.port }}
+{{- end }}
+{{- end }}

@@ -1,0 +1,134 @@
+{
+  "$schema": "https://json-schema.org/draft-07/schema#",
+  "title": "llm-dev-kit Helm chart values",
+  "type": "object",
+  "properties": {
+    "nameOverride": { "type": "string" },
+    "fullnameOverride": { "type": "string" },
+    "sovereignMode": { "type": "boolean" },
+    "global": {
+      "type": "object",
+      "properties": {
+        "imageRegistry": { "type": "string" },
+        "imageTag": { "type": "string" },
+        "imagePullPolicy": {
+          "type": "string",
+          "enum": ["Always", "IfNotPresent", "Never"]
+        },
+        "imagePullSecrets": { "type": "array" }
+      }
+    },
+    "secrets": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "existingSecret": { "type": "string" },
+        "cloudExistingSecret": { "type": "string" }
+      }
+    },
+    "config": {
+      "type": "object",
+      "properties": {
+        "logLevel": {
+          "type": "string",
+          "enum": ["DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL"]
+        },
+        "logFormat": {
+          "type": "string",
+          "enum": ["json", "console"]
+        },
+        "debugLogPrompts": { "type": "boolean" },
+        "defaultChatModel": { "type": "string", "minLength": 1 },
+        "embedModel": { "type": "string", "minLength": 1 },
+        "embedDimension": { "type": "integer", "minimum": 1 },
+        "allowRegistration": { "type": "boolean" },
+        "authSsoCreateUsers": { "type": "boolean" },
+        "publicUrl": { "type": "string", "minLength": 1 },
+        "openaiBaseUrl": { "type": "string" },
+        "branding": {
+          "type": "object",
+          "properties": {
+            "appName": { "type": "string" },
+            "appTagline": { "type": "string" },
+            "assistantName": { "type": "string" },
+            "appLogoUrl": { "type": "string" },
+            "appAccentColor": { "type": "string" }
+          }
+        },
+        "telemetry": {
+          "type": "object",
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "otlpEndpoint": { "type": "string" },
+            "tracesSampler": { "type": "string" },
+            "tracesSamplerArg": { "type": "string" },
+            "metricExportIntervalMs": { "type": "integer", "minimum": 1000 },
+            "egressCidrs": {
+              "type": "array",
+              "items": { "type": "string" }
+            }
+          }
+        }
+      }
+    },
+    "postgres": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "redis": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "ollama": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "externalUrl": { "type": "string" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "egressPort": { "type": "integer", "minimum": 1, "maximum": 65535 },
+        "egressCidrs": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    },
+    "ingress": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "className": { "type": "string" }
+      }
+    },
+    "edge": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "port": { "type": "integer", "minimum": 1, "maximum": 65535 }
+      }
+    },
+    "mcp": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "existingSecret": { "type": "string" }
+      }
+    },
+    "networkPolicy": {
+      "type": "object",
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "allowCloudEgress": { "type": "boolean" },
+        "cloudEgressCidrs": {
+          "type": "array",
+          "items": { "type": "string" }
+        }
+      }
+    }
+  }
+}

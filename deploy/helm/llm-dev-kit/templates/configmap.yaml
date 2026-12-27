@@ -1,0 +1,31 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "llm-dev-kit.fullname" . }}-config
+  labels:
+    {{- include "llm-dev-kit.labels" . | nindent 4 }}
+data:
+  LOG_LEVEL: {{ .Values.config.logLevel | quote }}
+  LOG_FORMAT: {{ .Values.config.logFormat | quote }}
+  DEBUG_LOG_PROMPTS: {{ .Values.config.debugLogPrompts | quote }}
+  SOVEREIGN_MODE: {{ .Values.sovereignMode | quote }}
+  DEFAULT_CHAT_MODEL: {{ .Values.config.defaultChatModel | quote }}
+  DEFAULT_MODEL: {{ .Values.config.defaultChatModel | quote }}
+  EMBED_MODEL: {{ .Values.config.embedModel | quote }}
+  EMBED_DIMENSION: {{ .Values.config.embedDimension | quote }}
+  ALLOW_REGISTRATION: {{ .Values.config.allowRegistration | quote }}
+  AUTH_SSO_CREATE_USERS: {{ .Values.config.authSsoCreateUsers | quote }}
+  AUTH_URL: {{ .Values.config.publicUrl | quote }}
+  AUTH_TRUST_HOST: "true"
+  OLLAMA_HOST: {{ include "llm-dev-kit.ollamaUrl" . | quote }}
+  OPENAI_BASE_URL: {{ .Values.config.openaiBaseUrl | quote }}
+  OTEL_SDK_DISABLED: {{ ternary "false" "true" .Values.config.telemetry.enabled | quote }}
+  OTEL_EXPORTER_OTLP_ENDPOINT: {{ .Values.config.telemetry.otlpEndpoint | quote }}
+  OTEL_TRACES_SAMPLER: {{ .Values.config.telemetry.tracesSampler | quote }}
+  OTEL_TRACES_SAMPLER_ARG: {{ .Values.config.telemetry.tracesSamplerArg | quote }}
+  OTEL_METRIC_EXPORT_INTERVAL: {{ .Values.config.telemetry.metricExportIntervalMs | quote }}
+  APP_NAME: {{ .Values.config.branding.appName | quote }}
+  APP_TAGLINE: {{ .Values.config.branding.appTagline | quote }}
+  ASSISTANT_NAME: {{ .Values.config.branding.assistantName | quote }}
+  APP_LOGO_URL: {{ .Values.config.branding.appLogoUrl | quote }}
+  APP_ACCENT_COLOR: {{ .Values.config.branding.appAccentColor | quote }}

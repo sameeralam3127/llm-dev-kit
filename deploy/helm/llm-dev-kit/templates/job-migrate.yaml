@@ -1,0 +1,100 @@
+{{- if .Values.migrate.enabled -}}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-migrate-r%d" (include "llm-dev-kit.fullname" .) .Release.Revision | trunc 63 | trimSuffix "-" }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "core-migrate") | nindent 4 }}
+spec:
+  backoffLimit: {{ .Values.migrate.backoffLimit }}
+  activeDeadlineSeconds: {{ .Values.migrate.activeDeadlineSeconds }}
+  {{- if .Values.migrate.ttlSecondsAfterFinished }}
+  ttlSecondsAfterFinished: {{ .Values.migrate.ttlSecondsAfterFinished }}
+  {{- end }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-migrate") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      restartPolicy: OnFailure
+      serviceAccountName: {{ include "llm-dev-kit.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- include "llm-dev-kit.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      {{- if and .Values.migrate.waitForPostgres (include "llm-dev-kit.postgresHost" .) }}
+      initContainers:
+        {{- include "llm-dev-kit.waitForPostgresInitContainer" (dict "root" . "image" (include "llm-dev-kit.image" (dict "root" . "image" .Values.coreApi.image)) "pullPolicy" (include "llm-dev-kit.pullPolicy" (dict "root" . "image" .Values.coreApi.image))) | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: core-migrate
+          image: {{ include "llm-dev-kit.image" (dict "root" . "image" .Values.coreApi.image) }}
+          imagePullPolicy: {{ include "llm-dev-kit.pullPolicy" (dict "root" . "image" .Values.coreApi.image) }}
+          command: ["python", "-m", "core_api.bootstrap"]
+          securityContext:
+            {{- include "llm-dev-kit.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: LOG_LEVEL
+            - name: LOG_FORMAT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: LOG_FORMAT
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          {{- with .Values.migrate.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{ include "llm-dev-kit.secretName" . }}
+            defaultMode: 0440
+            items:
+              - key: MIGRATION_DATABASE_URL
+                path: MIGRATION_DATABASE_URL
+              - key: CORE_API_DB_PASSWORD
+                path: CORE_API_DB_PASSWORD
+              - key: INGEST_WORKER_DB_PASSWORD
+                path: INGEST_WORKER_DB_PASSWORD
+              - key: MODEL_GATEWAY_DB_PASSWORD
+                path: MODEL_GATEWAY_DB_PASSWORD
+              - key: WEB_DB_PASSWORD
+                path: WEB_DB_PASSWORD
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+      {{- with .Values.migrate.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.migrate.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.migrate.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

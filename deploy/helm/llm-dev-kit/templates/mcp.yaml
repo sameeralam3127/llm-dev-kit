@@ -1,0 +1,105 @@
+{{- if .Values.mcp.enabled -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "mcp") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "mcp") | nindent 4 }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "mcp") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "mcp") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      {{- with .Values.podAnnotations }}
+      annotations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+    spec:
+      serviceAccountName: {{ include "llm-dev-kit.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- include "llm-dev-kit.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: {{ include "llm-dev-kit.image" (dict "root" . "image" .Values.mcp.image) }}
+          imagePullPolicy: {{ include "llm-dev-kit.pullPolicy" (dict "root" . "image" .Values.mcp.image) }}
+          stdin: true
+          securityContext:
+            {{- include "llm-dev-kit.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: LOG_LEVEL
+            - name: LOG_FORMAT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: LOG_FORMAT
+            - name: LLM_SERVICE_URL
+              value: http://{{ include "llm-dev-kit.componentName" (dict "root" . "component" "model-gateway") }}:{{ .Values.modelGateway.service.port }}
+            - name: RAG_SERVICE_URL
+              value: http://{{ include "llm-dev-kit.componentName" (dict "root" . "component" "core-api") }}:{{ .Values.coreApi.service.port }}
+            - name: OTEL_SERVICE_NAME
+              value: mcp-service
+            - name: OTEL_SDK_DISABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_SDK_DISABLED
+          {{- if .Values.mcp.existingSecret }}
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          {{- else }}
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          {{- end }}
+          {{- with .Values.mcp.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        {{- if .Values.mcp.existingSecret }}
+        - name: secrets
+          secret:
+            secretName: {{ .Values.mcp.existingSecret }}
+            defaultMode: 0440
+            items:
+              - key: LDK_API_KEY
+                path: LDK_API_KEY
+        {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+      {{- with .Values.mcp.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.mcp.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.mcp.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

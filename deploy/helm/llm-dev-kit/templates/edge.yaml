@@ -1,0 +1,255 @@
+{{- if .Values.edge.enabled -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "edge") }}-nginx
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "edge") | nindent 4 }}
+data:
+  nginx.conf: |
+    worker_processes auto;
+    pid /tmp/nginx.pid;
+    error_log /dev/stderr warn;
+
+    events {
+        worker_connections 1024;
+    }
+
+    http {
+        server_tokens off;
+
+        limit_req_zone $binary_remote_addr zone=api_outer:10m rate=30r/s;
+        limit_req_zone $binary_remote_addr zone=auth_outer:10m rate=20r/s;
+        limit_req_status 429;
+
+        client_body_temp_path /tmp/client_temp;
+        proxy_temp_path /tmp/proxy_temp;
+        fastcgi_temp_path /tmp/fastcgi_temp;
+        uwsgi_temp_path /tmp/uwsgi_temp;
+        scgi_temp_path /tmp/scgi_temp;
+        access_log /dev/stdout;
+
+        upstream core_api {
+            server {{ include "llm-dev-kit.componentName" (dict "root" . "component" "core-api") }}:{{ .Values.coreApi.service.port }};
+        }
+
+        upstream web_app {
+            server {{ include "llm-dev-kit.componentName" (dict "root" . "component" "web") }}:{{ .Values.web.service.port }};
+        }
+
+        include /etc/nginx/mime.types;
+        default_type application/octet-stream;
+
+        map $http_upgrade $connection_upgrade {
+            default upgrade;
+            ''      close;
+        }
+
+        server {
+            listen {{ .Values.edge.port }};
+
+            error_page 429 = @rate_limited;
+
+            client_max_body_size 64m;
+            proxy_http_version 1.1;
+            proxy_set_header Host $host;
+            proxy_set_header X-Real-IP $remote_addr;
+            proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+            proxy_set_header X-Forwarded-Proto $scheme;
+            proxy_read_timeout 300s;
+            proxy_send_timeout 300s;
+
+            # Streaming (SSE) must not be buffered.
+            proxy_buffering off;
+
+            location /v1/ {
+                limit_req zone=api_outer burst=100 nodelay;
+                proxy_pass http://core_api;
+            }
+
+            location /api/v1/ {
+                limit_req zone=api_outer burst=100 nodelay;
+                proxy_pass http://core_api;
+            }
+
+            location /api/auth/ {
+                limit_req zone=auth_outer burst=80 nodelay;
+                proxy_pass http://web_app;
+                proxy_set_header Host $host;
+                proxy_set_header X-Forwarded-Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_set_header Upgrade $http_upgrade;
+                proxy_set_header Connection $connection_upgrade;
+            }
+
+            location /api/identity/ {
+                limit_req zone=auth_outer burst=80 nodelay;
+                proxy_pass http://web_app;
+                proxy_set_header Host $host;
+                proxy_set_header X-Forwarded-Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_set_header Upgrade $http_upgrade;
+                proxy_set_header Connection $connection_upgrade;
+            }
+
+            location /api/ {
+                limit_req zone=api_outer burst=100 nodelay;
+                proxy_pass http://web_app;
+                proxy_set_header Host $host;
+                proxy_set_header X-Forwarded-Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_set_header Upgrade $http_upgrade;
+                proxy_set_header Connection $connection_upgrade;
+            }
+
+            location / {
+                proxy_pass http://web_app;
+                proxy_set_header Host $host;
+                proxy_set_header X-Forwarded-Host $host;
+                proxy_set_header X-Real-IP $remote_addr;
+                proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+                proxy_set_header X-Forwarded-Proto $scheme;
+                proxy_set_header Upgrade $http_upgrade;
+                proxy_set_header Connection $connection_upgrade;
+                proxy_intercept_errors on;
+                error_page 502 503 504 =200 /_starting.html;
+            }
+
+            location = /_starting.html {
+                internal;
+                root /usr/share/nginx/html;
+                add_header Cache-Control "no-store";
+            }
+
+            location @rate_limited {
+                default_type application/json;
+                add_header Retry-After 1 always;
+                add_header Cache-Control "no-store" always;
+                return 429 '{"error":{"code":"rate_limited","message":"Too many requests. Try again shortly."}}';
+            }
+        }
+    }
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "edge") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "edge") | nindent 4 }}
+  {{- with .Values.edge.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.edge.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.edge.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "edge") | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "edge") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "edge") | nindent 4 }}
+spec:
+  replicas: {{ .Values.edge.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "edge") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "edge") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.edge.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "llm-dev-kit.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- include "llm-dev-kit.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 101
+        runAsGroup: 101
+        fsGroup: 101
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: edge
+          image: {{ include "llm-dev-kit.image" (dict "root" . "image" .Values.edge.image) }}
+          imagePullPolicy: {{ include "llm-dev-kit.pullPolicy" (dict "root" . "image" .Values.edge.image) }}
+          securityContext:
+            {{- include "llm-dev-kit.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.edge.port }}
+              protocol: TCP
+          volumeMounts:
+            - name: nginx-conf
+              mountPath: /etc/nginx/nginx.conf
+              subPath: nginx.conf
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+            - name: nginx-cache
+              mountPath: /var/cache/nginx
+          readinessProbe:
+            httpGet:
+              path: /login
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 6
+          livenessProbe:
+            tcpSocket:
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 15
+            timeoutSeconds: 3
+            failureThreshold: 6
+          {{- with .Values.edge.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: nginx-conf
+          configMap:
+            name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "edge") }}-nginx
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+        - name: nginx-cache
+          emptyDir:
+            sizeLimit: 32Mi
+      {{- with .Values.edge.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.edge.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.edge.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+{{- end }}

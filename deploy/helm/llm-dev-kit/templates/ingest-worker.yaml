@@ -1,0 +1,169 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "ingest-worker") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "ingest-worker") | nindent 4 }}
+spec:
+  {{- if not .Values.ingestWorker.autoscaling.enabled }}
+  replicas: {{ .Values.ingestWorker.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "ingest-worker") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "ingest-worker") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.ingestWorker.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "llm-dev-kit.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- include "llm-dev-kit.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        {{- include "llm-dev-kit.waitForDatabaseRoleInitContainer" (dict "root" . "image" (include "llm-dev-kit.image" (dict "root" . "image" .Values.ingestWorker.image)) "pullPolicy" (include "llm-dev-kit.pullPolicy" (dict "root" . "image" .Values.ingestWorker.image))) | nindent 8 }}
+      containers:
+        - name: ingest-worker
+          image: {{ include "llm-dev-kit.image" (dict "root" . "image" .Values.ingestWorker.image) }}
+          imagePullPolicy: {{ include "llm-dev-kit.pullPolicy" (dict "root" . "image" .Values.ingestWorker.image) }}
+          securityContext:
+            {{- include "llm-dev-kit.containerSecurityContext" . | nindent 12 }}
+          env:
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: LOG_LEVEL
+            - name: LOG_FORMAT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: LOG_FORMAT
+            - name: SOVEREIGN_MODE
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: SOVEREIGN_MODE
+            - name: MODEL_GATEWAY_URL
+              value: http://{{ include "llm-dev-kit.componentName" (dict "root" . "component" "model-gateway") }}:{{ .Values.modelGateway.service.port }}
+            - name: EMBED_MODEL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: EMBED_MODEL
+            - name: EMBED_DIMENSION
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: EMBED_DIMENSION
+            - name: EMBED_BATCH_SIZE
+              value: {{ .Values.ingestWorker.embedBatchSize | quote }}
+            - name: LEASE_SECONDS
+              value: {{ .Values.ingestWorker.leaseSeconds | quote }}
+            - name: POLL_SECONDS
+              value: {{ .Values.ingestWorker.pollSeconds | quote }}
+            - name: WORKER_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: OTEL_SERVICE_NAME
+              value: ingest-worker
+            - name: OTEL_SDK_DISABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_SDK_DISABLED
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_EXPORTER_OTLP_ENDPOINT
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: grpc
+            - name: OTEL_TRACES_SAMPLER
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_TRACES_SAMPLER
+            - name: OTEL_TRACES_SAMPLER_ARG
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_TRACES_SAMPLER_ARG
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_METRIC_EXPORT_INTERVAL
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import pathlib, time; p = pathlib.Path('/tmp/ingest-worker-alive'); assert time.time() - p.stat().st_mtime < 30"
+            initialDelaySeconds: {{ .Values.ingestWorker.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.ingestWorker.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.ingestWorker.readinessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.ingestWorker.readinessProbe.failureThreshold }}
+          livenessProbe:
+            exec:
+              command:
+                - python
+                - -c
+                - "import pathlib, time; p = pathlib.Path('/tmp/ingest-worker-alive'); assert time.time() - p.stat().st_mtime < 30"
+            initialDelaySeconds: {{ .Values.ingestWorker.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.ingestWorker.livenessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.ingestWorker.livenessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.ingestWorker.livenessProbe.failureThreshold }}
+          {{- with .Values.ingestWorker.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{ include "llm-dev-kit.secretName" . }}
+            defaultMode: 0440
+            items:
+              - key: INGEST_WORKER_DATABASE_URL
+                path: DATABASE_URL
+              - key: INGEST_WORKER_TOKEN
+                path: MODEL_GATEWAY_TOKEN
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+      {{- with .Values.ingestWorker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.ingestWorker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.ingestWorker.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

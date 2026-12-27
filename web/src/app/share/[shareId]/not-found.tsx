@@ -3,8 +3,10 @@ import Link from 'next/link'
 
 import { Button } from '@/components/ui/button'
 import { ROUTES } from '@/lib/constants'
+import { getBranding } from '@/server/branding'
 
 export default function SharedChatNotFound() {
+  const { appName } = getBranding()
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-4 px-6 text-center">
       <div className="flex size-12 items-center justify-center rounded-2xl bg-muted text-muted-foreground">
@@ -19,7 +21,7 @@ export default function SharedChatNotFound() {
       </div>
 
       <Button asChild>
-        <Link href={ROUTES.home}>Go to LLM Dev Kit</Link>
+        <Link href={ROUTES.home}>Go to {appName}</Link>
       </Button>
     </div>
   )

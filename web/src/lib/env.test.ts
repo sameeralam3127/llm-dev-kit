@@ -79,3 +79,49 @@ describe('REDIS_URL secret loading', () => {
     }
   })
 })
+
+describe('branding settings', () => {
+  it('leaves branding values undefined when unset or blank', async () => {
+    const env = (await loadWith({
+      APP_NAME: '',
+      APP_TAGLINE: '   ',
+      ASSISTANT_NAME: '',
+      APP_LOGO_URL: '',
+      APP_ACCENT_COLOR: '',
+    }))()
+    expect(env.APP_NAME).toBeUndefined()
+    expect(env.APP_TAGLINE).toBeUndefined()
+    expect(env.ASSISTANT_NAME).toBeUndefined()
+    expect(env.APP_LOGO_URL).toBeUndefined()
+    expect(env.APP_ACCENT_COLOR).toBeUndefined()
+  })
+
+  it('accepts valid branding values and normalizes short hex accents', async () => {
+    const env = (await loadWith({
+      APP_NAME: 'Acme AI',
+      APP_TAGLINE: 'Private workspace for Acme',
+      ASSISTANT_NAME: 'Acme Bot',
+      APP_LOGO_URL: '/brand/acme.svg',
+      APP_ACCENT_COLOR: '#047857',
+    }))()
+    expect(env.APP_NAME).toBe('Acme AI')
+    expect(env.APP_TAGLINE).toBe('Private workspace for Acme')
+    expect(env.ASSISTANT_NAME).toBe('Acme Bot')
+    expect(env.APP_LOGO_URL).toBe('/brand/acme.svg')
+    expect(env.APP_ACCENT_COLOR).toBe('#047857')
+  })
+
+  it('refuses unsafe logo URLs', async () => {
+    for (const bad of ['javascript:alert(1)', '//evil.example/logo.svg', 'data:image/svg+xml,<svg/>']) {
+      const getEnv = await loadWith({ APP_LOGO_URL: bad })
+      expect(() => getEnv(), bad).toThrow(/APP_LOGO_URL/)
+    }
+  })
+
+  it('refuses inaccessible or malformed accent colours', async () => {
+    for (const bad of ['#fde047', '#111827', 'red']) {
+      const getEnv = await loadWith({ APP_ACCENT_COLOR: bad })
+      expect(() => getEnv(), bad).toThrow(/APP_ACCENT_COLOR/)
+    }
+  })
+})

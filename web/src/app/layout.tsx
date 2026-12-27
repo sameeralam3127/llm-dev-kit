@@ -3,17 +3,35 @@ import { headers } from 'next/headers'
 
 import { Providers } from '@/components/providers'
 import { Toaster } from '@/components/ui/toaster'
+import { brandingAccentStyle } from '@/lib/branding'
+import { getBranding } from '@/server/branding'
 
 import './globals.css'
 
-export const metadata: Metadata = {
-  title: {
-    default: 'LLM Dev Kit — Chat',
-    template: '%s · LLM Dev Kit',
-  },
-  description:
-    'A local-first AI chat workspace with retrieval-augmented answers, chat folders and shareable conversations.',
-  robots: { index: false, follow: false },
+export function generateMetadata(): Metadata {
+  const branding = getBranding()
+  const icons: Metadata['icons'] = branding.logoUrl
+    ? {
+        icon: branding.logoUrl,
+        shortcut: branding.logoUrl,
+        apple: branding.logoUrl,
+      }
+    : branding.accent
+      ? {
+          icon: { url: '/branding/icon.svg', type: 'image/svg+xml' },
+        }
+      : undefined
+
+  return {
+    title: {
+      default: `${branding.appName} — Chat`,
+      template: `%s · ${branding.appName}`,
+    },
+    description:
+      'A local-first AI chat workspace with retrieval-augmented answers, chat folders and shareable conversations.',
+    robots: { index: false, follow: false },
+    ...(icons ? { icons } : {}),
+  }
 }
 
 export const viewport: Viewport = {
@@ -33,12 +51,15 @@ export default async function RootLayout({
   // Set by middleware.ts with the Content-Security-Policy; reading it renders
   // every page per request, which a nonce-based policy needs anyway.
   const nonce = (await headers()).get('x-nonce') ?? undefined
+  const branding = getBranding()
+  const accentStyle = brandingAccentStyle(branding.accent)
   return (
     // suppressHydrationWarning: next-themes sets the class on <html> before
     // React hydrates, which is a deliberate mismatch.
     <html lang="en" suppressHydrationWarning>
       <body className="min-h-dvh bg-background font-sans text-foreground">
-        <Providers nonce={nonce}>
+        {accentStyle && <style data-branding-accent="">{accentStyle}</style>}
+        <Providers nonce={nonce} branding={branding}>
           {children}
           <Toaster />
         </Providers>

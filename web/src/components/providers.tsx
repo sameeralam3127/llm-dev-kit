@@ -5,8 +5,10 @@ import { SessionProvider } from 'next-auth/react'
 import { ThemeProvider } from 'next-themes'
 import { useState } from 'react'
 
+import { BrandingProvider } from '@/components/brand/branding-provider'
 import { TooltipProvider } from '@/components/ui/tooltip'
 import { ApiClientError } from '@/lib/api-client'
+import { type Branding, DEFAULT_BRANDING } from '@/lib/branding'
 
 function makeQueryClient() {
   return new QueryClient({
@@ -25,7 +27,15 @@ function makeQueryClient() {
   })
 }
 
-export function Providers({ children, nonce }: { children: React.ReactNode; nonce?: string }) {
+export function Providers({
+  children,
+  nonce,
+  branding = DEFAULT_BRANDING,
+}: {
+  children: React.ReactNode
+  nonce?: string
+  branding?: Branding
+}) {
   // Created in state, not at module scope: a module-level client would be
   // shared across requests on the server and leak one user's data to the next.
   const [queryClient] = useState(makeQueryClient)
@@ -33,19 +43,21 @@ export function Providers({ children, nonce }: { children: React.ReactNode; nonc
   return (
     <SessionProvider>
       <QueryClientProvider client={queryClient}>
-        <ThemeProvider
-          attribute="class"
-          // Follow the operating system until the user picks a theme.
-          defaultTheme="system"
-          enableSystem
-          disableTransitionOnChange
-          // The theme script runs before hydration; the CSP needs its nonce.
-          nonce={nonce}
-        >
-          <TooltipProvider delayDuration={300} skipDelayDuration={0}>
-            {children}
-          </TooltipProvider>
-        </ThemeProvider>
+        <BrandingProvider value={branding}>
+          <ThemeProvider
+            attribute="class"
+            // Follow the operating system until the user picks a theme.
+            defaultTheme="system"
+            enableSystem
+            disableTransitionOnChange
+            // The theme script runs before hydration; the CSP needs its nonce.
+            nonce={nonce}
+          >
+            <TooltipProvider delayDuration={300} skipDelayDuration={0}>
+              {children}
+            </TooltipProvider>
+          </ThemeProvider>
+        </BrandingProvider>
       </QueryClientProvider>
     </SessionProvider>
   )

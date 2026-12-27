@@ -12,6 +12,7 @@ import {
 import * as React from 'react'
 
 import { BrandMark } from '@/components/brand/brand-mark'
+import { useBranding } from '@/components/brand/branding-provider'
 import { MessageEditor } from '@/components/chat/message-editor'
 import { MessageFeedback } from '@/components/chat/message-feedback'
 import { MessageSources } from '@/components/chat/message-sources'
@@ -57,6 +58,7 @@ export const MessageItem = React.memo(function MessageItem({
   const [isEditing, setIsEditing] = React.useState(false)
   const { copied, copy } = useCopy()
 
+  const { assistantName } = useBranding()
   const isUser = message.role === 'user'
 
   // Newest content lives on the message; older ones are archived versions, so
@@ -214,13 +216,13 @@ export const MessageItem = React.memo(function MessageItem({
         'group flex w-full animate-message-in gap-3 px-4 py-5 sm:px-6',
         !isStreaming && 'message-turn',
       )}
-      aria-label="Assistant response"
+      aria-label={`${assistantName} response`}
     >
       <BrandMark size="sm" className="mt-0.5" />
 
       <div className="min-w-0 flex-1">
         <header className="mb-1 flex items-center gap-2">
-          <h3 className="text-sm font-semibold">Assistant</h3>
+          <h3 className="text-sm font-semibold">{assistantName}</h3>
 
           {message.model && (
             <span className="truncate rounded-md border bg-muted/50 px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground">

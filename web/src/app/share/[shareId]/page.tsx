@@ -8,6 +8,7 @@ import { BrandMark } from '@/components/brand/brand-mark'
 import { MessageItem } from '@/components/chat/message-item'
 import { Button } from '@/components/ui/button'
 import { ROUTES } from '@/lib/constants'
+import { getBranding } from '@/server/branding'
 import { getSharedChat } from '@/server/services/chat-service'
 
 export const dynamic = 'force-dynamic'
@@ -35,6 +36,8 @@ export default async function SharedChatPage({ params }: PageProps) {
   // by design: neither should confirm that a chat exists.
   if (!chat) notFound()
 
+  const { appName } = getBranding()
+
   return (
     <div className="chat-ambient relative isolate flex min-h-dvh flex-col bg-background">
       <PageBackdrop />
@@ -59,7 +62,7 @@ export default async function SharedChatPage({ params }: PageProps) {
           </div>
 
           <Button size="sm" variant="outline" asChild className="shrink-0 rounded-xl">
-            <Link href={ROUTES.home}>Open LLM Dev Kit</Link>
+            <Link href={ROUTES.home}>Open {appName}</Link>
           </Button>
         </div>
       </header>

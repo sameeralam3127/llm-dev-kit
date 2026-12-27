@@ -5,8 +5,12 @@ import { AdminShell } from '@/components/admin/admin-shell'
 import { Button } from '@/components/ui/button'
 import { ROUTES } from '@/lib/constants'
 import { adminPageUser } from '@/server/admin-page'
+import { getBranding } from '@/server/branding'
 
-export const metadata: Metadata = { title: { default: 'Admin', template: '%s · Admin · LLM Dev Kit' } }
+export function generateMetadata(): Metadata {
+  const { appName } = getBranding()
+  return { title: { default: 'Admin', template: `%s · Admin · ${appName}` } }
+}
 export const dynamic = 'force-dynamic'
 
 /**

@@ -19,6 +19,7 @@ import Link from 'next/link'
 import { usePathname } from 'next/navigation'
 
 import { BrandMark } from '@/components/brand/brand-mark'
+import { useBranding } from '@/components/brand/branding-provider'
 import { UserMenu } from '@/components/sidebar/user-menu'
 import { ROUTES } from '@/lib/constants'
 import { cn } from '@/lib/utils'
@@ -86,6 +87,7 @@ interface AdminNavProps {
 }
 
 export function AdminNav({ user, onNavigate }: AdminNavProps) {
+  const { appName } = useBranding()
   const current = currentAdminItem(usePathname())
 
   return (
@@ -93,7 +95,7 @@ export function AdminNav({ user, onNavigate }: AdminNavProps) {
       <div className="flex h-14 shrink-0 items-center gap-2.5 border-b border-sidebar-border px-4">
         <BrandMark size="sm" />
         <div className="min-w-0 leading-tight">
-          <p className="truncate text-[0.9375rem] font-semibold tracking-tight">LLM Dev Kit</p>
+          <p className="truncate text-[0.9375rem] font-semibold tracking-tight">{appName}</p>
           <p className="text-xs text-muted-foreground">Admin console</p>
         </div>
       </div>

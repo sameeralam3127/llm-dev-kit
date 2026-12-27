@@ -123,6 +123,12 @@ services:
       RETENTION_CHAT_DAYS: ${RETENTION_CHAT_DAYS:-}
       SHARE_LINK_TTL_DAYS: ${SHARE_LINK_TTL_DAYS:-}
       API_KEY_MAX_AGE_DAYS: ${API_KEY_MAX_AGE_DAYS:-}
+      # Optional instance branding (#39). Empty uses the defaults.
+      APP_NAME: ${APP_NAME:-}
+      APP_TAGLINE: ${APP_TAGLINE:-}
+      ASSISTANT_NAME: ${ASSISTANT_NAME:-}
+      APP_LOGO_URL: ${APP_LOGO_URL:-}
+      APP_ACCENT_COLOR: ${APP_ACCENT_COLOR:-}
       # Legacy single sign-on from .env, for an identity provider you run
       # yourself; Admin -> Sign-in providers is the usual way. Registered only
       # when id, secret and issuer are all set. The internal issuer is how this

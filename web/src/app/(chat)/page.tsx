@@ -4,10 +4,12 @@ import { BrandMark } from '@/components/brand/brand-mark'
 import { NewChatLauncher } from '@/components/chat/new-chat-launcher'
 import { MobileSidebarTrigger } from '@/components/layout/mobile-sidebar-trigger'
 import { getEnv } from '@/lib/env'
+import { getBranding } from '@/server/branding'
 
 export const dynamic = 'force-dynamic'
 
 export default function ChatHomePage() {
+  const { appName } = getBranding()
   return (
     <div className="flex h-full flex-col">
       <header className="flex h-14 shrink-0 items-center gap-2 border-b border-border/70 bg-background/80 px-3 backdrop-blur-md lg:hidden">
@@ -17,7 +19,7 @@ export default function ChatHomePage() {
         </MobileSidebarTrigger>
         <BrandMark size="sm" />
         <span className="text-sm font-semibold tracking-tight">
-          LLM Dev Kit
+          {appName}
         </span>
       </header>
 

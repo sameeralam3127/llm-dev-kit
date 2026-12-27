@@ -6,6 +6,7 @@ import { useParams, usePathname } from 'next/navigation'
 import * as React from 'react'
 
 import { BrandMark } from '@/components/brand/brand-mark'
+import { useBranding } from '@/components/brand/branding-provider'
 import { ChatListItem } from '@/components/sidebar/chat-list-item'
 import { FolderSection } from '@/components/sidebar/folder-section'
 import { UserMenu } from '@/components/sidebar/user-menu'
@@ -33,6 +34,7 @@ interface SidebarProps {
 }
 
 export function Sidebar({ user, collapsed = false, onToggleCollapsed, onNavigate }: SidebarProps) {
+  const { appName } = useBranding()
   const createChat = useCreateChat()
   const pathname = usePathname()
   const setPaletteOpen = useUiStore((state) => state.setPaletteOpen)
@@ -59,7 +61,7 @@ export function Sidebar({ user, collapsed = false, onToggleCollapsed, onNavigate
       <div className="flex items-center gap-2.5 px-4 pb-2 pt-4">
         <BrandMark size="sm" />
         <span className="min-w-0 flex-1 truncate text-[0.9375rem] font-semibold tracking-tight">
-          LLM Dev Kit
+          {appName}
         </span>
         {onToggleCollapsed && (
           <IconTip label="Collapse sidebar" shortcut="⌘B">

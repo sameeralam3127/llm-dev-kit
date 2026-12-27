@@ -1,3 +1,6 @@
+'use client'
+
+import { useBranding } from '@/components/brand/branding-provider'
 import { cn } from '@/lib/utils'
 
 // Box sizes match the previous tile so surrounding layouts don't shift.
@@ -13,13 +16,27 @@ interface BrandMarkProps {
 }
 
 /**
- * The app's mark: a spark held in brackets. The brackets follow the text
- * colour (dark on light, white on dark); the spark keeps the logo blue.
- * Same geometry as src/app/icon.svg and public/brand/logo-mark.svg.
- * Decorative only.
+ * The app's mark: a custom logo when `APP_LOGO_URL` is configured, otherwise
+ * the default spark held in brackets. The brackets follow the text colour
+ * (dark on light, white on dark); the spark keeps the logo blue unless a
+ * custom accent colour is set. Same geometry as `src/app/icon.svg` and
+ * `public/brand/logo-mark.svg`. Decorative only.
  */
 export function BrandMark({ size = 'md', className }: BrandMarkProps) {
+  const { logoUrl, accent } = useBranding()
   const { box, mark } = SIZES[size]
+
+  if (logoUrl) {
+    return (
+      <span
+        aria-hidden="true"
+        className={cn('inline-flex shrink-0 items-center justify-center', box, className)}
+      >
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={logoUrl} alt="" className={cn(mark, 'object-contain')} />
+      </span>
+    )
+  }
 
   return (
     <span
@@ -36,7 +53,7 @@ export function BrandMark({ size = 'md', className }: BrandMarkProps) {
         />
         <path
           d="M12 5.2C12.8 10.2 13.8 11.2 18.8 12C13.8 12.8 12.8 13.8 12 18.8C11.2 13.8 10.2 12.8 5.2 12C10.2 11.2 11.2 10.2 12 5.2Z"
-          fill="#5b7cff"
+          fill={accent ? 'hsl(var(--primary))' : '#5b7cff'}
         />
       </svg>
     </span>

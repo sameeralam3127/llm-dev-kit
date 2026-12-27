@@ -2,6 +2,8 @@ import { closeSync, fstatSync, openSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { z } from 'zod'
 
+import { checkAccentContrast, isSafeLogoUrl, normalizeHexColor } from './branding'
+
 const SECRET_KEYS = [
   'DATABASE_URL',
   'REDIS_URL',
@@ -194,6 +196,46 @@ const serverSchema = z.object({
     .enum(['true', 'false'])
     .default('false')
     .transform((value) => value === 'true'),
+
+  // Optional instance branding (#39). Unset or empty uses the defaults in lib/branding.ts.
+  APP_NAME: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined)
+    .refine((value) => !value || value.length <= 80, 'APP_NAME must be 80 characters or fewer'),
+  APP_TAGLINE: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined)
+    .refine((value) => !value || value.length <= 160, 'APP_TAGLINE must be 160 characters or fewer'),
+  ASSISTANT_NAME: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined)
+    .refine((value) => !value || value.length <= 60, 'ASSISTANT_NAME must be 60 characters or fewer'),
+  APP_LOGO_URL: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined)
+    .refine(
+      (value) => !value || isSafeLogoUrl(value),
+      'APP_LOGO_URL must be a root-relative path (starting with /) or an http(s) URL',
+    ),
+  APP_ACCENT_COLOR: z
+    .string()
+    .optional()
+    .transform((value) => value?.trim() || undefined)
+    .superRefine((value, ctx) => {
+      if (!value) return
+      const check = checkAccentContrast(value)
+      if (!check.ok) {
+        ctx.addIssue({
+          code: 'custom',
+          message: `APP_ACCENT_COLOR ${check.reason}`,
+        })
+      }
+    })
+    .transform((value) => (value ? (normalizeHexColor(value) ?? undefined) : undefined)),
 })
 
 export type ServerEnv = z.infer<typeof serverSchema>

@@ -1,0 +1,208 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "core-api") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "core-api") | nindent 4 }}
+  {{- with .Values.coreApi.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.coreApi.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.coreApi.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "core-api") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "core-api") | nindent 4 }}
+spec:
+  {{- if not .Values.coreApi.autoscaling.enabled }}
+  replicas: {{ .Values.coreApi.replicaCount }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.coreApi.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "llm-dev-kit.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- include "llm-dev-kit.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        {{- include "llm-dev-kit.waitForDatabaseRoleInitContainer" (dict "root" . "image" (include "llm-dev-kit.image" (dict "root" . "image" .Values.coreApi.image)) "pullPolicy" (include "llm-dev-kit.pullPolicy" (dict "root" . "image" .Values.coreApi.image))) | nindent 8 }}
+      containers:
+        - name: core-api
+          image: {{ include "llm-dev-kit.image" (dict "root" . "image" .Values.coreApi.image) }}
+          imagePullPolicy: {{ include "llm-dev-kit.pullPolicy" (dict "root" . "image" .Values.coreApi.image) }}
+          securityContext:
+            {{- include "llm-dev-kit.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.coreApi.port }}
+              protocol: TCP
+          env:
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: LOG_LEVEL
+            - name: LOG_FORMAT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: LOG_FORMAT
+            - name: DEBUG_LOG_PROMPTS
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: DEBUG_LOG_PROMPTS
+            - name: SOVEREIGN_MODE
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: SOVEREIGN_MODE
+            - name: MODEL_GATEWAY_URL
+              value: http://{{ include "llm-dev-kit.componentName" (dict "root" . "component" "model-gateway") }}:{{ .Values.modelGateway.service.port }}
+            - name: AUTH_JWKS_URL
+              value: http://{{ include "llm-dev-kit.componentName" (dict "root" . "component" "web") }}:{{ .Values.web.service.port }}/.well-known/jwks.json
+            - name: AUTH_TOKEN_URL
+              value: http://{{ include "llm-dev-kit.componentName" (dict "root" . "component" "web") }}:{{ .Values.web.service.port }}/api/identity/token
+            - name: DEFAULT_CHAT_MODEL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: DEFAULT_CHAT_MODEL
+            - name: EMBED_MODEL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: EMBED_MODEL
+            - name: EMBED_DIMENSION
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: EMBED_DIMENSION
+            - name: OTEL_SERVICE_NAME
+              value: core-api
+            - name: OTEL_SDK_DISABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_SDK_DISABLED
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_EXPORTER_OTLP_ENDPOINT
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: grpc
+            - name: OTEL_TRACES_SAMPLER
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_TRACES_SAMPLER
+            - name: OTEL_TRACES_SAMPLER_ARG
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_TRACES_SAMPLER_ARG
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_METRIC_EXPORT_INTERVAL
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            failureThreshold: {{ .Values.coreApi.startupProbe.failureThreshold }}
+            periodSeconds: {{ .Values.coreApi.startupProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.coreApi.startupProbe.timeoutSeconds }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: {{ .Values.coreApi.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.coreApi.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.coreApi.readinessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.coreApi.readinessProbe.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: {{ .Values.coreApi.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.coreApi.livenessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.coreApi.livenessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.coreApi.livenessProbe.failureThreshold }}
+          {{- with .Values.coreApi.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: secrets
+          secret:
+            secretName: {{ include "llm-dev-kit.secretName" . }}
+            defaultMode: 0440
+            items:
+              - key: CORE_API_DATABASE_URL
+                path: DATABASE_URL
+              {{- if include "llm-dev-kit.redisConfigured" . }}
+              - key: REDIS_URL
+                path: REDIS_URL
+              {{- end }}
+              - key: API_KEY_PEPPER
+                path: API_KEY_PEPPER
+              - key: CORE_API_TOKEN
+                path: MODEL_GATEWAY_TOKEN
+              - key: WEB_SERVICE_TOKEN
+                path: WEB_SERVICE_TOKEN
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+      {{- with .Values.coreApi.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.coreApi.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.coreApi.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

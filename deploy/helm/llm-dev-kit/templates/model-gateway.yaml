@@ -1,0 +1,224 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "model-gateway") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "model-gateway") | nindent 4 }}
+  {{- with .Values.modelGateway.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.modelGateway.service.type }}
+  ports:
+    - name: http
+      port: {{ .Values.modelGateway.service.port }}
+      targetPort: http
+      protocol: TCP
+  selector:
+    {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "model-gateway") | nindent 4 }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "model-gateway") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "model-gateway") | nindent 4 }}
+spec:
+  replicas: {{ .Values.modelGateway.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "model-gateway") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "model-gateway") | nindent 8 }}
+        {{- with .Values.podLabels }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+        {{- with .Values.modelGateway.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "llm-dev-kit.serviceAccountName" . }}
+      automountServiceAccountToken: {{ .Values.serviceAccount.automountServiceAccountToken }}
+      {{- include "llm-dev-kit.imagePullSecrets" . | nindent 6 }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        {{- include "llm-dev-kit.waitForDatabaseRoleInitContainer" (dict "root" . "image" (include "llm-dev-kit.image" (dict "root" . "image" .Values.modelGateway.image)) "pullPolicy" (include "llm-dev-kit.pullPolicy" (dict "root" . "image" .Values.modelGateway.image))) | nindent 8 }}
+      containers:
+        - name: model-gateway
+          image: {{ include "llm-dev-kit.image" (dict "root" . "image" .Values.modelGateway.image) }}
+          imagePullPolicy: {{ include "llm-dev-kit.pullPolicy" (dict "root" . "image" .Values.modelGateway.image) }}
+          securityContext:
+            {{- include "llm-dev-kit.containerSecurityContext" . | nindent 12 }}
+          ports:
+            - name: http
+              containerPort: {{ .Values.modelGateway.port }}
+              protocol: TCP
+          env:
+            - name: LOG_LEVEL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: LOG_LEVEL
+            - name: LOG_FORMAT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: LOG_FORMAT
+            - name: DEBUG_LOG_PROMPTS
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: DEBUG_LOG_PROMPTS
+            - name: SOVEREIGN_MODE
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: SOVEREIGN_MODE
+            - name: OLLAMA_HOST
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OLLAMA_HOST
+            - name: EMBED_MODEL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: EMBED_MODEL
+            - name: EMBED_DIMENSION
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: EMBED_DIMENSION
+            - name: OPENAI_BASE_URL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OPENAI_BASE_URL
+            - name: OTEL_SERVICE_NAME
+              value: model-gateway
+            - name: OTEL_SDK_DISABLED
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_SDK_DISABLED
+            - name: OTEL_EXPORTER_OTLP_ENDPOINT
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_EXPORTER_OTLP_ENDPOINT
+            - name: OTEL_EXPORTER_OTLP_PROTOCOL
+              value: grpc
+            - name: OTEL_TRACES_SAMPLER
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_TRACES_SAMPLER
+            - name: OTEL_TRACES_SAMPLER_ARG
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_TRACES_SAMPLER_ARG
+            - name: OTEL_METRIC_EXPORT_INTERVAL
+              valueFrom:
+                configMapKeyRef:
+                  name: {{ include "llm-dev-kit.fullname" . }}-config
+                  key: OTEL_METRIC_EXPORT_INTERVAL
+          volumeMounts:
+            - name: secrets
+              mountPath: /run/secrets
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          startupProbe:
+            httpGet:
+              path: /health
+              port: http
+            failureThreshold: {{ .Values.modelGateway.startupProbe.failureThreshold }}
+            periodSeconds: {{ .Values.modelGateway.startupProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.modelGateway.startupProbe.timeoutSeconds }}
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: {{ .Values.modelGateway.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.modelGateway.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.modelGateway.readinessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.modelGateway.readinessProbe.failureThreshold }}
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: {{ .Values.modelGateway.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.modelGateway.livenessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.modelGateway.livenessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.modelGateway.livenessProbe.failureThreshold }}
+          {{- with .Values.modelGateway.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+      volumes:
+        - name: secrets
+          {{- if and (not .Values.sovereignMode) .Values.secrets.cloudExistingSecret }}
+          projected:
+            defaultMode: 0440
+            sources:
+              - secret:
+                  name: {{ include "llm-dev-kit.secretName" . }}
+                  items:
+                    - key: MODEL_GATEWAY_DATABASE_URL
+                      path: DATABASE_URL
+                    - key: CORE_API_TOKEN
+                      path: CORE_API_TOKEN
+                    - key: INGEST_WORKER_TOKEN
+                      path: INGEST_WORKER_TOKEN
+              - secret:
+                  name: {{ .Values.secrets.cloudExistingSecret }}
+                  optional: true
+                  items:
+                    - key: OPENAI_API_KEY
+                      path: OPENAI_API_KEY
+                    - key: GEMINI_API_KEY
+                      path: GEMINI_API_KEY
+                    - key: ANTHROPIC_API_KEY
+                      path: ANTHROPIC_API_KEY
+          {{- else }}
+          secret:
+            secretName: {{ include "llm-dev-kit.secretName" . }}
+            defaultMode: 0440
+            items:
+              - key: MODEL_GATEWAY_DATABASE_URL
+                path: DATABASE_URL
+              - key: CORE_API_TOKEN
+                path: CORE_API_TOKEN
+              - key: INGEST_WORKER_TOKEN
+                path: INGEST_WORKER_TOKEN
+          {{- end }}
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+      {{- with .Values.modelGateway.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.modelGateway.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.modelGateway.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

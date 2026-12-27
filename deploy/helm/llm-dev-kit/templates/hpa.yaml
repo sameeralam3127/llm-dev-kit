@@ -1,0 +1,68 @@
+{{- if .Values.coreApi.autoscaling.enabled -}}
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "core-api") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "core-api") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "core-api") }}
+  minReplicas: {{ .Values.coreApi.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.coreApi.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.coreApi.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- if .Values.ingestWorker.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "ingest-worker") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "ingest-worker") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "ingest-worker") }}
+  minReplicas: {{ .Values.ingestWorker.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.ingestWorker.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.ingestWorker.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}
+{{- if .Values.web.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "web") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "web") | nindent 4 }}
+spec:
+  scaleTargetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "web") }}
+  minReplicas: {{ .Values.web.autoscaling.minReplicas }}
+  maxReplicas: {{ .Values.web.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource:
+        name: cpu
+        target:
+          type: Utilization
+          averageUtilization: {{ .Values.web.autoscaling.targetCPUUtilizationPercentage }}
+{{- end }}

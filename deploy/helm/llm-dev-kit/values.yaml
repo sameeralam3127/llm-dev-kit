@@ -1,0 +1,478 @@
+# Default values for llm-dev-kit (v3 hardened architecture).
+#
+# Secrets are NEVER stored in values files. Create a Kubernetes Secret first
+# (see docs/deploy/kubernetes.md) and reference it via `secrets.existingSecret`.
+# All backend pods mount only the specific secret keys they need as read-only
+# files under /run/secrets/.
+
+nameOverride: ""
+fullnameOverride: ""
+
+global:
+  # Registry hosting the published multi-arch llm-dev-kit images.
+  imageRegistry: "docker.io/sameeralam3127"
+  # Defaults to Chart.appVersion when empty.
+  imageTag: ""
+  imagePullPolicy: IfNotPresent
+  imagePullSecrets: []
+
+# Sovereign mode enforces zero outbound model traffic:
+# - model-gateway refuses cloud providers and Ollama `-cloud` models.
+# - Cloud API keys are never mounted while true.
+# - NetworkPolicies block egress from model-gateway to the public internet.
+sovereignMode: true
+
+# Non-secret application defaults.
+config:
+  logLevel: "INFO"
+  logFormat: "json"
+  debugLogPrompts: false
+  defaultChatModel: "llama3.1"
+  embedModel: "nomic-embed-text"
+  embedDimension: 768
+  allowRegistration: true
+  authSsoCreateUsers: false
+  # Public URL users open in their browser (sets AUTH_URL on web).
+  publicUrl: "http://localhost:8080"
+  # Optional OpenAI-compatible base URL override (only used when sovereignMode is false).
+  openaiBaseUrl: ""
+  # Optional instance branding (#39). Empty strings use the built-in defaults.
+  branding:
+    appName: ""
+    appTagline: ""
+    assistantName: ""
+    appLogoUrl: ""
+    appAccentColor: ""
+  # OpenTelemetry export (disabled by default for zero outbound telemetry).
+  telemetry:
+    enabled: false
+    otlpEndpoint: ""
+    tracesSampler: "parentbased_traceidratio"
+    tracesSamplerArg: "0.1"
+    metricExportIntervalMs: 15000
+    # CIDRs allowed on TCP 4317/4318 when telemetry.enabled is true.
+    egressCidrs: []
+
+# Kubernetes Secret references. No plaintext secret values belong in values.yaml.
+secrets:
+  # Required Secret containing:
+  #   Core / runtime: AUTH_SECRET, API_KEY_PEPPER, CORE_API_TOKEN,
+  #     INGEST_WORKER_TOKEN, WEB_SERVICE_TOKEN
+  #   Bootstrap / migrations: MIGRATION_DATABASE_URL, CORE_API_DB_PASSWORD,
+  #     INGEST_WORKER_DB_PASSWORD, MODEL_GATEWAY_DB_PASSWORD, WEB_DB_PASSWORD
+  #   Per-service DB URLs: CORE_API_DATABASE_URL, INGEST_WORKER_DATABASE_URL,
+  #     MODEL_GATEWAY_DATABASE_URL, WEB_DATABASE_URL
+  #   When postgres.enabled=true: POSTGRES_PASSWORD
+  #   When redis.enabled=true: REDIS_PASSWORD, REDIS_URL
+  #   When redis.enabled=false and externalRedis.enabled=true: REDIS_URL
+  # Defaults to "<release>-secrets" when empty.
+  existingSecret: ""
+  # Optional separate Secret holding cloud provider keys (OPENAI_API_KEY,
+  # GEMINI_API_KEY, ANTHROPIC_API_KEY). Only mounted into model-gateway when
+  # sovereignMode is false.
+  cloudExistingSecret: ""
+
+serviceAccount:
+  create: true
+  name: ""
+  annotations: {}
+  automountServiceAccountToken: false
+
+# Common pod placement defaults (overridable per workload).
+podAnnotations: {}
+podLabels: {}
+
+# ---------------------------------------------------------------------------
+# Database bootstrap Job (core-api.bootstrap: Alembic + least-privilege roles)
+# ---------------------------------------------------------------------------
+migrate:
+  enabled: true
+  # Set to false if you prefer managing migrations externally.
+  ttlSecondsAfterFinished: 600
+  backoffLimit: 3
+  activeDeadlineSeconds: 300
+  # Wait for Postgres TCP port before running bootstrap.
+  waitForPostgres: true
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: "1"
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------
+# Web app (Next.js standalone, Postgres `app` schema)
+# ---------------------------------------------------------------------------
+web:
+  image:
+    repository: llm-dev-kit-web-pg
+    tag: ""
+    pullPolicy: ""
+  replicaCount: 1
+  port: 3000
+  service:
+    type: ClusterIP
+    port: 3000
+    annotations: {}
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 6
+    targetCPUUtilizationPercentage: 75
+  pdb:
+    enabled: false
+    minAvailable: 1
+  startupProbe:
+    failureThreshold: 30
+    periodSeconds: 5
+    timeoutSeconds: 5
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+  livenessProbe:
+    initialDelaySeconds: 15
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------
+# core-api (auth, workspaces, hybrid pgvector+FTS retrieval, SSE chat)
+# ---------------------------------------------------------------------------
+coreApi:
+  image:
+    repository: llm-dev-kit-core-api
+    tag: ""
+    pullPolicy: ""
+  replicaCount: 2
+  port: 8030
+  service:
+    type: ClusterIP
+    port: 8030
+    annotations: {}
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: 1500m
+      memory: 1536Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 2
+    maxReplicas: 10
+    targetCPUUtilizationPercentage: 75
+  pdb:
+    enabled: true
+    minAvailable: 1
+  startupProbe:
+    failureThreshold: 30
+    periodSeconds: 5
+    timeoutSeconds: 5
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+  livenessProbe:
+    initialDelaySeconds: 15
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------
+# ingest-worker (FOR UPDATE SKIP LOCKED ingestion job worker)
+# ---------------------------------------------------------------------------
+ingestWorker:
+  image:
+    repository: llm-dev-kit-ingest-worker
+    tag: ""
+    pullPolicy: ""
+  replicaCount: 1
+  embedBatchSize: 32
+  leaseSeconds: 900
+  pollSeconds: 2
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 1024Mi
+  autoscaling:
+    enabled: true
+    minReplicas: 1
+    maxReplicas: 5
+    targetCPUUtilizationPercentage: 75
+  readinessProbe:
+    initialDelaySeconds: 10
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 6
+  livenessProbe:
+    initialDelaySeconds: 30
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 6
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------
+# model-gateway (sole model caller; enforces sovereignMode and DB audit)
+# ---------------------------------------------------------------------------
+modelGateway:
+  image:
+    repository: llm-dev-kit-model-gateway
+    tag: ""
+    pullPolicy: ""
+  replicaCount: 1
+  port: 8010
+  service:
+    type: ClusterIP
+    port: 8010
+    annotations: {}
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "1"
+      memory: 768Mi
+  pdb:
+    enabled: false
+    minAvailable: 1
+  startupProbe:
+    failureThreshold: 30
+    periodSeconds: 5
+    timeoutSeconds: 5
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+  livenessProbe:
+    initialDelaySeconds: 15
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------
+# Optional non-root Nginx edge Deployment (alternative or front to Ingress)
+# ---------------------------------------------------------------------------
+edge:
+  enabled: false
+  image:
+    repository: llm-dev-kit-edge
+    tag: ""
+    pullPolicy: ""
+  replicaCount: 1
+  port: 8080
+  service:
+    type: ClusterIP
+    port: 8080
+    annotations: {}
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 128Mi
+  podAnnotations: {}
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------
+# Ingress (replaces Nginx gateway routing; keeps SSE streaming unbuffered)
+# ---------------------------------------------------------------------------
+ingress:
+  enabled: true
+  className: "nginx"
+  annotations:
+    nginx.ingress.kubernetes.io/proxy-buffering: "off"
+    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    nginx.ingress.kubernetes.io/proxy-body-size: "64m"
+    nginx.ingress.kubernetes.io/proxy-http-version: "1.1"
+  hosts:
+    - host: llm-dev-kit.local
+      paths: []
+  tls: []
+  # Example TLS config:
+  # tls:
+  #   - secretName: llm-dev-kit-tls
+  #     hosts:
+  #       - llm-dev-kit.example.com
+
+# ---------------------------------------------------------------------------
+# Postgres 16 + pgvector (bundled StatefulSet OR external managed Postgres)
+# ---------------------------------------------------------------------------
+postgres:
+  enabled: true
+  image:
+    repository: pgvector/pgvector
+    tag: "0.8.1-pg16"
+    pullPolicy: IfNotPresent
+  database: llm_dev_kit
+  user: postgres
+  port: 5432
+  persistence:
+    enabled: true
+    storageClassName: ""
+    size: 10Gi
+    accessModes:
+      - ReadWriteOnce
+  resources:
+    requests:
+      cpu: 250m
+      memory: 256Mi
+    limits:
+      cpu: "2"
+      memory: 2048Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# Used when postgres.enabled is false (for NetworkPolicies & wait initContainer).
+externalPostgres:
+  host: ""
+  port: 5432
+  # Optional egress CIDRs for NetworkPolicy when using external Postgres.
+  egressCidrs: []
+
+# ---------------------------------------------------------------------------
+# Redis (optional bundled Deployment OR external managed Redis)
+# ---------------------------------------------------------------------------
+redis:
+  enabled: true
+  image:
+    repository: redis
+    tag: "7.4.11-alpine"
+    pullPolicy: IfNotPresent
+  port: 6379
+  resources:
+    requests:
+      cpu: 100m
+      memory: 64Mi
+    limits:
+      cpu: 500m
+      memory: 512Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+externalRedis:
+  # Set enabled: true when postgres-backed stack should mount REDIS_URL from
+  # the Secret while redis.enabled is false.
+  enabled: false
+  port: 6379
+  egressCidrs: []
+
+# ---------------------------------------------------------------------------
+# Ollama (external URL by default, OR optional in-cluster GPU StatefulSet)
+# ---------------------------------------------------------------------------
+ollama:
+  enabled: false
+  # External Ollama endpoint used when ollama.enabled is false.
+  externalUrl: "http://host.docker.internal:11434"
+  # Optional egress CIDRs (and port) allowed by NetworkPolicy for external Ollama.
+  egressCidrs: []
+  egressPort: 11434
+  image:
+    repository: ollama/ollama
+    tag: "0.32.14"
+    pullPolicy: IfNotPresent
+  port: 11434
+  persistence:
+    enabled: true
+    storageClassName: ""
+    size: 20Gi
+    accessModes:
+      - ReadWriteOnce
+  resources:
+    requests:
+      cpu: "1"
+      memory: 1Gi
+    limits:
+      cpu: "4"
+      memory: 6Gi
+  # Example GPU configuration:
+  #   resources:
+  #     limits:
+  #       nvidia.com/gpu: "1"
+  #   nodeSelector:
+  #     accelerator: nvidia
+  #   tolerations:
+  #     - key: nvidia.com/gpu
+  #       operator: Exists
+  #       effect: NoSchedule
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------
+# Optional MCP server (stdio service; disabled by default)
+# ---------------------------------------------------------------------------
+mcp:
+  enabled: false
+  image:
+    repository: llm-dev-kit-mcp-service
+    tag: ""
+    pullPolicy: ""
+  # Secret containing LDK_API_KEY (never placed in values.yaml).
+  existingSecret: ""
+  resources:
+    requests:
+      cpu: 100m
+      memory: 128Mi
+    limits:
+      cpu: 500m
+      memory: 256Mi
+  nodeSelector: {}
+  tolerations: []
+  affinity: {}
+
+# ---------------------------------------------------------------------------
+# NetworkPolicies (default-deny egress & ingress; sovereign mode boundary)
+# ---------------------------------------------------------------------------
+networkPolicy:
+  enabled: true
+  # Namespace selector matching your Ingress controller (empty allows any namespace
+  # to reach web:3000 and core-api:8030 on Ingress routes when ingress.enabled=true).
+  ingressControllerNamespaceSelector:
+    kubernetes.io/metadata.name: ingress-nginx
+  # Namespace selector matching CoreDNS for UDP/TCP 53 egress.
+  dnsNamespaceSelector:
+    kubernetes.io/metadata.name: kube-system
+  # Only takes effect when sovereignMode is false. Grants model-gateway TCP 443
+  # egress to reach cloud model APIs.
+  allowCloudEgress: false
+  # Optional CIDR allow-list for cloud egress (defaults to 0.0.0.0/0 when empty).
+  cloudEgressCidrs: []

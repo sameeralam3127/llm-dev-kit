@@ -1,0 +1,41 @@
+{{- if .Values.coreApi.pdb.enabled -}}
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "core-api") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "core-api") | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.coreApi.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "core-api") | nindent 6 }}
+{{- end }}
+{{- if .Values.web.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "web") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "web") | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.web.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "web") | nindent 6 }}
+{{- end }}
+{{- if .Values.modelGateway.pdb.enabled }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "llm-dev-kit.componentName" (dict "root" . "component" "model-gateway") }}
+  labels:
+    {{- include "llm-dev-kit.componentLabels" (dict "root" . "component" "model-gateway") | nindent 4 }}
+spec:
+  minAvailable: {{ .Values.modelGateway.pdb.minAvailable }}
+  selector:
+    matchLabels:
+      {{- include "llm-dev-kit.componentSelectorLabels" (dict "root" . "component" "model-gateway") | nindent 6 }}
+{{- end }}

@@ -390,3 +390,69 @@ jobs:
       - name: Stop
         if: always()
         run: docker compose down -v
+
+  # Lint and render deploy/helm/llm-dev-kit across default, external-state,
+  # edge, GPU Ollama, and cloud-egress profiles.
+  helm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Helm
+        run: |
+          HELM_VERSION="v3.18.3"
+          curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" -o /tmp/helm.tgz
+          tar -xzf /tmp/helm.tgz -C /tmp
+          sudo mv /tmp/linux-amd64/helm /usr/local/bin/helm
+          rm -rf /tmp/helm.tgz /tmp/linux-amd64
+          helm version
+
+      - name: Helm lint and template matrix
+        run: |
+          helm lint deploy/helm/llm-dev-kit
+          helm template ldk deploy/helm/llm-dev-kit >/dev/null
+          helm template ldk deploy/helm/llm-dev-kit \
+            --set postgres.enabled=false \
+            --set externalPostgres.host=pg.example.internal \
+            --set redis.enabled=false \
+            --set externalRedis.enabled=true \
+            --set ollama.enabled=true \
+            --set edge.enabled=true \
+            --set mcp.enabled=true \
+            --set sovereignMode=false \
+            --set secrets.cloudExistingSecret=cloud-keys \
+            --set networkPolicy.allowCloudEgress=true >/dev/null
+          helm template ldk deploy/helm/llm-dev-kit \
+            --set ingress.enabled=false \
+            --set edge.enabled=true \
+            --set web.autoscaling.enabled=true >/dev/null
+
+  # Install the Helm chart into a throwaway kind cluster with the stub Ollama
+  # server, then verify migration, auth, PDF ingestion, SSE chat, sovereign
+  # refusal, zero secret env vars, and helm upgrade.
+  kind-smoke:
+    needs: helm
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install Helm and kind
+        run: |
+          HELM_VERSION="v3.18.3"
+          KIND_VERSION="v0.32.0"
+          curl -fsSL "https://get.helm.sh/helm-${HELM_VERSION}-linux-amd64.tar.gz" -o /tmp/helm.tgz
+          tar -xzf /tmp/helm.tgz -C /tmp
+          sudo mv /tmp/linux-amd64/helm /usr/local/bin/helm
+          rm -rf /tmp/helm.tgz /tmp/linux-amd64
+          curl -fsSL "https://kind.sigs.k8s.io/dl/${KIND_VERSION}/kind-linux-amd64" -o /tmp/kind
+          chmod +x /tmp/kind
+          sudo mv /tmp/kind /usr/local/bin/kind
+          helm version
+          kind version
+
+      - name: Install httpx for journey verification
+        run: python3 -m pip install --quiet httpx
+
+      - name: Run Helm kind smoke test
+        run: scripts/smoke-k8s.sh

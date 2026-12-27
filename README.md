@@ -111,6 +111,26 @@ Layer [`compose.cloud.yml`](compose.cloud.yml) (or
 [`deploy/compose.cloud.yml`](deploy/compose.cloud.yml)) only when explicitly
 enabling outbound egress for cloud providers.
 
+### Kubernetes (Helm)
+
+Deploy the hardened v3 stack on Kubernetes using
+[`deploy/helm/llm-dev-kit`](deploy/helm/llm-dev-kit):
+
+```bash
+scripts/init-k8s-secrets.sh ldk llm-dev-kit
+helm upgrade --install ldk deploy/helm/llm-dev-kit \
+  --namespace llm-dev-kit \
+  --set config.publicUrl=https://llm.example.com \
+  --set 'ingress.hosts[0].host=llm.example.com' \
+  --wait
+```
+
+Secrets stay in Kubernetes Secrets mounted under `/run/secrets/`, default
+`NetworkPolicy` rules enforce sovereign-mode egress isolation, and HPAs scale
+`core-api` and `ingest-worker`. See
+[`docs/deploy/kubernetes.md`](docs/deploy/kubernetes.md) for upgrades, managed
+Postgres/Redis, GPU Ollama, and `scripts/smoke-k8s.sh`.
+
 ### First-run setup
 
 1. Open <http://localhost:8080> and issue a one-time, email-bound admin setup
@@ -408,8 +428,8 @@ npm run dev                               # http://localhost:3000
 
 CI runs `python`, `dependency-audit`, `web`, `images` (all 10 images with size
 budgets, Trivy `HIGH`/`CRITICAL` gating, Syft SPDX SBOMs, and startup checks),
-`stack`, and `lite-stack` before `.github/workflows/publish.yml` pushes any
-multi-arch image.
+`stack`, `lite-stack`, `helm`, and `kind-smoke` before `.github/workflows/publish.yml`
+pushes any multi-arch image.
 
 ### Releases and supply chain
 
@@ -454,6 +474,7 @@ vulnerability privately.
 | Guide | What it covers |
 | --- | --- |
 | [docs/setup.md](docs/setup.md) | Step-by-step installation and troubleshooting |
+| [docs/deploy/kubernetes.md](docs/deploy/kubernetes.md) | Kubernetes deployment with Helm, secrets, NetworkPolicies, and scaling |
 | [docs/usage.md](docs/usage.md) | Documents, chat, sharing, and team usage |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | v1 and v3 architecture, data flows, and published images |
 | [docs/PRIVACY.md](docs/PRIVACY.md) | Sovereign mode, telemetry kill list, and data inventory |

@@ -27,6 +27,7 @@ import type {
   UpdateFolderInput,
 } from '@/lib/validations/chat'
 import type { UpdateSsoProviderInput } from '@/lib/validations/sso'
+import type { BrandingSettingsDTO, UpdateBrandingInput } from '@/lib/validations/branding'
 import type { UpdatePluginSettingInput } from '@/lib/validations/plugins'
 import type {
   InstallMarketplacePluginInput,
@@ -320,6 +321,28 @@ export const api = {
       return request('/api/admin/documents/jobs', { signal })
     },
 
+    branding(signal?: AbortSignal): Promise<BrandingSettingsDTO> {
+      return request('/api/admin/branding', { signal })
+    },
+
+    updateBranding(input: UpdateBrandingInput): Promise<BrandingSettingsDTO> {
+      return request('/api/admin/branding', { method: 'PUT', body: JSON.stringify(input) })
+    },
+
+    resetBranding(): Promise<BrandingSettingsDTO> {
+      return request('/api/admin/branding', { method: 'DELETE' })
+    },
+
+    uploadBrandingLogo(file: File): Promise<BrandingSettingsDTO> {
+      const form = new FormData()
+      form.append('file', file)
+      return request('/api/admin/branding/logo', { method: 'PUT', body: form })
+    },
+
+    removeBrandingLogo(): Promise<BrandingSettingsDTO> {
+      return request('/api/admin/branding/logo', { method: 'DELETE' })
+    },
+
     plugins(signal?: AbortSignal): Promise<PluginInventory> {
       return request('/api/admin/plugins', { signal })
     },
@@ -417,6 +440,7 @@ export const queryKeys = {
   adminHealth: () => ['admin', 'health'] as const,
   adminOverview: () => ['admin', 'overview'] as const,
   adminSso: () => ['admin', 'sso'] as const,
+  adminBranding: () => ['admin', 'branding'] as const,
   adminApiKeys: () => ['admin', 'api-keys'] as const,
   adminDocuments: () => ['admin', 'documents'] as const,
   adminJobs: () => ['admin', 'documents', 'jobs'] as const,

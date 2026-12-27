@@ -22,6 +22,8 @@ export const AUDIT_ACTIONS = [
   'document.index_cleared',
   'cache.cleared',
   'sso.provider_updated',
+  'branding.updated',
+  'branding.reset',
   'observability.message_viewed',
   'rate_limit.updated',
   'chat.completed',

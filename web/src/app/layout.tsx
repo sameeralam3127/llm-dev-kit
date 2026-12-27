@@ -8,8 +8,8 @@ import { getBranding } from '@/server/branding'
 
 import './globals.css'
 
-export function generateMetadata(): Metadata {
-  const branding = getBranding()
+export async function generateMetadata(): Promise<Metadata> {
+  const branding = await getBranding()
   const icons: Metadata['icons'] = branding.logoUrl
     ? {
         icon: branding.logoUrl,
@@ -51,7 +51,7 @@ export default async function RootLayout({
   // Set by middleware.ts with the Content-Security-Policy; reading it renders
   // every page per request, which a nonce-based policy needs anyway.
   const nonce = (await headers()).get('x-nonce') ?? undefined
-  const branding = getBranding()
+  const branding = await getBranding()
   const accentStyle = brandingAccentStyle(branding.accent)
   return (
     // suppressHydrationWarning: next-themes sets the class on <html> before

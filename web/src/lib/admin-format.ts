@@ -34,6 +34,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   'document.index_cleared': 'Cleared the document index',
   'cache.cleared': 'Cleared cached answers',
   'sso.provider_updated': 'Updated SSO settings',
+  'branding.updated': 'Updated branding',
+  'branding.reset': 'Reset branding to defaults',
   'observability.message_viewed': 'Viewed an answer',
   'rate_limit.updated': 'Updated rate limits',
   'chat.completed': 'Completed a chat',
@@ -51,6 +53,7 @@ export const AUDIT_FILTERS = [
   { prefix: 'document.', label: 'Documents' },
   { prefix: 'cache.', label: 'Cache' },
   { prefix: 'sso.', label: 'SSO' },
+  { prefix: 'branding.', label: 'Branding' },
   { prefix: 'rate_limit.', label: 'Rate limits' },
   { prefix: 'chat.', label: 'Chats' },
   { prefix: 'plugin.', label: 'Plugins' },
@@ -88,6 +91,12 @@ export function describeAudit(event: Pick<AuditEventDTO, 'action' | 'detail'>): 
       return plural(num(d['cleared']), 'cached answer')
     case 'sso.provider_updated':
       return d['enabled'] === true ? 'Enabled' : 'Disabled'
+    case 'branding.updated': {
+      const fields = Array.isArray(d['fields']) ? d['fields'].map(String) : []
+      return fields.length > 0 ? `Updated ${fields.join(', ')}` : 'Saved branding'
+    }
+    case 'branding.reset':
+      return 'Restored environment defaults'
     case 'rate_limit.updated':
       return Object.keys(d).join(', ')
     case 'chat.completed': {

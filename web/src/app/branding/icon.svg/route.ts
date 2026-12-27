@@ -4,11 +4,11 @@ import { getBranding } from '@/server/branding'
 export const dynamic = 'force-dynamic'
 
 /**
- * Dynamic SVG favicon reflecting `APP_ACCENT_COLOR` when no custom
- * `APP_LOGO_URL` is configured. Unchanged installs keep using `src/app/icon.svg`.
+ * Dynamic SVG favicon reflecting the active accent colour when no custom logo
+ * is configured. Unchanged installs keep using `src/app/icon.svg`.
  */
-export function GET() {
-  const branding = getBranding()
+export async function GET() {
+  const branding = await getBranding()
   const svg = buildBrandIconSvg(branding.accent?.light.primaryHex)
   return new Response(svg, {
     headers: {

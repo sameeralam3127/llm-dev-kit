@@ -36,7 +36,7 @@ export default async function SharedChatPage({ params }: PageProps) {
   // by design: neither should confirm that a chat exists.
   if (!chat) notFound()
 
-  const { appName } = getBranding()
+  const { appName } = await getBranding()
 
   return (
     <div className="chat-ambient relative isolate flex min-h-dvh flex-col bg-background">

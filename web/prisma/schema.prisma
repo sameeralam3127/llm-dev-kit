@@ -312,6 +312,23 @@ model RateLimitConfig {
   updatedAt     DateTime @updatedAt
 }
 
+/// Instance branding overrides managed from Admin -> Branding. Absent rows
+/// (or null fields) fall back to environment variables, then built-in defaults.
+model BrandingConfig {
+  /// Singleton row id: "default".
+  id            String   @id @default("default")
+  appName       String?
+  tagline       String?
+  assistantName String?
+  logoUrl       String?
+  /// Optional uploaded raster logo (base64), served from /branding/logo.
+  logoData      String?
+  /// MIME type of `logoData` ("image/png", "image/jpeg", or "image/webp").
+  logoMime      String?
+  accentColor   String?
+  updatedAt     DateTime @updatedAt
+}
+
 /// Cluster-shared plugin state managed from the admin console. Non-secret
 /// settings only: secrets stay in environment/Docker secrets.
 model PluginSetting {

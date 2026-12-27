@@ -42,6 +42,7 @@ export const ROUTES = {
   adminApiKeys: '/admin/api-keys',
   adminDocuments: '/admin/documents',
   adminSso: '/admin/sso',
+  adminBranding: '/admin/branding',
   adminSystem: '/admin/system',
   adminMarketplace: '/admin/marketplace',
   adminAudit: '/admin/audit',

@@ -4,8 +4,8 @@ import { BrandMark } from '@/components/brand/brand-mark'
 import { PageBackdrop } from '@/components/brand/page-backdrop'
 import { getBranding } from '@/server/branding'
 
-export default function AuthLayout({ children }: { children: React.ReactNode }) {
-  const { appName, tagline } = getBranding()
+export default async function AuthLayout({ children }: { children: React.ReactNode }) {
+  const { appName, tagline } = await getBranding()
   return (
     <div className="chat-ambient relative isolate flex min-h-dvh flex-col items-center justify-center overflow-hidden px-4 py-10">
       <PageBackdrop />

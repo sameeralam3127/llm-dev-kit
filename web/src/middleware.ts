@@ -17,6 +17,7 @@ const PUBLIC_PREFIXES = [
   '/login',
   '/register',
   '/share',
+  '/branding',
   '/api/auth',
   '/.well-known',
   '/api/identity',

@@ -7,8 +7,8 @@ import { ROUTES } from '@/lib/constants'
 import { adminPageUser } from '@/server/admin-page'
 import { getBranding } from '@/server/branding'
 
-export function generateMetadata(): Metadata {
-  const { appName } = getBranding()
+export async function generateMetadata(): Promise<Metadata> {
+  const { appName } = await getBranding()
   return { title: { default: 'Admin', template: `%s · Admin · ${appName}` } }
 }
 export const dynamic = 'force-dynamic'

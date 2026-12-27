@@ -48,6 +48,25 @@ export const DEFAULT_BRANDING: Branding = {
   accent: null,
 }
 
+/** Curated accessible accent presets, all passing light (>= 4.5:1) and dark (>= 3.0:1 raw, lifted to >= 4.5:1). */
+export const ACCENT_PRESETS = [
+  { label: 'Default blue', hex: '#2561ef' },
+  { label: 'Indigo', hex: '#4f46e5' },
+  { label: 'Violet', hex: '#7c3aed' },
+  { label: 'Emerald', hex: '#047857' },
+  { label: 'Teal', hex: '#0f766e' },
+  { label: 'Rose', hex: '#e11d48' },
+  { label: 'Amber', hex: '#b45309' },
+] as const
+
+export const BRANDING_LOGO_MAX_BYTES = 256 * 1024
+export const BRANDING_LOGO_ALLOWED_MIMES = [
+  'image/png',
+  'image/jpeg',
+  'image/webp',
+] as const
+export type BrandingLogoMime = (typeof BRANDING_LOGO_ALLOWED_MIMES)[number]
+
 /**
  * Theme surface anchors matching `src/app/globals.css`:
  * - light `--background: 220 20% 99%` -> `#fcfcfd`

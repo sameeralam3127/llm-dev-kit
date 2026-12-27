@@ -1,6 +1,7 @@
 'use client'
 
 import { useBranding } from '@/components/brand/branding-provider'
+import { sanitizeLogoUrl } from '@/lib/branding'
 import { cn } from '@/lib/utils'
 
 // Box sizes match the previous tile so surrounding layouts don't shift.
@@ -25,15 +26,16 @@ interface BrandMarkProps {
 export function BrandMark({ size = 'md', className }: BrandMarkProps) {
   const { logoUrl, accent } = useBranding()
   const { box, mark } = SIZES[size]
+  const safeLogoUrl = logoUrl ? sanitizeLogoUrl(logoUrl) : null
 
-  if (logoUrl) {
+  if (safeLogoUrl) {
     return (
       <span
         aria-hidden="true"
         className={cn('inline-flex shrink-0 items-center justify-center', box, className)}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={logoUrl} alt="" className={cn(mark, 'object-contain')} />
+        <img src={safeLogoUrl} alt="" className={cn(mark, 'object-contain')} />
       </span>
     )
   }

@@ -312,16 +312,31 @@ export function brandingAccentStyle(accent: AccentTheme | null): string | null {
  * Rejects `javascript:`, `data:`, and other non-image/active schemes.
  */
 export function isSafeLogoUrl(raw: string): boolean {
+  return sanitizeLogoUrl(raw) !== null
+}
+
+/**
+ * Reconstructs a safe logo URL from a root-relative path or http(s) URL,
+ * returning `null` for protocol-relative URLs, control chars, or unsafe schemes.
+ */
+export function sanitizeLogoUrl(raw: string): string | null {
   const value = raw.trim()
-  if (!value || /[\s\u0000-\u001f]/.test(value)) return false
+  if (!value || /[\s\u0000-\u001f]/.test(value)) return null
   if (value.startsWith('/')) {
-    return !value.startsWith('//')
+    if (value.startsWith('//')) return null
+    try {
+      const parsed = new URL(value, 'https://example.invalid')
+      if (parsed.origin !== 'https://example.invalid') return null
+      return `${parsed.pathname}${parsed.search}${parsed.hash}`
+    } catch {
+      return null
+    }
   }
   try {
     const parsed = new URL(value)
-    return parsed.protocol === 'https:' || parsed.protocol === 'http:'
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:' ? parsed.href : null
   } catch {
-    return false
+    return null
   }
 }
 

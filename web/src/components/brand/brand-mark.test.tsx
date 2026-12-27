@@ -40,4 +40,14 @@ describe('BrandMark', () => {
     expect(img).not.toBeNull()
     expect(img?.getAttribute('src')).toBe('/brand/acme.svg')
   })
+
+  it('falls back to the default SVG mark for unsafe logo URLs', () => {
+    const { container } = render(
+      <BrandingProvider value={{ ...DEFAULT_BRANDING, logoUrl: 'javascript:alert(1)' }}>
+        <BrandMark />
+      </BrandingProvider>,
+    )
+    expect(container.querySelector('img')).toBeNull()
+    expect(container.querySelector('svg')).not.toBeNull()
+  })
 })

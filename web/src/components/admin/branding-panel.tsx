@@ -30,7 +30,6 @@ import {
   checkAccentContrast,
   isSafeLogoUrl,
   resolveAccentTheme,
-  sanitizeLogoUrl,
 } from '@/lib/branding'
 import { cn } from '@/lib/utils'
 import type { BrandingSettingsDTO } from '@/lib/validations/branding'
@@ -77,7 +76,7 @@ export function BrandingPanel({ initial }: { initial: BrandingSettingsDTO }) {
 
   const previewLogoUrl =
     settings.overrides.uploadedLogoUrl ??
-    (trimmedLogo ? sanitizeLogoUrl(trimmedLogo) : null) ??
+    settings.overrides.logoUrl ??
     settings.defaults.logoUrl
 
   const previewBranding: Branding = {

@@ -1,8 +1,20 @@
 'use client'
 
 import { format } from 'date-fns'
+import { ScrollText } from 'lucide-react'
 import * as React from 'react'
 
+import {
+  AdminTableShell,
+  EmptyState,
+  ErrorBanner,
+  TABLE_BODY_CLASS,
+  TABLE_HEAD_CLASS,
+  TABLE_TD_CLASS,
+  TABLE_TH_CLASS,
+  TABLE_TR_CLASS,
+  TableSkeleton,
+} from '@/components/admin/admin-primitives'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useAuditLog } from '@/hooks/use-admin'
@@ -14,10 +26,10 @@ export function AuditPanel() {
   const events = log.data?.pages.flatMap((page) => page.events) ?? []
 
   return (
-    <section aria-label="Audit log" className="space-y-3">
+    <section aria-label="Audit log" className="space-y-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
         <Select value={prefix || 'all'} onValueChange={(value) => setPrefix(value === 'all' ? '' : value)}>
-          <SelectTrigger className="sm:w-44" aria-label="Filter by kind of action">
+          <SelectTrigger className="h-9 sm:w-48" aria-label="Filter by kind of action">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -29,62 +41,82 @@ export function AuditPanel() {
           </SelectContent>
         </Select>
         {log.data && (
-          <p className="text-xs text-muted-foreground sm:ml-auto">
+          <p className="text-xs tabular-nums text-muted-foreground sm:ml-auto">
             {events.length} {events.length === 1 ? 'entry' : 'entries'} shown, newest first
           </p>
         )}
       </div>
 
       {log.isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading the audit log…</p>
+        <TableSkeleton rows={6} columns={4} />
       ) : log.isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          Could not load the audit log: {log.error.message}
-        </p>
+        <ErrorBanner
+          title="Could not load the audit log"
+          message={log.error.message}
+          onRetry={() => void log.refetch()}
+        />
       ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card">
+        <AdminTableShell>
           <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+            <thead className={TABLE_HEAD_CLASS}>
               <tr>
-                <th scope="col" className="px-3 py-2 font-medium">When</th>
-                <th scope="col" className="px-3 py-2 font-medium">Who</th>
-                <th scope="col" className="px-3 py-2 font-medium">Action</th>
-                <th scope="col" className="px-3 py-2 font-medium">Details</th>
+                <th scope="col" className={TABLE_TH_CLASS}>When</th>
+                <th scope="col" className={TABLE_TH_CLASS}>Actor</th>
+                <th scope="col" className={TABLE_TH_CLASS}>Action</th>
+                <th scope="col" className={TABLE_TH_CLASS}>Details</th>
               </tr>
             </thead>
-            <tbody className="divide-y">
-              {events.length === 0 && (
+            <tbody className={TABLE_BODY_CLASS}>
+              {events.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="px-3 py-8 text-center text-sm text-muted-foreground">
-                    Nothing recorded yet. Role changes, key revocations, uploads and clears appear here.
+                  <td colSpan={4}>
+                    <EmptyState
+                      icon={ScrollText}
+                      title="No audit events yet"
+                      description="Role changes, key revocations, document uploads, branding edits, and clears are recorded here."
+                    />
                   </td>
                 </tr>
-              )}
-              {events.map((event) => (
-                <tr key={event.id}>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">
-                    <time dateTime={event.at}>{format(new Date(event.at), 'd MMM yyyy, HH:mm:ss')}</time>
-                  </td>
-                  <td className="px-3 py-2.5">{event.actorEmail ?? 'Unknown'}</td>
-                  <td className="px-3 py-2.5">
-                    <p className="font-medium">{AUDIT_ACTION_LABELS[event.action] ?? event.action}</p>
-                    {event.target && (
-                      <p className="max-w-[16rem] truncate font-mono text-xs text-muted-foreground">
-                        {event.target}
+              ) : (
+                events.map((event) => (
+                  <tr key={event.id} className={TABLE_TR_CLASS}>
+                    <td className={`${TABLE_TD_CLASS} whitespace-nowrap text-xs tabular-nums text-muted-foreground`}>
+                      <time dateTime={event.at}>
+                        {format(new Date(event.at), 'd MMM yyyy, HH:mm:ss')}
+                      </time>
+                    </td>
+                    <td className={`${TABLE_TD_CLASS} text-foreground`}>
+                      {event.actorEmail ?? 'Unknown'}
+                    </td>
+                    <td className={TABLE_TD_CLASS}>
+                      <p className="font-medium text-foreground">
+                        {AUDIT_ACTION_LABELS[event.action] ?? event.action}
                       </p>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5 text-muted-foreground">{describeAudit(event)}</td>
-                </tr>
-              ))}
+                      {event.target && (
+                        <p className="max-w-[18rem] truncate font-mono text-[11px] text-muted-foreground">
+                          {event.target}
+                        </p>
+                      )}
+                    </td>
+                    <td className={`${TABLE_TD_CLASS} text-xs text-muted-foreground`}>
+                      {describeAudit(event)}
+                    </td>
+                  </tr>
+                ))
+              )}
             </tbody>
           </table>
-        </div>
+        </AdminTableShell>
       )}
 
       {log.hasNextPage && (
-        <div className="flex justify-center">
-          <Button variant="outline" size="sm" onClick={() => void log.fetchNextPage()} disabled={log.isFetchingNextPage}>
+        <div className="flex justify-center pt-1">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => void log.fetchNextPage()}
+            disabled={log.isFetchingNextPage}
+          >
             {log.isFetchingNextPage ? 'Loading…' : 'Load older entries'}
           </Button>
         </div>

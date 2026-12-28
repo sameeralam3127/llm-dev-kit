@@ -1,9 +1,21 @@
 'use client'
 
 import { format, formatDistanceToNow } from 'date-fns'
-import { Search } from 'lucide-react'
+import { KeyRound, Search } from 'lucide-react'
 import * as React from 'react'
 
+import {
+  AdminTableShell,
+  EmptyState,
+  ErrorBanner,
+  TABLE_BODY_CLASS,
+  TABLE_HEAD_CLASS,
+  TABLE_TD_CLASS,
+  TABLE_TH_CLASS,
+  TABLE_TR_CLASS,
+  TableSkeleton,
+} from '@/components/admin/admin-primitives'
+import { StatusLabel } from '@/components/admin/status'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -14,7 +26,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -43,21 +54,24 @@ export function AdminApiKeysPanel() {
   )
 
   return (
-    <section aria-label="API keys" className="space-y-3">
+    <section aria-label="API keys" className="space-y-4">
       <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
-        <div className="relative sm:w-72">
-          <Search className="pointer-events-none absolute left-2.5 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
+        <div className="relative sm:w-80">
+          <Search
+            className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground"
+            aria-hidden="true"
+          />
           <Input
             type="search"
             value={query}
             onChange={(event) => setQuery(event.target.value)}
-            placeholder="Search by key, prefix or owner"
+            placeholder="Search by key, prefix, or owner…"
             aria-label="Search API keys"
-            className="pl-8"
+            className="h-9 pl-9 text-sm"
           />
         </div>
         <Select value={state} onValueChange={(value) => setState(value as StateFilter)}>
-          <SelectTrigger className="sm:w-36" aria-label="Filter by state">
+          <SelectTrigger className="h-9 sm:w-36" aria-label="Filter by state">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
@@ -67,89 +81,99 @@ export function AdminApiKeysPanel() {
           </SelectContent>
         </Select>
         {keys.data && (
-          <p className="text-xs text-muted-foreground sm:ml-auto">
+          <p className="text-xs tabular-nums text-muted-foreground sm:ml-auto">
             {all.filter((key) => !key.revokedAt).length} active of {all.length}
           </p>
         )}
       </div>
 
       {keys.isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading keys…</p>
+        <TableSkeleton rows={5} columns={6} />
       ) : keys.isError ? (
-        <p role="alert" className="text-sm text-destructive">
-          Could not load API keys: {keys.error.message}
-        </p>
+        <ErrorBanner
+          title="Could not load API keys"
+          message={keys.error.message}
+          onRetry={() => void keys.refetch()}
+        />
       ) : (
-        <div className="overflow-x-auto rounded-lg border bg-card">
+        <AdminTableShell>
           <table className="w-full text-sm">
-            <thead className="bg-muted/50 text-left text-xs uppercase tracking-wide text-muted-foreground">
+            <thead className={TABLE_HEAD_CLASS}>
               <tr>
-                <th scope="col" className="px-3 py-2 font-medium">Key</th>
-                <th scope="col" className="px-3 py-2 font-medium">Owner</th>
-                <th scope="col" className="px-3 py-2 font-medium">Created</th>
-                <th scope="col" className="px-3 py-2 font-medium">Last used</th>
-                <th scope="col" className="px-3 py-2 font-medium">State</th>
-                <th scope="col" className="px-3 py-2">
+                <th scope="col" className={TABLE_TH_CLASS}>Key</th>
+                <th scope="col" className={TABLE_TH_CLASS}>Owner</th>
+                <th scope="col" className={TABLE_TH_CLASS}>Created</th>
+                <th scope="col" className={TABLE_TH_CLASS}>Last used</th>
+                <th scope="col" className={TABLE_TH_CLASS}>Status</th>
+                <th scope="col" className={TABLE_TH_CLASS}>
                   <span className="sr-only">Actions</span>
                 </th>
               </tr>
             </thead>
-            <tbody className="divide-y">
-              {shown.length === 0 && (
+            <tbody className={TABLE_BODY_CLASS}>
+              {shown.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-3 py-8 text-center text-sm text-muted-foreground">
-                    {all.length === 0 ? 'Nobody has created an API key yet.' : 'No keys match.'}
+                  <td colSpan={6}>
+                    <EmptyState
+                      icon={KeyRound}
+                      title={all.length === 0 ? 'No API keys yet' : 'No keys match'}
+                      description={
+                        all.length === 0
+                          ? 'Users can generate personal API keys from the account menu.'
+                          : 'Try adjusting your search query or state filter.'
+                      }
+                    />
                   </td>
                 </tr>
+              ) : (
+                shown.map((key) => (
+                  <tr key={key.id} className={TABLE_TR_CLASS}>
+                    <td className={TABLE_TD_CLASS}>
+                      <p className="font-medium text-foreground">{key.name}</p>
+                      <p className="font-mono text-xs text-muted-foreground">{key.prefix}…</p>
+                    </td>
+                    <td className={TABLE_TD_CLASS}>
+                      <p className="text-foreground">{key.owner.name ?? key.owner.email}</p>
+                      {key.owner.name && (
+                        <p className="text-xs text-muted-foreground">{key.owner.email}</p>
+                      )}
+                    </td>
+                    <td className={`${TABLE_TD_CLASS} whitespace-nowrap text-xs tabular-nums text-muted-foreground`}>
+                      {format(new Date(key.createdAt), 'd MMM yyyy')}
+                    </td>
+                    <td className={`${TABLE_TD_CLASS} whitespace-nowrap text-xs text-muted-foreground`}>
+                      {key.lastUsedAt
+                        ? formatDistanceToNow(new Date(key.lastUsedAt), { addSuffix: true })
+                        : 'Never'}
+                    </td>
+                    <td className={TABLE_TD_CLASS}>
+                      {key.revokedAt ? (
+                        <StatusLabel
+                          status="off"
+                          label={`Revoked ${format(new Date(key.revokedAt), 'd MMM')}`}
+                        />
+                      ) : (
+                        <StatusLabel status="ok" label="Active" />
+                      )}
+                    </td>
+                    <td className={`${TABLE_TD_CLASS} text-right`}>
+                      {!key.revokedAt && (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          className="h-8 text-xs text-destructive hover:bg-destructive/10 hover:text-destructive"
+                          onClick={() => setConfirming(key)}
+                        >
+                          Revoke
+                        </Button>
+                      )}
+                    </td>
+                  </tr>
+                ))
               )}
-              {shown.map((key) => (
-                <tr key={key.id}>
-                  <td className="px-3 py-2.5">
-                    <p className="font-medium">{key.name}</p>
-                    <p className="font-mono text-xs text-muted-foreground">{key.prefix}…</p>
-                  </td>
-                  <td className="px-3 py-2.5">
-                    <p>{key.owner.name ?? key.owner.email}</p>
-                    {key.owner.name && (
-                      <p className="text-xs text-muted-foreground">{key.owner.email}</p>
-                    )}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">
-                    {format(new Date(key.createdAt), 'd MMM yyyy')}
-                  </td>
-                  <td className="whitespace-nowrap px-3 py-2.5 text-muted-foreground">
-                    {key.lastUsedAt
-                      ? formatDistanceToNow(new Date(key.lastUsedAt), { addSuffix: true })
-                      : 'Never'}
-                  </td>
-                  <td className="px-3 py-2.5">
-                    {key.revokedAt ? (
-                      <Badge variant="secondary" className="font-normal">
-                        Revoked {format(new Date(key.revokedAt), 'd MMM')}
-                      </Badge>
-                    ) : (
-                      <Badge variant="outline" className="font-normal">
-                        Active
-                      </Badge>
-                    )}
-                  </td>
-                  <td className="px-3 py-2.5 text-right">
-                    {!key.revokedAt && (
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        className="text-destructive hover:text-destructive"
-                        onClick={() => setConfirming(key)}
-                      >
-                        Revoke
-                      </Button>
-                    )}
-                  </td>
-                </tr>
-              ))}
             </tbody>
           </table>
-        </div>
+        </AdminTableShell>
       )}
 
       <AlertDialog open={confirming !== null} onOpenChange={(open) => !open && setConfirming(null)}>

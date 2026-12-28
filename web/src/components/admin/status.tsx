@@ -5,21 +5,21 @@ export const STATUS: Record<CheckStatus, { label: string; dot: string; pill: str
   ok: {
     label: 'OK',
     dot: 'bg-emerald-500',
-    pill: 'border-emerald-500/20 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
+    pill: 'border-emerald-500/25 bg-emerald-500/10 text-emerald-700 dark:text-emerald-400',
   },
   degraded: {
     label: 'Degraded',
     dot: 'bg-amber-500',
-    pill: 'border-amber-500/25 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+    pill: 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400',
   },
   down: {
     label: 'Down',
     dot: 'bg-red-500',
-    pill: 'border-red-500/25 bg-red-500/10 text-red-700 dark:text-red-400',
+    pill: 'border-red-500/30 bg-red-500/10 text-red-700 dark:text-red-400',
   },
   off: {
     label: 'Off',
-    dot: 'bg-muted-foreground/40',
+    dot: 'bg-muted-foreground/45',
     pill: 'border-border/80 bg-muted/60 text-muted-foreground',
   },
 }
@@ -38,12 +38,15 @@ export function StatusLabel({
   return (
     <span
       className={cn(
-        'inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium',
+        'inline-flex shrink-0 items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] font-medium leading-4 whitespace-nowrap',
         STATUS[status].pill,
         className,
       )}
     >
-      <span aria-hidden="true" className={cn('size-1.5 rounded-full', STATUS[status].dot)} />
+      <span
+        aria-hidden="true"
+        className={cn('size-1.5 shrink-0 rounded-full', STATUS[status].dot)}
+      />
       {label ?? STATUS[status].label}
     </span>
   )

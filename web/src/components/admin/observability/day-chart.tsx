@@ -31,7 +31,8 @@ export function DayChart({
   return (
     <div className="relative">
       <div className="relative" style={{ height: CHART_HEIGHT }}>
-        <div aria-hidden="true" className="absolute inset-x-0 top-0 border-t border-dashed border-border" />
+        <div aria-hidden="true" className="absolute inset-x-0 top-0 border-t border-dashed border-border/80" />
+        <div aria-hidden="true" className="absolute inset-x-0 top-1/2 border-t border-dashed border-border/45" />
         <span
           aria-hidden="true"
           className="absolute -top-2 right-0 bg-card pl-1 text-[0.6875rem] tabular-nums text-muted-foreground"

@@ -4,7 +4,7 @@
  * web-migrate service runs once before web starts.
  */
 import { execFileSync, spawnSync } from 'node:child_process'
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { DatabaseSync } from 'node:sqlite'
@@ -89,6 +89,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
       '2_rate_limit_config',
       '3_plugin_settings_and_marketplace',
       '4_branding_config',
+      '5_chat_auto_title',
     ])
     expect(tables(path)).toEqual(expect.arrayContaining(['User', 'Chat', 'Message']))
   })
@@ -119,6 +120,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
       '2_rate_limit_config',
       '3_plugin_settings_and_marketplace',
       '4_branding_config',
+      '5_chat_auto_title',
     ])
     expect(query(path, 'SELECT id, email FROM "User"')).toEqual([{ id: 'u1', email: 'a@example.test' }])
     expect(
@@ -144,6 +146,7 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
       '2_rate_limit_config',
       '3_plugin_settings_and_marketplace',
       '4_branding_config',
+      '5_chat_auto_title',
     ])
   })
 
@@ -161,5 +164,35 @@ describe('prisma/migrate.mjs', { timeout: 120_000 }, () => {
     expect(result.output).toContain('data loss')
     expect(tables(path)).toContain('FutureFeature')
     expect(tables(path)).not.toContain('_prisma_migrations')
+  })
+
+  it('marks pre-existing non-default chat titles as user-set during 5_chat_auto_title', () => {
+    const { path } = newDatabase()
+    const db = new DatabaseSync(path)
+    const migrationSql = (name: string) =>
+      readFileSync(`prisma/migrations/${name}/migration.sql`, 'utf8')
+    for (const name of [
+      '0_init',
+      '1_v3_schema',
+      '2_rate_limit_config',
+      '3_plugin_settings_and_marketplace',
+      '4_branding_config',
+    ]) {
+      db.exec(migrationSql(name))
+    }
+    db.exec(`
+      INSERT INTO "User" (id, email, role, createdAt, updatedAt)
+        VALUES ('u1', 'a@example.test', 'user', 0, 0);
+      INSERT INTO "Chat" (id, userId, title, model, createdAt, updatedAt)
+        VALUES ('c-default', 'u1', 'New chat', 'llama3.1', 0, 0),
+               ('c-named', 'u1', 'Existing title', 'llama3.1', 0, 0);
+    `)
+    db.exec(migrationSql('5_chat_auto_title'))
+    db.close()
+
+    expect(query(path, 'SELECT id, autoTitle FROM "Chat" ORDER BY id')).toEqual([
+      { id: 'c-default', autoTitle: 1 },
+      { id: 'c-named', autoTitle: 0 },
+    ])
   })
 })

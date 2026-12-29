@@ -65,10 +65,12 @@ export function applyCompletedTurn(
   existing: ChatDetail | undefined,
   messages: ChatMessage[],
   nowIso: string,
+  title?: string,
 ): ChatDetail | undefined {
   if (!existing) return undefined
   return {
     ...existing,
+    ...(title !== undefined ? { title } : {}),
     updatedAt: nowIso,
     messageCount: messages.length,
     messages,
@@ -138,6 +140,7 @@ export function useChatStream({
       setMessages(optimisticMessages)
 
       let assistantId: string | null = null
+      let latestTitle: string | undefined
       let completedCleanly = false
       let latestSources: MessageSource[] = []
 
@@ -202,6 +205,7 @@ export function useChatStream({
           switch (event.type) {
             case 'meta': {
               assistantId = event.assistantMessageId
+              latestTitle = event.title
               setStatus('streaming')
               statusRef.current = 'streaming'
               // Swap optimistic ids for the persisted ones so later actions
@@ -291,7 +295,7 @@ export function useChatStream({
           const nowIso = new Date().toISOString()
           queryClient.setQueryData<ChatDetail | undefined>(
             queryKeys.chat(chatId),
-            (existing) => applyCompletedTurn(existing, messagesRef.current, nowIso),
+            (existing) => applyCompletedTurn(existing, messagesRef.current, nowIso, latestTitle),
           )
         } else {
           void queryClient.invalidateQueries({ queryKey: queryKeys.chat(chatId) })

@@ -126,6 +126,7 @@ export async function createChat(
     data: {
       userId,
       title: input.title ?? 'New chat',
+      autoTitle: input.title === undefined,
       model: input.model ?? getEnv().DEFAULT_MODEL,
       folderId: input.folderId ?? null,
       systemPrompt: input.systemPrompt ?? null,
@@ -166,7 +167,9 @@ export async function updateChat(
   const chat = await db.chat.update({
     where: { id: chatId },
     data: {
-      ...(input.title === undefined ? {} : { title: input.title }),
+      ...(input.title === undefined
+        ? {}
+        : { title: input.title, autoTitle: false }),
       ...(input.model === undefined ? {} : { model: input.model }),
       ...(input.folderId === undefined ? {} : { folderId: input.folderId }),
       ...(input.systemPrompt === undefined
@@ -413,10 +416,16 @@ async function writeTurn(
       select: { role: true, content: true },
     })
 
-    const title =
-      chat.title === 'New chat' && userMessageRow.role === 'user'
-        ? deriveTitle(userMessageRow.content)
-        : chat.title
+    const firstUserMessage = messages.find((m) => m.role === 'user')
+    const shouldAutoTitle =
+      chat.autoTitle &&
+      userMessageRow.role === 'user' &&
+      (input.intent === 'edit'
+        ? userMessageRow.id === firstUserMessage?.id
+        : input.intent === 'send' && chat.title === 'New chat')
+    const title = shouldAutoTitle
+      ? deriveTitle(userMessageRow.content)
+      : chat.title
 
     await tx.chat.update({
       where: { id: chat.id },

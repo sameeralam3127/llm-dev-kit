@@ -165,6 +165,9 @@ model Folder {
 model Chat {
   id           String    @id @default(cuid())
   title        String    @default("New chat")
+  /// True while the title is derived from the first user message rather than
+  /// set by the user, so editing that message re-derives the title.
+  autoTitle    Boolean   @default(true)
   /// Model id as understood by the provider, e.g. "llama3.1" or "openai/gpt-4o".
   model        String
   systemPrompt String?

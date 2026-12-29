@@ -53,6 +53,25 @@ describe('applyCompletedTurn', () => {
     })
   })
 
+  it('updates the title when the stream meta event supplies one', () => {
+    const existing: ChatDetail = {
+      id: 'c1',
+      title: 'Original question',
+      model: 'llama3.1',
+      pinned: false,
+      archived: false,
+      folderId: null,
+      shareId: null,
+      updatedAt: '2026-01-01T00:00:00.000Z',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      messageCount: 2,
+      systemPrompt: null,
+      messages: [],
+    }
+    const patched = applyCompletedTurn(existing, [], '2026-01-02T00:00:00.000Z', 'Edited question')
+    expect(patched?.title).toBe('Edited question')
+  })
+
   it('returns undefined when no cached chat exists', () => {
     expect(applyCompletedTurn(undefined, [], '2026-01-02T00:00:00.000Z')).toBeUndefined()
   })

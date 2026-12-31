@@ -65,6 +65,18 @@ export const DOCX_MIME =
 
 export const ALLOWED_DOCUMENT_ACCEPT = `application/pdf,.pdf,${DOCX_MIME},.docx`
 
+const PDF_MAGIC = [0x25, 0x50, 0x44, 0x46, 0x2d] as const // %PDF-
+const DOCX_MAGIC = [0x50, 0x4b, 0x03, 0x04] as const // PK\x03\x04
+const MAX_FILENAME_LENGTH = 200
+
+function hasPrefix(bytes: Uint8Array, prefix: readonly number[]): boolean {
+  if (bytes.length < prefix.length) return false
+  for (let i = 0; i < prefix.length; i += 1) {
+    if (bytes[i] !== prefix[i]) return false
+  }
+  return true
+}
+
 export function isAllowedDocumentFile(file: { type?: string; name: string }): boolean {
   const lower = file.name.toLowerCase()
   return (
@@ -73,6 +85,45 @@ export function isAllowedDocumentFile(file: { type?: string; name: string }): bo
     file.type === DOCX_MIME ||
     lower.endsWith('.docx')
   )
+}
+
+/**
+ * Inspect the leading file bytes to verify PDF (`%PDF-`) or DOCX (`PK\x03\x04`)
+ * magic signatures, matching the declared type/extension.
+ */
+export async function hasAllowedDocumentMagicBytes(file: {
+  type?: string
+  name: string
+  slice: (start?: number, end?: number) => Blob
+}): Promise<boolean> {
+  const lower = file.name.toLowerCase()
+  const looksPdf =
+    lower.endsWith('.pdf') || (!lower.endsWith('.docx') && file.type === 'application/pdf')
+  const looksDocx =
+    lower.endsWith('.docx') || (!lower.endsWith('.pdf') && file.type === DOCX_MIME)
+  if (!looksPdf && !looksDocx) return false
+  const bytes = new Uint8Array(await file.slice(0, 5).arrayBuffer())
+  if (looksPdf && hasPrefix(bytes, PDF_MAGIC)) return true
+  if (looksDocx && hasPrefix(bytes, DOCX_MAGIC)) return true
+  return false
+}
+
+/**
+ * Strip path separators, control/bidi characters, and markup delimiters from
+ * an uploaded document filename before storing, auditing, or forwarding it.
+ */
+export function sanitizeDocumentFilename(raw: string): string {
+  const base = raw.replaceAll('\\', '/').split('/').pop() ?? ''
+  const cleaned = base
+    .replace(/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069<>]+/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .replace(/^\.+/, '')
+  if (!cleaned) return 'document'
+  if (cleaned.length <= MAX_FILENAME_LENGTH) return cleaned
+  const dot = cleaned.lastIndexOf('.')
+  const ext = dot > 0 && cleaned.length - dot <= 10 ? cleaned.slice(dot) : ''
+  return `${cleaned.slice(0, MAX_FILENAME_LENGTH - ext.length).trim()}${ext}`
 }
 
 /** Converts a display name into a valid workspace slug. */

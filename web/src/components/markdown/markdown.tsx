@@ -21,14 +21,41 @@ const highlightPlugins = new WeakMap<object, RehypePlugins>()
 
 /** Anything not on this list is dropped, which kills `javascript:` payloads. */
 const SAFE_PROTOCOLS = new Set(['http:', 'https:', 'mailto:', 'tel:'])
+/** Images may only load over http(s) or same-origin relative paths. */
+const SAFE_IMAGE_PROTOCOLS = new Set(['http:', 'https:'])
+const URL_BASE = 'https://example.invalid'
 
-function sanitizeUrl(url: string): string {
+function sanitizeWithProtocols(url: string, allowed: ReadonlySet<string>): string {
+  const trimmed = url.trim()
+  if (!trimmed) return ''
+  // Reject protocol-relative and backslash-prefixed URLs (e.g. `//host`, `/\host`, `\\host`)
+  // that resolve to another origin when parsed against a base URL.
+  if (/^[/\\]{2}/.test(trimmed) || /^\/\\/.test(trimmed)) return ''
   try {
-    // Relative URLs resolve against the base and are always safe to keep.
-    const parsed = new URL(url, 'https://example.invalid')
-    return SAFE_PROTOCOLS.has(parsed.protocol) ? url : ''
+    const parsed = new URL(trimmed, URL_BASE)
+    return allowed.has(parsed.protocol) ? trimmed : ''
   } catch {
     return ''
+  }
+}
+
+export function sanitizeUrl(url: string): string {
+  return sanitizeWithProtocols(url, SAFE_PROTOCOLS)
+}
+
+export function sanitizeImageUrl(url: string): string {
+  return sanitizeWithProtocols(url, SAFE_IMAGE_PROTOCOLS)
+}
+
+function isExternalUrl(url: string): boolean {
+  try {
+    const parsed = new URL(url, URL_BASE)
+    return (
+      (parsed.protocol === 'http:' || parsed.protocol === 'https:') &&
+      parsed.origin !== URL_BASE
+    )
+  } catch {
+    return false
   }
 }
 
@@ -72,7 +99,7 @@ const components: Components = {
     const safeHref = href ? sanitizeUrl(href) : ''
     if (!safeHref) return <span>{children}</span>
 
-    const isExternal = /^https?:/i.test(safeHref)
+    const isExternal = isExternalUrl(safeHref)
     return (
       <a
         href={safeHref}
@@ -96,7 +123,7 @@ const components: Components = {
   },
 
   img({ src, alt, ...props }) {
-    const safeSrc = typeof src === 'string' ? sanitizeUrl(src) : ''
+    const safeSrc = typeof src === 'string' ? sanitizeImageUrl(src) : ''
     if (!safeSrc) return null
     // eslint-disable-next-line @next/next/no-img-element -- model output points at arbitrary hosts, which next/image cannot optimise
     return <img src={safeSrc} alt={alt ?? ''} loading="lazy" {...props} />

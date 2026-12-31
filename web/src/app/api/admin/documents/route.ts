@@ -1,7 +1,11 @@
 import { NextResponse } from 'next/server'
 
 import { LIMITS } from '@/lib/constants'
-import { chunkerSchema, isAllowedDocumentFile } from '@/lib/validations/documents'
+import {
+  chunkerSchema,
+  hasAllowedDocumentMagicBytes,
+  isAllowedDocumentFile,
+} from '@/lib/validations/documents'
 import { ApiError, badRequest, jsonError, requireAdmin, withErrorHandling } from '@/server/http'
 import { observeRoute, recordRateRejection } from '@/server/observability'
 import { clientIp, enforceRateLimit } from '@/server/rate-limit'
@@ -47,6 +51,9 @@ const upload = withErrorHandling(async (request: Request) => {
   if (!isAllowedDocumentFile(file)) throw badRequest('Only PDF and DOCX files can be indexed')
   if (file.size > LIMITS.uploadBytes) {
     throw badRequest(`The file is larger than ${LIMITS.uploadBytes / 1024 / 1024} MB`)
+  }
+  if (!(await hasAllowedDocumentMagicBytes(file))) {
+    throw badRequest('Only PDF and DOCX files can be indexed')
   }
   const rawChunker = form.get('chunker')
   let chunker: 'fixed' | 'recursive' | undefined

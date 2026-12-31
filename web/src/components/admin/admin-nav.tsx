@@ -125,20 +125,33 @@ export function AdminNav({
           collapsed ? 'justify-center px-2' : 'justify-between gap-2 px-4',
         )}
       >
-        <Link
-          href={ROUTES.admin}
-          onClick={onNavigate}
-          className={cn('flex min-w-0 items-center gap-2.5', collapsed && 'justify-center')}
-          title={collapsed ? `${appName} — Admin console` : undefined}
-        >
-          <BrandMark size="sm" />
-          {!collapsed && (
+        {collapsed ? (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Link
+                href={ROUTES.admin}
+                onClick={onNavigate}
+                className="flex min-w-0 items-center justify-center gap-2.5"
+              >
+                <BrandMark size="sm" />
+                <span className="sr-only">{appName} — Admin console</span>
+              </Link>
+            </TooltipTrigger>
+            <TooltipContent side="right">{appName} — Admin console</TooltipContent>
+          </Tooltip>
+        ) : (
+          <Link
+            href={ROUTES.admin}
+            onClick={onNavigate}
+            className="flex min-w-0 items-center gap-2.5"
+          >
+            <BrandMark size="sm" />
             <div className="min-w-0 leading-tight">
               <p className="truncate text-[0.9rem] font-semibold tracking-tight">{appName}</p>
               <p className="text-[11px] font-medium text-muted-foreground">Admin Console</p>
             </div>
-          )}
-        </Link>
+          </Link>
+        )}
 
         {!collapsed && onToggleCollapsed && (
           <Tooltip>

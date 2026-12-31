@@ -31,6 +31,7 @@ export interface ActiveKey {
 
 let active: { key: ActiveKey; expiresAt: number } | null = null
 let inflight: Promise<ActiveKey> | null = null
+let inflightId = 0
 
 /** The key to sign with now, creating or rotating one when needed. */
 export async function activeSigningKey(): Promise<ActiveKey> {
@@ -38,12 +39,13 @@ export async function activeSigningKey(): Promise<ActiveKey> {
   if (active && active.expiresAt > now) return active.key
   if (inflight) return inflight
 
+  const id = ++inflightId
   const load = loadActiveSigningKey(now)
   inflight = load
   try {
     return await load
   } finally {
-    if (inflight === load) inflight = null
+    if (inflightId === id) inflight = null
   }
 }
 
@@ -106,4 +108,5 @@ async function createSigningKey(): Promise<ActiveKey> {
 export function resetSigningKeyCache(): void {
   active = null
   inflight = null
+  inflightId += 1
 }

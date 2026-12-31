@@ -41,12 +41,12 @@ class SignatureVerifier(Protocol):
     @property
     def scheme(self) -> str:
         """Verifier scheme identifier (e.g. ``"ed25519"`` or ``"cosign"``)."""
-        ...
+        pass
 
     @property
     def key_id(self) -> str:
         """Short fingerprint identifying the trusted public key."""
-        ...
+        pass
 
     def verify(self, payload: bytes, signature_b64: str) -> None:
         """Verify ``signature_b64`` against ``payload``.
@@ -54,7 +54,7 @@ class SignatureVerifier(Protocol):
         Raises:
             SignatureError: If the signature cannot be verified.
         """
-        ...
+        pass
 
 
 def _normalize_sha256(sha256_hex: str | None) -> str:

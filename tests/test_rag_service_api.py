@@ -277,6 +277,21 @@ def test_openai_endpoint_without_a_user_message(client) -> None:
     assert res.json()["error"]["message"] == "No user message provided"
 
 
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"messages": "not-a-list"},
+        {"messages": [{"role": "tool", "content": "x"}]},
+        {"messages": [{"role": "user", "content": 123}]},
+        {"messages": [{"role": "user", "content": "hi"}], "stream": "yes"},
+    ],
+)
+def test_openai_endpoint_validates_request_schema(client, payload: dict) -> None:
+    res = client.post("/v1/chat/completions", json=payload)
+    assert res.status_code == 400
+    assert res.json()["error"]["code"] == "invalid_request"
+
+
 def test_openai_streaming_still_works(client) -> None:
     res = client.post(
         "/v1/chat/completions",
@@ -616,9 +631,10 @@ def test_the_cache_key_separates_models_and_conversations(cached_client) -> None
     ]
     cached_client.post("/v1/chat/completions", json={"messages": history, "model": "llama3.1"})
     assert _generations(cached_client) == 3
-    assert (
-        "Current question: What does sovereign mode do?" in cached_client.app.state.llm.prompts[-1]
-    )
+    prompt = cached_client.app.state.llm.prompts[-1]
+    assert "<history>" in prompt
+    assert "Earlier question" in prompt
+    assert "<question>\nWhat does sovereign mode do?\n</question>" in prompt
 
 
 def test_a_cache_hit_still_needs_a_credential(cached_client) -> None:

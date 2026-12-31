@@ -15,10 +15,12 @@ llm-service is configured with; a caller's Bearer is never forwarded.
 
 import json
 import time
+from typing import Any, Literal
 from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Request
 from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field, StrictBool
 
 from devkit_common.auth import require
 from ldk_core.auth import CHAT
@@ -31,33 +33,46 @@ _log = get_logger(__name__)
 router = APIRouter(prefix="/v1", tags=["openai-compat"], dependencies=[Depends(require(CHAT))])
 
 
-def _content_to_text(content) -> str:
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
+class ChatMessageIn(BaseModel):
+    """An OpenAI chat message whose content is a string or list of text parts."""
+
+    role: Literal["system", "user", "assistant"]
+    content: str | list[dict[str, Any]] = ""
+
+    def text(self) -> str:
+        if isinstance(self.content, str):
+            return self.content
         return " ".join(
-            part.get("text", "")
-            for part in content
-            if isinstance(part, dict) and part.get("type") == "text"
+            part["text"]
+            for part in self.content
+            if isinstance(part, dict)
+            and part.get("type") == "text"
+            and isinstance(part.get("text"), str)
         )
-    return ""
 
 
-def _extract_query(messages: list[dict]) -> tuple[str, str | None]:
+class ChatCompletionRequest(BaseModel):
+    """Validated subset of OpenAI's ``/v1/chat/completions`` payload."""
+
+    model: str | None = Field(default=None, max_length=200)
+    messages: list[ChatMessageIn] = Field(default_factory=list, max_length=200)
+    stream: StrictBool = False
+
+
+def _extract_query(messages: list[ChatMessageIn]) -> tuple[str, str | None]:
     """Return (latest user message, conversation transcript before it)."""
     query = ""
     last_user_index = -1
     for index in range(len(messages) - 1, -1, -1):
-        if messages[index].get("role") == "user":
-            query = _content_to_text(messages[index].get("content"))
+        if messages[index].role == "user":
+            query = messages[index].text()
             last_user_index = index
             break
 
     history_lines = [
-        f"{message['role'].capitalize()}: {_content_to_text(message.get('content'))}"
+        f"{message.role.capitalize()}: {message.text()}"
         for message in messages[:last_user_index]
-        if message.get("role") in {"user", "assistant"}
-        and _content_to_text(message.get("content")).strip()
+        if message.role in {"user", "assistant"} and message.text().strip()
     ]
     return query, "\n".join(history_lines) or None
 
@@ -98,15 +113,13 @@ def _user_scope(request: Request) -> str:
 
 
 @router.post("/chat/completions")
-async def chat_completions(request: Request):
-    body = await request.json()
+async def chat_completions(body: ChatCompletionRequest, request: Request):
     settings = request.app.state.settings
-    model = body.get("model") or settings.default_chat_model
-    messages = body.get("messages") or []
-    stream = bool(body.get("stream"))
+    model = body.model or settings.default_chat_model
+    stream = body.stream
     user_scope = _user_scope(request)
 
-    query, history = _extract_query(messages)
+    query, history = _extract_query(body.messages)
     if not query.strip():
         raise bad_request("No user message provided")
 

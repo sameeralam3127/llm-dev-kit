@@ -301,6 +301,19 @@ describe('admin API routes', () => {
     expect(service.uploadDocument).not.toHaveBeenCalled()
   })
 
+  it('refuses a spoofed PDF without %PDF- magic bytes before forwarding', async () => {
+    signIn('admin-1')
+    const upload = handlers.find((h) => h.name === 'POST /api/admin/documents')!
+    const form = new FormData()
+    form.append('file', new File(['not really a pdf'], 'fake.pdf', { type: 'application/pdf' }))
+    const res = await upload.call(
+      new Request('http://app.test/api/admin/documents', { method: 'POST', body: form }),
+      { params: Promise.resolve({}) },
+    )
+    expect(res.status).toBe(400)
+    expect(service.uploadDocument).not.toHaveBeenCalled()
+  })
+
   it('refuses a document id that is not a UUID before calling core-api', async () => {
     signIn('admin-1')
     const remove = handlers.find((h) => h.name === 'DELETE /api/admin/documents/[id]')!

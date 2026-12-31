@@ -134,7 +134,7 @@ class RagPipeline:
 
         embedding = await self.llm.embed_one(query)
         docs = await self.retriever.retrieve(embedding) if embedding else []
-        prompt = build_prompt(question, "\n\n".join(docs) if docs else None)
+        prompt = build_prompt(query, "\n\n".join(docs) if docs else None, history=history)
         log_prompt_debug(_log, model=model or "", prompt=prompt)
         return Prepared(
             question=question,

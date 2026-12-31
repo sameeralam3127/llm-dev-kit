@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server'
 import { LIMITS } from '@/lib/constants'
 import {
   chunkerSchema,
+  hasAllowedDocumentMagicBytes,
   isAllowedDocumentFile,
   workspaceIdParamSchema,
 } from '@/lib/validations/documents'
@@ -61,6 +62,9 @@ const upload = withErrorHandling(async (request: Request) => {
   }
   if (file.size > LIMITS.uploadBytes) {
     throw badRequest(`The file is larger than ${LIMITS.uploadBytes / 1024 / 1024} MB`)
+  }
+  if (!(await hasAllowedDocumentMagicBytes(file))) {
+    throw badRequest('Only PDF and DOCX files can be indexed')
   }
 
   const rawWorkspaceId =

@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { api } from '@/lib/api-client'
+import { safeCallback } from '@/lib/safe-callback'
 import { registerSchema } from '@/lib/validations/auth'
 
 interface RegisterFormProps {
@@ -70,7 +71,7 @@ export function RegisterForm({ callbackUrl }: RegisterFormProps) {
       return
     }
 
-    router.push(callbackUrl)
+    router.push(safeCallback(callbackUrl))
     router.refresh()
   }
 

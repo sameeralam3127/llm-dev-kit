@@ -14,6 +14,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
 
 from core_api.api.deps import CurrentWorkspaceDep, RequestIdDep, authenticated, client_ip
+from core_api.domain.retrieval import sanitize_source_title
 from core_api.ports.stores import DocumentRecord
 from core_api.services.documents import MAX_UPLOAD_BYTES, DocumentService
 from ldk_core.errors import ErrorCode
@@ -102,7 +103,7 @@ async def upload(
     data = await file.read(MAX_UPLOAD_BYTES + 1)
     document, created = await _service(request).upload(
         access,
-        filename=file.filename or "document.pdf",
+        filename=sanitize_source_title(file.filename) if file.filename else "document.pdf",
         data=data,
         request_id=rid,
         chunker=chunker,

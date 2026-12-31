@@ -5,6 +5,7 @@ import { getEnv } from '@/lib/env'
 import { backendOptions, getChatProvider } from '@/lib/llm'
 import { asRole, type Role } from '@/lib/roles'
 import { isServiceErrorCode, serviceErrorMessage } from '@/lib/service-errors'
+import { sanitizeDocumentFilename } from '@/lib/validations/documents'
 import { type Actor, recordAudit } from '@/server/audit'
 import {
   getEffectiveRateLimits,
@@ -649,12 +650,13 @@ export async function uploadDocument(
   const caller = await teamCaller(actor.id)
   if (caller) return queueInCoreApi(actor, file, caller, options)
 
+  const safeName = sanitizeDocumentFilename(file.name)
   const job = await db.ingestionJob.create({
-    data: { uploadedBy: actor.email, filename: file.name, sizeBytes: file.size, status: 'running' },
+    data: { uploadedBy: actor.email, filename: safeName, sizeBytes: file.size, status: 'running' },
     select: { id: true },
   })
   const form = new FormData()
-  form.append('file', file, file.name)
+  form.append('file', file, safeName)
   try {
     const body = await ragJson(actor.id, '/ingest/pdf', {
       method: 'POST',
@@ -669,10 +671,10 @@ export async function uploadDocument(
     })
     await recordAudit(actor, {
       action: 'document.uploaded',
-      target: file.name,
+      target: safeName,
       detail: { bytes: file.size, chunks },
     })
-    return { filename: file.name, status: 'indexed', chunks, cacheCleared }
+    return { filename: safeName, status: 'indexed', chunks, cacheCleared }
   } catch (error) {
     const errorCode = error instanceof ApiError ? error.code : 'internal'
     await db.ingestionJob.update({
@@ -681,7 +683,7 @@ export async function uploadDocument(
     })
     await recordAudit(actor, {
       action: 'document.upload_failed',
-      target: file.name,
+      target: safeName,
       detail: { bytes: file.size, errorCode },
     })
     throw error
@@ -700,19 +702,20 @@ async function queueInCoreApi(
   caller: CoreCaller,
   options?: { chunker?: DocumentChunker },
 ): Promise<UploadResult> {
+  const safeName = sanitizeDocumentFilename(file.name)
   try {
     const { document, duplicate } = options?.chunker
       ? await uploadTeamDocument(file, caller, { chunker: options.chunker })
       : await uploadTeamDocument(file, caller)
     await recordAudit(actor, {
       action: 'document.uploaded',
-      target: file.name,
+      target: safeName,
       detail: duplicate
         ? { bytes: file.size, documentId: document.id, duplicate: true }
         : { bytes: file.size, documentId: document.id, queued: true },
     })
     return {
-      filename: file.name,
+      filename: safeName,
       status: duplicate ? 'duplicate' : 'queued',
       chunks: duplicate ? document.chunks : null,
       cacheCleared: null,
@@ -724,7 +727,7 @@ async function queueInCoreApi(
         : 'internal'
     await recordAudit(actor, {
       action: 'document.upload_failed',
-      target: file.name,
+      target: safeName,
       detail: { bytes: file.size, errorCode },
     })
     throw error

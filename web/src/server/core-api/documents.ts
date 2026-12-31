@@ -1,6 +1,6 @@
 import 'server-only'
 
-import { DOCUMENT_STAGES } from '@/lib/validations/documents'
+import { DOCUMENT_STAGES, sanitizeDocumentFilename } from '@/lib/validations/documents'
 import { call, type CoreCaller, failure, upstreamError } from '@/server/core-api/client'
 import { internalTraceHeaders } from '@/server/observability'
 import type { TeamDocumentDTO, TeamDocumentStatus } from '@/types/admin'
@@ -115,7 +115,7 @@ export async function uploadTeamDocument(
   options?: UploadDocumentOptions,
 ): Promise<{ document: TeamDocumentDTO; duplicate: boolean }> {
   const form = new FormData()
-  form.append('file', file, file.name)
+  form.append('file', file, sanitizeDocumentFilename(file.name))
   if (options?.chunker) {
     form.append('chunker', options.chunker)
   }

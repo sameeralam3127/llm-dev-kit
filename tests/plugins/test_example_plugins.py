@@ -213,9 +213,11 @@ def test_example_docx_rejects_missing_document_xml() -> None:
 @pytest.mark.parametrize(
     "payload",
     [
-        b'<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
-        b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
-        b"<w:body><w:p><w:r><w:t>&xxe;</w:t></w:r></w:p></w:body></w:document>",
+        (
+            b'<?xml version="1.0"?><!DOCTYPE foo [<!ENTITY xxe SYSTEM "file:///etc/passwd">]>'
+            b'<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">'
+            b"<w:body><w:p><w:r><w:t>&xxe;</w:t></w:r></w:p></w:body></w:document>"
+        ),
         b'<?xml version="1.0"?><!doctype html><w:document/>',
         b'<?xml version="1.0"?><!ENTITY lol "lol"><w:document/>',
         (

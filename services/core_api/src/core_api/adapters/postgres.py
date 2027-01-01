@@ -22,6 +22,8 @@ from core_api.ports.stores import (
     AuditEvent,
     ChunkPreview,
     DocumentRecord,
+    LastOwnerError,
+    Member,
     RateLimitRule,
     Workspace,
 )
@@ -42,6 +44,7 @@ _audit_actions = frozenset(
         "document.delete",
         "document.upload",
         "document.upload_duplicate",
+        "membership.remove",
         "membership.set",
         "model.chat",
         "model.denied",
@@ -97,6 +100,18 @@ _JOB_COLUMNS = (
 def _vector(values: list[float]) -> str:
     """The text form pgvector parses, ``[0.1,0.2,…]``. No client library needed."""
     return "[" + ",".join(repr(float(v)) for v in values) + "]"
+
+
+async def _ensure_other_owner(cur: Any, workspace_id: UUID) -> None:
+    """Raise :class:`LastOwnerError` unless more than one owner remains."""
+    await cur.execute(
+        "SELECT count(*) AS n FROM core.memberships WHERE workspace_id = %s AND role = 'owner'",
+        (workspace_id,),
+    )
+    counted = await cur.fetchone()
+    assert counted is not None
+    if counted["n"] <= 1:
+        raise LastOwnerError()
 
 
 class PostgresStore:
@@ -183,6 +198,77 @@ class PostgresStore:
                     " ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role",
                     (workspace_id, user_id, role),
                 )
+            return previous
+
+    async def members_of(self, workspace_id: UUID) -> list[Member]:
+        """Every member of ``workspace_id``, oldest first."""
+        async with self._pool.connection() as conn:
+            cur = conn.cursor(row_factory=dict_row)
+            await cur.execute(
+                """SELECT user_id, role, created_at
+                   FROM core.memberships
+                   WHERE workspace_id = %s
+                   ORDER BY created_at, user_id""",
+                (workspace_id,),
+            )
+            return [Member(**row) for row in await cur.fetchall()]
+
+    async def set_member(
+        self, workspace_id: UUID, user_id: str, role: Role
+    ) -> tuple[Member, Role | None]:
+        """Upsert a membership behind a per-workspace lock to guard the last owner.
+
+        An advisory lock rather than ``SELECT ... FOR UPDATE`` on
+        ``core.workspaces``, because core-api's runtime role has no UPDATE
+        privilege on that table.
+        """
+        async with self._pool.connection() as conn, conn.transaction():
+            cur = conn.cursor(row_factory=dict_row)
+            await cur.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (f"core.memberships:{workspace_id}",),
+            )
+            await cur.execute(
+                "SELECT role FROM core.memberships WHERE workspace_id = %s AND user_id = %s",
+                (workspace_id, user_id),
+            )
+            existing = await cur.fetchone()
+            previous: Role | None = existing["role"] if existing else None
+            if previous == "owner" and role != "owner":
+                await _ensure_other_owner(cur, workspace_id)
+            await cur.execute(
+                """INSERT INTO core.memberships (workspace_id, user_id, role)
+                   VALUES (%s, %s, %s)
+                   ON CONFLICT (workspace_id, user_id) DO UPDATE SET role = EXCLUDED.role
+                   RETURNING user_id, role, created_at""",
+                (workspace_id, user_id, role),
+            )
+            row = await cur.fetchone()
+            assert row is not None
+            return Member(**row), previous
+
+    async def remove_member(self, workspace_id: UUID, user_id: str) -> Role | None:
+        """Delete a membership behind a per-workspace lock to guard the last owner."""
+        async with self._pool.connection() as conn, conn.transaction():
+            cur = conn.cursor(row_factory=dict_row)
+            await cur.execute(
+                "SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))",
+                (f"core.memberships:{workspace_id}",),
+            )
+            await cur.execute(
+                "SELECT role FROM core.memberships WHERE workspace_id = %s AND user_id = %s",
+                (workspace_id, user_id),
+            )
+            existing = await cur.fetchone()
+            if existing is None:
+                return None
+            previous: Role = existing["role"]
+            if previous == "owner":
+                await _ensure_other_owner(cur, workspace_id)
+            await cur.execute(
+                "DELETE FROM core.memberships WHERE workspace_id = %s AND user_id = %s",
+                (workspace_id, user_id),
+            )
             return previous
 
     # --------------------------------------------------------------- api keys

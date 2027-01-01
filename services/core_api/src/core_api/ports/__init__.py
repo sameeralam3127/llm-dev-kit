@@ -9,6 +9,8 @@ from core_api.ports.stores import (
     ChunkPreview,
     DocumentRecord,
     DocumentStore,
+    LastOwnerError,
+    Member,
     Workspace,
     WorkspaceStore,
 )
@@ -25,6 +27,8 @@ __all__ = [
     "IngestionStore",
     "Job",
     "JobQueue",
+    "LastOwnerError",
+    "Member",
     "Workspace",
     "WorkspaceStore",
 ]

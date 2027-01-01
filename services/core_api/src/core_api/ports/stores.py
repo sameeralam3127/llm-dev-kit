@@ -22,6 +22,19 @@ class Workspace:
 
 
 @dataclass(frozen=True, slots=True)
+class Member:
+    """One member of a workspace."""
+
+    user_id: str
+    role: Role
+    created_at: datetime
+
+
+class LastOwnerError(Exception):
+    """Raised when a mutation would leave a workspace without any owner."""
+
+
+@dataclass(frozen=True, slots=True)
 class ApiKeyRecord:
     """A stored key. The digest is here for verification and never leaves the service."""
 
@@ -69,6 +82,23 @@ class WorkspaceStore(Protocol):
 
     async def set_role(self, workspace_id: UUID, user_id: str, role: Role | None) -> Role | None:
         """Set ``user_id``'s role, or remove them for ``None``; returns the previous role."""
+
+    async def members_of(self, workspace_id: UUID) -> list[Member]:
+        """Every member of ``workspace_id``, oldest first."""
+
+    async def set_member(
+        self, workspace_id: UUID, user_id: str, role: Role
+    ) -> tuple[Member, Role | None]:
+        """Add ``user_id`` or update their role, returning ``(member, previous_role)``.
+
+        Raises :class:`LastOwnerError` if this would demote the final owner.
+        """
+
+    async def remove_member(self, workspace_id: UUID, user_id: str) -> Role | None:
+        """Remove ``user_id`` from ``workspace_id``, returning their previous role or ``None``.
+
+        Raises :class:`LastOwnerError` if this would remove the final owner.
+        """
 
 
 class ApiKeyStore(Protocol):

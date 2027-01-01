@@ -86,41 +86,33 @@ def test_api_key_requires_manage_scope_and_workspace_match(client, issuer) -> No
         client.get(f"/api/v1/workspaces/{ws_a}/members", headers=bearer(chat_key)).status_code
         == 403
     )
-    assert (
-        client.put(
-            f"/api/v1/workspaces/{ws_a}/members/carol",
-            json={"role": "reader"},
-            headers=bearer(chat_key),
-        ).status_code
-        == 403
+    res = client.put(
+        f"/api/v1/workspaces/{ws_a}/members/carol",
+        json={"role": "reader"},
+        headers=bearer(chat_key),
     )
-    assert (
-        client.delete(
-            f"/api/v1/workspaces/{ws_a}/members/carol",
-            headers=bearer(chat_key),
-        ).status_code
-        == 403
+    assert res.status_code == 403
+    res = client.delete(
+        f"/api/v1/workspaces/{ws_a}/members/carol",
+        headers=bearer(chat_key),
     )
+    assert res.status_code == 403
 
     assert (
         client.get(f"/api/v1/workspaces/{ws_a}/members", headers=bearer(manage_key)).status_code
         == 200
     )
-    assert (
-        client.put(
-            f"/api/v1/workspaces/{ws_a}/members/carol",
-            json={"role": "reader"},
-            headers=bearer(manage_key),
-        ).status_code
-        == 200
+    res = client.put(
+        f"/api/v1/workspaces/{ws_a}/members/carol",
+        json={"role": "reader"},
+        headers=bearer(manage_key),
     )
-    assert (
-        client.delete(
-            f"/api/v1/workspaces/{ws_a}/members/carol",
-            headers=bearer(manage_key),
-        ).status_code
-        == 204
+    assert res.status_code == 200
+    res = client.delete(
+        f"/api/v1/workspaces/{ws_a}/members/carol",
+        headers=bearer(manage_key),
     )
+    assert res.status_code == 204
 
     # Cross-workspace isolation even with manage scope.
     assert (

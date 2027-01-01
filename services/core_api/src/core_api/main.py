@@ -11,7 +11,16 @@ from psycopg_pool import AsyncConnectionPool
 from core_api.adapters.gateway import GatewayEmbedder, GatewayModelClient
 from core_api.adapters.postgres import PostgresStore
 from core_api.adapters.privileges import refuse_owner_role
-from core_api.api import api_keys, documents, internal, openai, plugins, rate_limits, workspaces
+from core_api.api import (
+    api_keys,
+    documents,
+    internal,
+    members,
+    openai,
+    plugins,
+    rate_limits,
+    workspaces,
+)
 from core_api.config import Settings
 from core_api.ports.models import ModelClient
 from core_api.services.api_keys import ApiKeyService
@@ -177,6 +186,7 @@ def create_app(
         return payload
 
     app.include_router(workspaces.router)
+    app.include_router(members.router)
     app.include_router(api_keys.router)
     app.include_router(documents.router)
     app.include_router(plugins.router)

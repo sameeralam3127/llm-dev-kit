@@ -342,6 +342,108 @@ def test_oidc_refuses_a_broken_issuer_list(kwargs) -> None:
         OidcAuthProvider(audience="llm-dev-kit", **kwargs)
 
 
+@pytest.mark.parametrize(
+    "bad_jwks_uri",
+    [
+        "http://169.254.169.254/latest/meta-data/iam/security-credentials/",
+        "http://127.0.0.1:8000/internal/secret",
+        "http://login.microsoftonline.com/common/discovery/v2.0/keys",
+        "https://evil.example/keys",
+        "https://login.microsoftonline.com.evil.example/keys",
+        "https://user:pass@login.microsoftonline.com/common/discovery/v2.0/keys",
+        "file:///etc/passwd",
+        "https://login.microsoftonline.com/keys\nX-Injected: 1",
+        "https://evil.example\\@login.microsoftonline.com/keys",
+    ],
+    ids=[
+        "metadata-ip",
+        "loopback",
+        "http-downgrade",
+        "other-host",
+        "subdomain-spoof",
+        "userinfo",
+        "file-scheme",
+        "control-char",
+        "backslash",
+    ],
+)
+def test_oidc_rejects_untrusted_discovered_jwks_uri(bad_jwks_uri: str) -> None:
+    fetched: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        fetched.append(url)
+        if url == ENTRA_DISCOVERY:
+            return httpx.Response(200, json={"issuer": ENTRA_ISSUER, "jwks_uri": bad_jwks_uri})
+        return httpx.Response(500, json={"error": "should never be fetched"})
+
+    provider = OidcAuthProvider(
+        issuer=ENTRA_ISSUER,
+        audience="api://llm-dev-kit",
+        roles_claim="roles",
+        transport=httpx.MockTransport(handle),
+    )
+    error = rejected(provider.authenticate(entra_token(["user"])))
+    assert error.code is ErrorCode.UPSTREAM_UNAVAILABLE
+    assert fetched == [ENTRA_DISCOVERY]
+
+
+def test_oidc_does_not_follow_redirects_from_discovery_or_jwks() -> None:
+    fetched: list[str] = []
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        fetched.append(url)
+        if url == ENTRA_DISCOVERY:
+            return httpx.Response(
+                302, headers={"Location": "http://169.254.169.254/latest/meta-data/"}
+            )
+        return httpx.Response(500)
+
+    provider = OidcAuthProvider(
+        issuer=ENTRA_ISSUER,
+        audience="api://llm-dev-kit",
+        roles_claim="roles",
+        transport=httpx.MockTransport(handle),
+    )
+    error = rejected(provider.authenticate(entra_token(["user"])))
+    assert error.code is ErrorCode.UPSTREAM_UNAVAILABLE
+    assert fetched == [ENTRA_DISCOVERY]
+
+
+def test_oidc_allows_explicit_jwks_url_on_another_host() -> None:
+    separate_jwks = "https://keys.cdn.example/oauth2/v3/certs"
+
+    def handle(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == separate_jwks:
+            return httpx.Response(200, json={"keys": [public_jwk("entra-1")]})
+        return httpx.Response(404)
+
+    provider = OidcAuthProvider(
+        issuer=ENTRA_ISSUER,
+        audience="api://llm-dev-kit",
+        roles_claim="roles",
+        jwks_url=separate_jwks,
+        transport=httpx.MockTransport(handle),
+    )
+    principal = run(provider.authenticate(entra_token(["user"])))
+    assert principal.subject == "entra-user"
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"discovery_url": "file:///etc/passwd"},
+        {"jwks_url": "ftp://keys.example/jwks"},
+        {"jwks_url": "https://user:pass@keys.example/jwks"},
+    ],
+    ids=["discovery-file", "jwks-ftp", "jwks-userinfo"],
+)
+def test_oidc_rejects_invalid_configured_urls(kwargs) -> None:
+    with pytest.raises(ValueError):
+        OidcAuthProvider(issuer=ENTRA_ISSUER, audience="api://llm-dev-kit", **kwargs)
+
+
 # ------------------------------------------------------------- Authenticator
 
 

@@ -192,7 +192,7 @@ export class OpenAICompatibleProvider implements ChatProvider {
         },
         ...(init.body === undefined ? {} : { body: init.body }),
         cache: 'no-store',
-        ...(this.config.internal ? { redirect: 'error' } : {}),
+        redirect: 'error',
       })
     } catch (error) {
       // Distinguish "the caller hung up" from "the model host is down": only the

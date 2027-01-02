@@ -126,6 +126,7 @@ async function probe(url: string, init: RequestInit = {}): Promise<Response | nu
     return await fetch(url, {
       ...init,
       cache: 'no-store',
+      redirect: 'error',
       signal: AbortSignal.timeout(CHECK_TIMEOUT_MS),
     })
   } catch {
@@ -523,6 +524,7 @@ async function asAdmin(
       ...rest,
       headers: { ...rest.headers, Authorization: `Bearer ${token}` },
       cache: 'no-store',
+      redirect: 'error',
       signal: AbortSignal.timeout(timeoutMs),
     })
   } catch (error) {
@@ -925,6 +927,8 @@ export async function updateAdminRateLimits(
           Authorization: `Bearer ${env.WEB_SERVICE_TOKEN}`,
         },
         body: JSON.stringify({ buckets: coreBuckets, actor: actor.email }),
+        redirect: 'error',
+        cache: 'no-store',
         signal: AbortSignal.timeout(3000),
       }).catch(() => undefined)
     }

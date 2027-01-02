@@ -10,23 +10,28 @@ describe('rewritingFetch', () => {
   afterEach(() => vi.unstubAllGlobals())
 
   it('sends issuer URLs to the internal address and leaves others alone', async () => {
-    const seen: string[] = []
-    vi.stubGlobal('fetch', async (input: RequestInfo | URL) => {
-      seen.push(input instanceof Request ? input.url : String(input))
+    const seen: Array<{ url: string; redirect: RequestRedirect | undefined }> = []
+    vi.stubGlobal('fetch', async (input: RequestInfo | URL, init?: RequestInit) => {
+      seen.push({
+        url: input instanceof Request ? input.url : String(input),
+        redirect: init?.redirect,
+      })
       return new Response('{}')
     })
     const fetcher = rewritingFetch(PUBLIC, INTERNAL)
 
     await fetcher(`${PUBLIC}/.well-known/openid-configuration`)
-    await fetcher(new Request(`${PUBLIC}/protocol/openid-connect/token`, { method: 'POST' }))
+    await fetcher(new Request(`${PUBLIC}/protocol/openid-connect/token`, { method: 'POST' }), {
+      redirect: 'follow',
+    })
     await fetcher('http://localhost:8080/sso/realms/llm-dev-kitty/x')
     await fetcher('https://api.github.com/user')
 
     expect(seen).toEqual([
-      `${INTERNAL}/.well-known/openid-configuration`,
-      `${INTERNAL}/protocol/openid-connect/token`,
-      'http://localhost:8080/sso/realms/llm-dev-kitty/x',
-      'https://api.github.com/user',
+      { url: `${INTERNAL}/.well-known/openid-configuration`, redirect: 'error' },
+      { url: `${INTERNAL}/protocol/openid-connect/token`, redirect: 'error' },
+      { url: 'http://localhost:8080/sso/realms/llm-dev-kitty/x', redirect: undefined },
+      { url: 'https://api.github.com/user', redirect: undefined },
     ])
   })
 })

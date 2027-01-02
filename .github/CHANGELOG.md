@@ -6,6 +6,29 @@ release, `feat:` a minor one, and a breaking change a major one. Entries are
 written by [release-please](https://github.com/googleapis/release-please) from
 the [Conventional Commits](https://www.conventionalcommits.org) on `main`.
 
+## [1.6.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.5.0...v1.6.0) (2027-01-02)
+
+
+### Features
+
+* **admin:** modernize admin dashboard shell, overview, and modules ([#268](https://github.com/sameeralam3127/llm-dev-kit/issues/268)) ([b9d9a63](https://github.com/sameeralam3127/llm-dev-kit/commit/b9d9a63210502767695add668e6925a0ebbac39e))
+* **core-api:** add workspace membership management API ([#72](https://github.com/sameeralam3127/llm-dev-kit/issues/72)) ([#280](https://github.com/sameeralam3127/llm-dev-kit/issues/280)) ([019caf9](https://github.com/sameeralam3127/llm-dev-kit/commit/019caf9a3684e58dd57b1520bfb582e47b1f8dc5))
+
+
+### Bug fixes
+
+* **deps:** bump the base-images group across 2 directories with 2 updates ([#269](https://github.com/sameeralam3127/llm-dev-kit/issues/269)) ([a0741f7](https://github.com/sameeralam3127/llm-dev-kit/commit/a0741f75251db3935f851e3c28554c842b06a6f8))
+* **deps:** bump the web-minor-and-patch group in /web with 3 updates ([#271](https://github.com/sameeralam3127/llm-dev-kit/issues/271)) ([129a202](https://github.com/sameeralam3127/llm-dev-kit/commit/129a2021b0a427414d1b346bbaa55d74152198f7))
+* **deps:** update litellm requirement in /services/plugins/litellm ([#275](https://github.com/sameeralam3127/llm-dev-kit/issues/275)) ([1157a8a](https://github.com/sameeralam3127/llm-dev-kit/commit/1157a8a7b07f5be4bbc2eeeea301be5f41d41a52))
+* **deps:** update mcp requirement from &lt;2 to &lt;3 ([#272](https://github.com/sameeralam3127/llm-dev-kit/issues/272)) ([fd63259](https://github.com/sameeralam3127/llm-dev-kit/commit/fd632595aef1082ae06c230cebc377bf7b81bf86))
+* **deps:** update mcp requirement from &lt;2 to &lt;3 in /services ([#273](https://github.com/sameeralam3127/llm-dev-kit/issues/273)) ([9334d59](https://github.com/sameeralam3127/llm-dev-kit/commit/9334d59df57d83ad7f198989c6133a12111c5119))
+* **deps:** update mcp requirement from &lt;2 to &lt;3 in /services/mcp_service ([#274](https://github.com/sameeralam3127/llm-dev-kit/issues/274)) ([0881a24](https://github.com/sameeralam3127/llm-dev-kit/commit/0881a240ec68db7377f122a146267c7c7e65c134))
+* **security:** address OWASP A03 injection hardening gaps ([#221](https://github.com/sameeralam3127/llm-dev-kit/issues/221)) ([#278](https://github.com/sameeralam3127/llm-dev-kit/issues/278)) ([bab5706](https://github.com/sameeralam3127/llm-dev-kit/commit/bab5706db1f5e246cc0ed88d0698244caeb44202))
+* **security:** resolve all 7 CodeQL and 2 Dependabot alerts ([#279](https://github.com/sameeralam3127/llm-dev-kit/issues/279)) ([3d383ea](https://github.com/sameeralam3127/llm-dev-kit/commit/3d383eae557b3405b9b753f91cb65db572f35bd0))
+* **security:** restrict web URL env schemes and disable server-side redirects ([#228](https://github.com/sameeralam3127/llm-dev-kit/issues/228)) ([#282](https://github.com/sameeralam3127/llm-dev-kit/issues/282)) ([2c1fed1](https://github.com/sameeralam3127/llm-dev-kit/commit/2c1fed1277af33652e4912b89181b4336a22fdaf))
+* **security:** validate OIDC discovery jwks_uri origin and disable redirects ([#228](https://github.com/sameeralam3127/llm-dev-kit/issues/228)) ([#281](https://github.com/sameeralam3127/llm-dev-kit/issues/281)) ([a5f9b1b](https://github.com/sameeralam3127/llm-dev-kit/commit/a5f9b1b08ca696645dbbeaff5e9ab8f73ac2ceb3))
+* **web:** re-derive auto-generated chat title when editing first question ([#70](https://github.com/sameeralam3127/llm-dev-kit/issues/70)) ([#277](https://github.com/sameeralam3127/llm-dev-kit/issues/277)) ([3a052dc](https://github.com/sameeralam3127/llm-dev-kit/commit/3a052dca321c6f5c26e0f39f34c8be5577dc4920))
+
 ## [1.5.0](https://github.com/sameeralam3127/llm-dev-kit/compare/v1.4.0...v1.5.0) (2026-12-27)
 
 

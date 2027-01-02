@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping, Sequence
 from typing import Any
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -18,6 +19,52 @@ _log = get_logger(__name__)
 _ISSUER_KEYS = frozenset(
     {"issuer", "audience", "discovery_url", "jwks_url", "roles_claim", "default_role"}
 )
+_ALLOWED_SCHEMES = frozenset({"http", "https"})
+_DEFAULT_PORTS = {"http": 80, "https": 443}
+_Origin = tuple[str, str, int]
+
+
+def _parse_origin(url: str) -> _Origin | None:
+    """Return ``(scheme, host, port)`` for a clean HTTP(S) URL without credentials."""
+    if not url or "\\" in url or any(ch <= " " or ord(ch) == 127 for ch in url):
+        return None
+    try:
+        parsed = urlsplit(url)
+        port = parsed.port
+    except ValueError:
+        return None
+    scheme = parsed.scheme.lower()
+    host = parsed.hostname
+    if scheme not in _ALLOWED_SCHEMES or not host:
+        return None
+    if parsed.username is not None or parsed.password is not None:
+        return None
+    return (scheme, host.lower(), port if port is not None else _DEFAULT_PORTS[scheme])
+
+
+def _validate_config_url(url: str, *, setting: str) -> str:
+    """Ensure an operator-configured OIDC URL is a clean HTTP(S) URL."""
+    if _parse_origin(url) is None:
+        raise ValueError(f"OIDC {setting} must be a valid http(s) URL without credentials")
+    return url
+
+
+def _validate_discovered_jwks_uri(jwks_uri: str, *, issuer: str, discovery_url: str) -> None:
+    """Reject untrusted ``jwks_uri`` values returned by an OIDC discovery document."""
+    origin = _parse_origin(jwks_uri)
+    if origin is None:
+        _log.warning("OIDC discovery returned invalid jwks_uri")
+        raise ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "Identity provider misconfigured")
+    trusted = {o for o in (_parse_origin(issuer), _parse_origin(discovery_url)) if o is not None}
+    if not trusted or (any(scheme == "https" for scheme, _, _ in trusted) and origin[0] != "https"):
+        _log.warning("OIDC discovery jwks_uri scheme mismatch")
+        raise ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "Identity provider misconfigured")
+    if origin not in trusted:
+        # Prevent SSRF and key-source hijacking from a compromised or
+        # misconfigured discovery document. Operators whose IdP intentionally
+        # serves keys from another host can configure ``jwks_url`` explicitly.
+        _log.warning("OIDC discovery jwks_uri origin mismatch")
+        raise ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "Identity provider misconfigured")
 
 
 class _Issuer:
@@ -36,10 +83,13 @@ class _Issuer:
     ) -> None:
         self.issuer = issuer
         self.audience = audience
-        self._discovery_url = (
-            discovery_url or f"{issuer.rstrip('/')}/.well-known/openid-configuration"
+        self._discovery_url = _validate_config_url(
+            discovery_url or f"{issuer.rstrip('/')}/.well-known/openid-configuration",
+            setting="discovery_url",
         )
-        self._jwks_url = jwks_url
+        self._jwks_url = (
+            _validate_config_url(jwks_url, setting="jwks_url") if jwks_url is not None else None
+        )
         self._roles_path = roles_claim.split(".")
         self._default_role = default_role
         self._client = client
@@ -76,6 +126,9 @@ class _Issuer:
         jwks_uri = document.get("jwks_uri")
         if not isinstance(jwks_uri, str):
             raise ServiceError(ErrorCode.UPSTREAM_UNAVAILABLE, "Identity provider misconfigured")
+        _validate_discovered_jwks_uri(
+            jwks_uri, issuer=self.issuer, discovery_url=self._discovery_url
+        )
         self._jwks_url = jwks_uri
         return jwks_uri
 
@@ -86,11 +139,12 @@ class OidcAuthProvider:
     A token is routed by its (unverified) ``iss`` to the matching issuer, then
     verified against that issuer's own keys, audience and expiry; a token from
     an issuer that is not configured is not claimed. Each issuer's signing
-    keys come from its discovery document. Roles are read from
-    ``roles_claim`` (a dotted path; Keycloak puts realm roles at
-    ``realm_access.roles``) and only ``viewer``, ``user`` and ``admin``
-    count. A token with none of them gets ``default_role``, or no access at
-    all when that is ``None``.
+    keys come from its discovery document; a discovered ``jwks_uri`` must match
+    the issuer or discovery origin (and must use ``https`` whenever either
+    does). Roles are read from ``roles_claim`` (a dotted path; Keycloak puts
+    realm roles at ``realm_access.roles``) and only ``viewer``, ``user`` and
+    ``admin`` count. A token with none of them gets ``default_role``, or no
+    access at all when that is ``None``.
 
     Args:
         issuer: One expected ``iss``, exactly as the issuer writes it.
@@ -100,7 +154,8 @@ class OidcAuthProvider:
         discovery_url: For ``issuer``: where to fetch its discovery document,
             when its public URL is not reachable from this service (as inside
             Docker). Defaults to ``{issuer}/.well-known/openid-configuration``.
-        jwks_url: For ``issuer``: skip discovery and fetch keys from here.
+        jwks_url: For ``issuer``: skip discovery and fetch keys from here
+            (also used when an issuer hosts its keys on a separate domain).
         roles_claim: Dotted path to a list of role names, unless an issuer
             sets its own.
         default_role: Role for a verified token that names none, unless an
@@ -112,7 +167,8 @@ class OidcAuthProvider:
         transport: For tests.
 
     Raises:
-        ValueError: No issuer, an issuer listed twice, or an entry without one.
+        ValueError: No issuer, an issuer listed twice, an entry without one,
+            or an invalid ``discovery_url`` / ``jwks_url``.
     """
 
     name = "oidc"
@@ -137,7 +193,9 @@ class OidcAuthProvider:
         if not entries:
             raise ValueError("auth.oidc needs at least one issuer")
 
-        self._client = httpx.AsyncClient(timeout=timeout, transport=transport)
+        self._client = httpx.AsyncClient(
+            timeout=timeout, transport=transport, follow_redirects=False
+        )
         self._issuers: dict[str, _Issuer] = {}
         for entry in entries:
             unknown = set(entry) - _ISSUER_KEYS

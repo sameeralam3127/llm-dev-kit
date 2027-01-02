@@ -239,4 +239,19 @@ describe('token usage', () => {
     await expect(drain(p)).resolves.toEqual(['ok'])
     expect(bodies[2]).toHaveProperty('stream_options')
   })
+
+  it('refuses redirects even for non-internal OpenAI-compatible backends', async () => {
+    const fetchMock = vi.fn(async () => Response.json({ data: [{ id: 'gpt-4o-mini' }] }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const p = new OpenAICompatibleProvider({
+      baseUrl: 'https://api.example.com/v1',
+      timeoutMs: 5000,
+    })
+    await p.listModels()
+    expect(fetchMock).toHaveBeenCalledWith(
+      'https://api.example.com/v1/models',
+      expect.objectContaining({ redirect: 'error' }),
+    )
+  })
 })

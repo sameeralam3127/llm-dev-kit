@@ -194,7 +194,7 @@ describe('sovereignMode config and lite health', () => {
     state.env.CORE_API_URL = 'http://core-api.test:8030'
     coreMocks.listModels.mockResolvedValue([{ id: 'llama3.1' }, { id: 'nomic-embed-text' }])
 
-    vi.stubGlobal('fetch', async (url: string) => {
+    const fetchMock = vi.fn(async (url: string) => {
       if (url === 'http://core-api.test:8030/health') {
         return Response.json({
           status: 'ok',
@@ -205,11 +205,16 @@ describe('sovereignMode config and lite health', () => {
       }
       return new Response('not found', { status: 404 })
     })
+    vi.stubGlobal('fetch', fetchMock)
     const okHealth = await getHealth(ADMIN.id)
     expect(okHealth.checks.find((c) => c.name === 'Models')).toMatchObject({
       status: 'ok',
       detail: '2 models through model-gateway; sovereign mode on, offline ready',
     })
+    expect(fetchMock).toHaveBeenCalledWith(
+      'http://core-api.test:8030/health',
+      expect.objectContaining({ redirect: 'error' }),
+    )
 
     vi.stubGlobal('fetch', async (url: string) => {
       if (url === 'http://core-api.test:8030/health') {

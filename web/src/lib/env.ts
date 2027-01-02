@@ -68,6 +68,17 @@ function retentionDays(name: string) {
   )
 }
 
+function isHttpUrl(value: string): boolean {
+  try {
+    const protocol = new URL(value).protocol
+    return protocol === 'http:' || protocol === 'https:'
+  } catch {
+    return false
+  }
+}
+
+const httpUrl = () => z.string().url().refine(isHttpUrl, 'Must use http:// or https://')
+
 const serverSchema = z.object({
   NODE_ENV: z.enum(['development', 'test', 'production']).default('development'),
   DATABASE_URL: z.string().min(1, 'DATABASE_URL is required'),
@@ -90,7 +101,7 @@ const serverSchema = z.object({
     .union([z.string().min(32), z.literal('')])
     .optional()
     .transform((value) => value || undefined),
-  AUTH_URL: z.string().url().optional(),
+  AUTH_URL: httpUrl().optional(),
   AUTH_TRUST_HOST: z.coerce.boolean().default(true),
 
   // Optional OAuth — providers are registered only when both halves are present.
@@ -105,24 +116,24 @@ const serverSchema = z.object({
   AUTH_KEYCLOAK_ID: z.string().optional(),
   AUTH_KEYCLOAK_SECRET: z.string().optional(),
   /** The issuer as browsers and tokens name it, e.g. https://sso.example.com/realms/company. */
-  AUTH_KEYCLOAK_ISSUER: z.union([z.string().url(), z.literal('')]).optional(),
+  AUTH_KEYCLOAK_ISSUER: z.union([httpUrl(), z.literal('')]).optional(),
   /**
    * How this server reaches the same issuer when the public URL does not
    * resolve here (inside Docker it points back at this container).
    */
-  AUTH_KEYCLOAK_INTERNAL_ISSUER: z.union([z.string().url(), z.literal('')]).optional(),
+  AUTH_KEYCLOAK_INTERNAL_ISSUER: z.union([httpUrl(), z.literal('')]).optional(),
 
   /**
    * OpenAI-compatible endpoint. Defaults to the llm-dev-kit rag-service, which
    * exposes /v1/chat/completions with retrieval-augmented answers.
    */
-  LLM_BASE_URL: z.string().url().default('http://localhost:8080/api/rag/v1'),
+  LLM_BASE_URL: httpUrl().default('http://localhost:8080/api/rag/v1'),
   /**
    * core-api's base URL (the lite profile). When set, chat goes to its /v1 in
    * the user's personal workspace instead of LLM_BASE_URL.
    */
   CORE_API_URL: z
-    .union([z.string().url(), z.literal('')])
+    .union([httpUrl(), z.literal('')])
     .optional()
     .transform((value) => value || undefined),
   /**
@@ -149,10 +160,10 @@ const serverSchema = z.object({
   OBS_SLOW_MS: z.coerce.number().int().positive().default(20_000),
 
   /** Base URLs the admin health page checks. */
-  RAG_SERVICE_URL: z.string().url().default('http://localhost:8020'),
-  LLM_SERVICE_URL: z.string().url().default('http://localhost:8010'),
+  RAG_SERVICE_URL: httpUrl().default('http://localhost:8020'),
+  LLM_SERVICE_URL: httpUrl().default('http://localhost:8010'),
   /** Optional: a Grafana (or other dashboard) link shown on the admin health page. */
-  GRAFANA_URL: z.union([z.string().url(), z.literal('')]).optional(),
+  GRAFANA_URL: z.union([httpUrl(), z.literal('')]).optional(),
 
   /** `iss` and `aud` of the access tokens; must match the Python services. */
   IDENTITY_ISSUER: z.string().min(1).default('llm-dev-kit-web'),

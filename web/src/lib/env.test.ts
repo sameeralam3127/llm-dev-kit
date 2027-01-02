@@ -125,3 +125,38 @@ describe('branding settings', () => {
     }
   })
 })
+
+describe('server URL schemes', () => {
+  const urlKeys = [
+    'AUTH_URL',
+    'AUTH_KEYCLOAK_ISSUER',
+    'AUTH_KEYCLOAK_INTERNAL_ISSUER',
+    'LLM_BASE_URL',
+    'CORE_API_URL',
+    'RAG_SERVICE_URL',
+    'LLM_SERVICE_URL',
+    'GRAFANA_URL',
+  ] as const
+
+  it.each(urlKeys)('refuses non-http(s) schemes for %s', async (key) => {
+    for (const bad of ['file:///etc/passwd', 'ftp://internal.test/api', 'javascript:alert(1)']) {
+      const getEnv = await loadWith({ [key]: bad })
+      expect(() => getEnv(), `${key}=${bad}`).toThrow(/Must use http:\/\/ or https:\/\//)
+    }
+  })
+
+  it('accepts http and https URLs', async () => {
+    const env = (
+      await loadWith({
+        AUTH_URL: 'https://chat.example.com',
+        LLM_BASE_URL: 'http://rag-service:8020/v1',
+        CORE_API_URL: 'https://core-api.example.com',
+        GRAFANA_URL: 'https://grafana.example.com',
+      })
+    )()
+    expect(env.AUTH_URL).toBe('https://chat.example.com')
+    expect(env.LLM_BASE_URL).toBe('http://rag-service:8020/v1')
+    expect(env.CORE_API_URL).toBe('https://core-api.example.com')
+    expect(env.GRAFANA_URL).toBe('https://grafana.example.com')
+  })
+})

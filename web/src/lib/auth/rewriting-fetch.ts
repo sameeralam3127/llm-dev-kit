@@ -10,6 +10,9 @@ export function rewritingFetch(from: string, to: string): typeof fetch {
     const url = input instanceof Request ? input.url : String(input)
     if (!url.startsWith(`${from}/`) && url !== from) return fetch(input, init)
     const target = `${to}${url.slice(from.length)}`
-    return input instanceof Request ? fetch(new Request(target, input), init) : fetch(target, init)
+    const nextInit: RequestInit = { ...init, redirect: 'error' }
+    return input instanceof Request
+      ? fetch(new Request(target, input), nextInit)
+      : fetch(target, nextInit)
   }
 }
